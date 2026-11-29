@@ -24,6 +24,7 @@ import { readWorkbook, sheetNames, type SheetData } from '../../lib/xlsxRead';
 import { removeSheets } from '../../lib/xlsxTransplant';
 import { wtbSources, linkToWtb, linkListSheet, leftoverSheets, wtbHalfSources, linkHalfToWtb } from '../../lib/noteWtbLink';
 import { halfStatements } from '../../lib/dsdHalf';
+import { borrowStatements, type BorrowOpts } from '../../lib/dsdBorrow';
 import { useCoach, CoachSpot, CoachBubble } from '../common/CoachBubble';
 import { readLayout } from '../../lib/wtbRoll';
 import { writeNotes, buildDsd, sheetsFromPlans, contentsOf } from '../../lib/dsdWrite';
@@ -34,12 +35,13 @@ import { StepHead, Opt, Note, type LoadedDsd, type NoteFrom } from './DsdShell';
 import { safeName, download } from './dsdUi';
 
 export default function NotePrepareTab(
-  { eng, notes, dsd, from, spare, layout, roll, half, canWrite, onStarted, onWtb }:
+  { eng, notes, dsd, from, spare, layout, roll, half, borrow, canWrite, onStarted, onWtb }:
   {
     eng: Engagement; notes: NoteRow[]; dsd: LoadedDsd; from: NoteFrom; spare: number;
     layout: SheetLayout;
     /** 다음 해로 이월 — ②③④ 공통(DsdShell.WorkSettings) */ roll: boolean;
     /** 같은 해 반기 보고서를 틀로 — 그 해(dsdHalf). ③④ 와 같아야 자리가 맞는다. */ half: number | null;
+    /** 다른 회사 보고서를 틀로(dsdBorrow). ③④ 와 같아야 자리가 맞는다. */ borrow: BorrowOpts | null;
     /** 서버에 쓸 수 있나(건 상태를 「진행」으로) */ canWrite: boolean;
     /** 주석 엑셀을 내려받아 건이 「진행」이 되었을 때 — 목록 색을 다시 칠한다 */ onStarted: () => void;
     /** 📒 정산표 관리로(이 회사를 골라 둔 채) */ onWtb: () => void;
@@ -62,7 +64,7 @@ export default function NotePrepareTab(
   const [madeDsd, setMadeDsd] = useState(false);
   const coach = useCoach('dsd-half', [
     { id: 'wtb', done: !!wtb }, { id: 'sheet', done: madeSheet }, { id: 'dsd', done: madeDsd }]);
-  const at = (id: string) => half != null && coach.step === id;
+  const at = (id: string) => (half != null || !!borrow) && coach.step === id;
   const off = () => coach.setOff(true);
   const extras = useMemo(() => (book ? leftoverSheets(book, drop).filter((x) => !x.core) : []), [book, drop]);
 
@@ -114,7 +116,7 @@ export default function NotePrepareTab(
       if (!all.length) throw new Error('이 파일에서 주석을 찾지 못했습니다.');
       return all;
     }
-    const p = pickNotes(dsd.blocks, notes);
+    const p = pickNotes(dsd.blocks, notes, { byNo: !borrow });
     if (!p.length) throw new Error('켜 둔 주석이 없습니다. ① 대상에서 골라 주세요.');
     return p;
   }
@@ -133,13 +135,13 @@ export default function NotePrepareTab(
       if (drop.size) { const files = unzipSync(base); dropped = removeSheets(files, [...drop]); base = zipSync(files); }
       const p = picked();
       const fresh = p.filter((x) => !x.note).map((x) => x.title);
-      let plans = planNotes(p, roll, spare, layout, half);
+      let plans = planNotes(p, roll, spare, layout, half, borrow);
       // 맞아야 하는 숫자 짝은 **작년 값이 든 배치**에서 배운다. 자리는 이월한 것과 같다.
       const links = findLinks(roll ? planNotes(p, false, spare, layout) : plans, dsd.fs);
 
       // 작년 표준주석엑셀의 수식을 노란 칸에 미리 넣는다.
       let told = '';
-      if (roll && half == null && inherit && prevBook) {
+      if (roll && half == null && !borrow && inherit && prevBook) {
         const old = readWorkbook(await noteBookBytes(prevBook), isAnyNoteSheet);
         const known = new Set([
           ...sheetNames(base), ...plans.map((x) => x.name), INDEX_SHEET, '대사표',
@@ -160,7 +162,8 @@ export default function NotePrepareTab(
       // 당기 칸을 정산표에 미리 연결 — 작년 금액이 같은 정산표 줄의 당기 칸(noteWtbLink). 이어받은 수식이 있으면 그대로 둔다.
       let linked = 0, ambiguous = 0;
       const extra: ReturnType<typeof linkListSheet>[] = [];
-      if (roll && link && kept.length) {
+      // 다른 회사 틀은 잇지 않는다 — 짝을 찾을 열쇠(작년 값)가 다른 회사 숫자다.
+      if (roll && link && !borrow && kept.length) {
         // 반기 틀은 열쇠 칸(전기말·전반기 값)으로 정산표 줄을 찾는다 — 올해 반기 값은 중간 정산표에 없다.
         const r = half != null
           ? linkHalfToWtb(plans, planNotes(p, false, spare, layout), wtbHalfSources(kept, half))
@@ -186,7 +189,8 @@ export default function NotePrepareTab(
         ? `주석 ${plans.length}개를 「${LONG_SHEET}」 시트 한 장에 세로로 내리고 목록 한 장을 그 앞에 두었습니다`
         : `주석 시트 ${plans.length}장을 얹고 목록 한 장을 그 앞에 두었습니다`)
         + ' — 목록의 제목을 누르면 그 주석으로, 주석 맨 위 「◀ 주석목록」을 누르면 목록으로 갑니다.'
-        + (roll && half != null ? ` 같은 해 반기 보고서를 FY${half} 기말 서식으로 바꿨습니다 — 당기·전반기 칸 ${yellow}개를 노랗게 두고 전기말 칸은 반기 값 그대로 두었습니다.`
+        + (roll && borrow ? ` 다른 회사 보고서를 틀로 — 회사 이름·기수·연도를 이 건에 맞추고 금액 칸 ${yellow}개를 모두 노랗게 비웠습니다. 서술은 그 회사 내용이니 고쳐 쓰십시오.`
+          : roll && half != null ? ` 같은 해 반기 보고서를 FY${half} 기말 서식으로 바꿨습니다 — 당기·전반기 칸 ${yellow}개를 노랗게 두고 전기말 칸은 반기 값 그대로 두었습니다.`
           : roll ? ` 당기 값을 전기로 밀고 채워 넣을 칸 ${yellow}개를 노랗게 두었습니다.` : '')
         + told
         + (linked ? (half != null
@@ -208,12 +212,13 @@ export default function NotePrepareTab(
     setBusy('dsd'); setSay(null); setDone(null);
     try {
       const p = picked();
-      const plans = planNotes(p, true, spare, layout, half);
+      const plans = planNotes(p, true, spare, layout, half, borrow);
       let xml = contentsOf(dsd.bytes);
       const skip = new Set<number>();
       for (const x of plans) for (const b of x.back ?? []) skip.add(b.slot);
       // 민 자리를 붉게 — 무엇이 바뀌었는지 편집기에서 바로 보인다.
-      const rolled = half != null ? halfStatements(xml, half, skip, true) : rollStatements(xml, 1, skip, true);
+      const rolled = borrow ? borrowStatements(xml, borrow, skip, true, dsd.borrow.prior, new Map(dsd.fs.map((l) => [l.at, l.statement])))
+        : half != null ? halfStatements(xml, half, skip, true) : rollStatements(xml, 1, skip, true);
       xml = rolled.xml;
       const r = writeNotes(xml, plans, sheetsFromPlans(plans));
       download(buildDsd(dsd.bytes, r.xml),
@@ -222,7 +227,11 @@ export default function NotePrepareTab(
       const why = new Map<string, number>();
       for (const l of rolled.leftovers) why.set(l.why, (why.get(l.why) ?? 0) + 1);
       setMadeDsd(true);
-      setDone((half != null
+      const pf = 'priorFilled' in rolled ? rolled.priorFilled : 0;
+      setDone((borrow
+        ? `다른 회사 보고서를 틀로 ${eng.entityName} FY${eng.fy} 서식을 만들었습니다 — 주석 ${r.changed}칸 · 이름·기수·날짜 ${rolled.terms}칸 · 재무제표 금액 비움 ${rolled.amounts}칸`
+          + (pf ? ` · 전기 금액 ${pf}칸을 회사 제시 전기 재무제표로 채움` : '') + '. 바꾼 자리는 붉은 글자로 표시했습니다. 주석 서술·감사의견은 편집기에서 고치십시오.'
+        : half != null
         ? `반기 보고서를 FY${half} 기말 서식으로 바꿨습니다 — 주석 ${r.changed}칸 · 말·날짜 ${rolled.terms}칸 · 재무제표 금액 비움 ${rolled.amounts}칸. 바꾼 자리는 붉은 글자로 표시했습니다. 감사의견 글은 그대로이니 편집기에서 고치십시오.`
         : `작년 것을 한 해 밀어 빈 서식을 만들었습니다 — 주석 ${r.changed}칸 · `
         + `기수·연도 ${rolled.terms}칸 · 재무제표 금액 ${rolled.amounts}칸. `

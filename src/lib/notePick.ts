@@ -5,6 +5,7 @@
 // 그래서 고르는 규칙을 한곳에 둔다.
 import type { NoteBlocks } from './dsdBlocks';
 import { layoutNote, layoutNewNote, sheetName, shiftPlan, type SheetPlan } from './noteSheet';
+import type { BorrowOpts } from './dsdBorrow';
 
 export interface NoteWant {
   title: string;
@@ -49,12 +50,21 @@ export const LAYOUT_LABEL: Record<SheetLayout, string> = {
   long: '한 시트 종단형',
 };
 
-/** 켜 둔 주석만, ① 이 정한 제목·차례대로. 제목이 먼저, 없으면 번호로 찾는다. */
-export function pickNotes(blocks: NoteBlocks[], want: NoteWant[]): Picked[] {
+/** 이름이 달라도 같은 주석 — 이익이 나면 처분계산서, 결손이면 처리계산서(태양빛이 더그림 틀을 빌림, 2026-11-29). */
+const SAME_NOTE: string[][] = [['이익잉여금처분계산서', '결손금처리계산서', '이익잉여금처분계산서(결손금처리계산서)']];
+const sameKey = (t: string) => { const k = t.replace(/\s/g, ''); return SAME_NOTE.find((g) => g.includes(k))?.[0] ?? k; };
+
+/**
+ * 켜 둔 주석만, ① 이 정한 제목·차례대로. 제목이 먼저, 없으면 번호로 찾는다.
+ * `byNo: false` — 번호로 찾지 않는다. 다른 회사 틀은 번호가 남남이라 새로 넣은 「단기매매증권」(5번)이 틀의 5번 「유형자산」을 잡는다.
+ */
+export function pickNotes(blocks: NoteBlocks[], want: NoteWant[], opts: { byNo?: boolean } = {}): Picked[] {
   const byNo = new Map(blocks.map((b) => [b.no, b]));
   const byTitle = new Map(blocks.map((b) => [b.title.replace(/\s/g, ''), b]));
+  const bySame = new Map(blocks.map((b) => [sameKey(b.title), b]));
   return want.filter((x) => x.enabled).map((n) => ({
-    note: byTitle.get(n.title.replace(/\s/g, '')) ?? (n.no != null ? byNo.get(n.no) : undefined) ?? null,
+    note: byTitle.get(n.title.replace(/\s/g, '')) ?? bySame.get(sameKey(n.title))
+      ?? (opts.byNo !== false && n.no != null ? byNo.get(n.no) : undefined) ?? null,
     title: n.title,
   }));
 }
@@ -83,11 +93,12 @@ export function pickAll(blocks: NoteBlocks[]): Picked[] {
 export function planNotes(
   picked: Picked[], roll: boolean, spare = 0, layout: SheetLayout = 'sheets',
   /** 같은 해 반기 보고서를 틀로 — 그 해. ②③④ 가 같은 값을 써야 한다(dsdHalf). */ half: number | null = null,
+  /** 다른 회사 보고서를 틀로(dsdBorrow) — ②③④ 가 같은 값을 써야 한다. */ borrow: BorrowOpts | null = null,
 ): SheetPlan[] {
   const used = new Set<string>();
   const plans = picked.map(({ note, title }, i) => {
     const name = sheetName(`N${String(i + 1).padStart(2, '0')} ${title}`, used);
-    return note ? layoutNote({ ...note, title }, name, { roll, spare, half }) : layoutNewNote(i + 1, title, name);
+    return note ? layoutNote({ ...note, title }, name, { roll, spare, half, borrow }) : layoutNewNote(i + 1, title, name);
   });
   if (layout !== 'long') return plans;
   let base = 0;

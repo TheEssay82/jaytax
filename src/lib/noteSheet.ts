@@ -13,6 +13,7 @@
 // 엑셀에서 고친 값을 DSD 제자리에 도로 넣을 수 있다.
 import { gridWidth, type Block, type NoteBlocks } from './dsdBlocks';
 import { halfAll, halfHead } from './dsdHalf';
+import { borrowText, type BorrowOpts } from './dsdBorrow';
 
 /** 어떤 서식으로 그릴 칸인가 — xlsxStyles 의 이름과 같다. */
 export type CellKind = 'label' | 'title' | 'para' | 'head' | 'text' | 'num' | 'input' | 'link'
@@ -282,6 +283,11 @@ export interface LayoutOptions {
    * 당기 칸은 비우고 전기로 밀지 않는다. 전기말 칸은 그대로, 전반기 칸은 비운다. 머리·서술의 반기 말을 기말 말로 바꾼다.
    */
   half?: number | null;
+  /**
+   * **다른 회사 보고서를 틀로**(dsdBorrow) — 초도 외감. roll 과 함께 켠다. 금액은 당기·전기 모두 비우고(다른 회사 숫자),
+   * 회사 이름·기수·연도(기수·날짜뿐인 칸)를 이 건에 맞춘다. half 보다 앞선다.
+   */
+  borrow?: BorrowOpts | null;
 }
 
 /** 「D4」·「D4:E4」 — 행을 by 만큼 민다. */
@@ -359,10 +365,11 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
   const spares: SpareRow[] = [];
   const drops: DropRow[] = [];
   // 「<전기>」 표는 같은 주석의 앞선 「<당기>」 표에서 값을 받아 온다 — 행 모양이 같을 때만.
-  const half = opts.roll === true && opts.half != null ? opts.half : null;
-  /** 반기 틀이면 반기 말을 기말 말로 — 아니면 그대로 */
-  const hx = (t: string) => (half != null ? halfAll(t, half) : t);
-  const prevOf = opts.roll === true && half == null ? pairCurrentTables(note) : new Map<Block, Map<number, string>[]>();
+  const bw = opts.roll === true && opts.borrow ? opts.borrow : null;
+  const half = opts.roll === true && opts.half != null && !bw ? opts.half : null;
+  /** 반기 틀이면 반기 말을 기말 말로, 다른 회사 틀이면 이름·기수·연도를 — 아니면 그대로 */
+  const hx = (t: string) => (bw ? borrowText(t, bw) : half != null ? halfAll(t, half) : t);
+  const prevOf = opts.roll === true && half == null && !bw ? pairCurrentTables(note) : new Map<Block, Map<number, string>[]>();
   let r = 3;
   let prevWasTable = false;
 
@@ -462,7 +469,8 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     // 이자율·지분율·금액처럼 이름에 「당기」가 안 붙은 열도 결국 올해 값이라 채워 넣어야 한다 —
     // 명진 9. 차입금의 이자율이 작년 값 그대로 남아 있었다(2026-09-13 지적).
     // 반기 틀은 **전기말(잔액) 열만** 남긴다 — 전반기(흐름) 열은 기말에 1년 치로 다시 채운다.
-    const priSet = new Set(half != null ? priCols.filter((c) => hk.get(c) === 'end') : priCols);
+    // 다른 회사 틀은 전기 열도 남기지 않는다 — 다른 회사 숫자다.
+    const priSet = new Set(bw ? [] : half != null ? priCols.filter((c) => hk.get(c) === 'end') : priCols);
     // 머리에 「당기」가 **들어 있기만 해도** 올해 값이다 — 「당기말 현재 연이자율(%)」이 그렇다.
     // 짝을 지을 때는 딱 맞는 이름만 썼지만(안전), **비울 때는 느슨하게 본다.**
     // 알티스트 9. 차입금의 이자율이 글자라서 안 비워졌었다(2026-09-13 지적).
@@ -506,7 +514,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     };
     // 전기 표(「<전기>」 표지판)는 같은 주석의 당기 표에서 값을 받아 온다.
     const fromCurrent = roll ? prevOf.get(b) : undefined;
-    const grid = !roll || half != null ? orig
+    const grid = !roll || half != null || bw ? orig
       : fromCurrent ?? rollGrid(orig, pairs, false, []);
     if (fromCurrent) blankCols.clear();
 
@@ -551,7 +559,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
         const dated = head && /\d{4}\s*년|\d{4}-\d{2}-\d{2}/.test(c.text);
         const rolls = !head || dated;
         // 기수를 올리는 것도 **이월할 때만** 한다 — 그대로 옮길 때는 「제12(당) 기」 그대로다.
-        const val = hx(rolls ? (grid[i].get(c.col) ?? '') : (roll && half == null ? bumpTerm(c.text) : c.text));
+        const val = hx(rolls ? (grid[i].get(c.col) ?? '') : (roll && half == null && !bw ? bumpTerm(c.text) : c.text));
         const blank = rolls && (blankCols.has(c.col) || (dated && curCols.includes(c.col)));
         // 「-」는 재무제표에서 0 이다. 숫자 0 으로 넣고 화면에는 숫자꼴이 「-」로 보여 준다.
         const num = blank ? undefined
@@ -602,7 +610,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
         const col = srcBase + k;
         if (head) {
           const hit = line.find((c) => c.col <= gc && gc < c.col + c.colspan);
-          cells.push({ row: rowNo[i], col, text: half != null ? hx(hit?.text ?? '') : bumpTerm(hit?.text ?? ''), kind: 'head' });
+          cells.push({ row: rowNo[i], col, text: half != null || bw ? hx(hit?.text ?? '') : bumpTerm(hit?.text ?? ''), kind: 'head' });
           return;
         }
         // 합계 행은 비우지 않는다 — 항목만 채우면 합계가 저절로 따라와야 한다.

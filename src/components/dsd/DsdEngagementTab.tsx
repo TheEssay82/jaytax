@@ -37,6 +37,7 @@ import {
 } from './DsdShell';
 import DateParts from '../common/DateParts';
 import { useCoach, CoachBubble } from '../common/CoachBubble';
+import { borrowOptsOf } from './DsdShell';
 import { pickEngagementFor, takePickedEngagement } from '../gwp/WtbTab';
 
 const TABS: TabDef[] = [
@@ -122,6 +123,8 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
   const picked = useMemo(() => engs.find((e) => e.id === pickedId) ?? null, [engs, pickedId]);
   // 체험 계정은 시연용 건에서만 쓴다(서버 0168 과 같은 선). 새 건 만들기는 막는다.
   const lockWrite = lockBase || (sandbox && !picked?.isDemo);
+  // 다른 회사 보고서를 틀로(dsdBorrow) — 초도 외감. ②③④ 가 같은 값을 쓴다.
+  const borrow = borrowOptsOf(dsdFile.dsd, picked);
   const canCreate = !lockBase && !sandbox;
   // **사업연도로 거른다.** 해가 쌓이면 목록이 끝없이 길어진다(사용자 지적 2026-09-13).
   const years = useMemo(() => [...new Set(engs.map((e) => e.fy))].sort((a, b) => b - a), [engs]);
@@ -327,16 +330,16 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
             />
           )}
           {at === '2' && dsdFile.dsd && (
-            <NotePrepareTab onWtb={() => { pickEngagementFor(picked.id); onNavigate?.('wtb'); }} eng={picked} notes={notes} dsd={dsdFile.dsd} from={useFrom} spare={spare} layout={picked.sheetLayout} roll={roll} half={half}
+            <NotePrepareTab onWtb={() => { pickEngagementFor(picked.id); onNavigate?.('wtb'); }} eng={picked} notes={notes} dsd={dsdFile.dsd} from={useFrom} spare={spare} layout={picked.sheetLayout} roll={roll} half={half} borrow={borrow}
               canWrite={!lockWrite} onStarted={() => void listEngagements().then(setEngs).catch(() => undefined)} />
           )}
           {at === '3' && dsdFile.dsd && (
-            <NoteVerifyCard notes={notes} dsd={dsdFile.dsd} xl={filled} setXl={setFilled} from={useFrom} spare={spare} layout={picked.sheetLayout} roll={roll} half={half} />
+            <NoteVerifyCard notes={notes} dsd={dsdFile.dsd} xl={filled} setXl={setFilled} from={useFrom} spare={spare} layout={picked.sheetLayout} roll={roll} half={half} borrow={borrow} />
           )}
           {at === '4' && dsdFile.dsd && (
             <>
               <NoteDsdCard eng={picked} notes={notes} dsd={dsdFile.dsd} xl={filled} setXl={setFilled} from={useFrom} spare={spare}
-                layout={picked.sheetLayout} book={book} onBook={setBook} readOnly={lockWrite} roll={roll} half={half} />
+                layout={picked.sheetLayout} book={book} onBook={setBook} readOnly={lockWrite} roll={roll} half={half} borrow={borrow} />
               <div className="card">
                 <StepHead no="+" title="내년 준비 · 표준주석엑셀" when="완성 뒤"
                   line="DSD 까지 낸 엑셀을 등록해 두면, 내년 ② 가 노란 칸의 수식(정산표 링크)을 그대로 이어받습니다." />
@@ -362,10 +365,12 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
               )}
             />
 
-            <DsdBar {...dsdFile} expect={picked.entityName} fy={picked.fy}
+            <DsdBar {...dsdFile} expect={picked.entityName} fy={picked.fy} term={picked.termNo}
               coach={(
-                <CoachBubble show={!!dsdFile.dsd?.half && coach.step === 'half'} n={1} of={4} onOff={() => coach.setOff(true)}>
-                  <b>반기 보고서</b>로 읽었습니다. 이대로 두면 ②③④ 가 <b>FY{picked.fy} 기말 서식</b>으로 바꿔 씁니다. 맞으면 아래 「다음 — ②」를 누르세요.
+                <CoachBubble show={(!!dsdFile.dsd?.half || !!dsdFile.dsd?.borrow.on) && coach.step === 'half'} n={1} of={4} onOff={() => coach.setOff(true)}>
+                  {dsdFile.dsd?.borrow.on
+                    ? <>바꿀 회사 이름과 <b>제{picked.termNo ?? '?'}기 FY{picked.fy}</b> 로 바뀌는 것을 확인하고, 회사 제시 <b>전기 재무제표 엑셀</b>을 골라 두세요(선택). 맞으면 아래 「다음 — ②」를 누르세요.</>
+                    : <><b>반기 보고서</b>로 읽었습니다. 이대로 두면 ②③④ 가 <b>FY{picked.fy} 기말 서식</b>으로 바꿔 씁니다. 맞으면 아래 「다음 — ②」를 누르세요.</>}
                 </CoachBubble>
               )} />
 

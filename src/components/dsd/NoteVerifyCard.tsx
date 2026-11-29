@@ -23,6 +23,7 @@ import { readWorkbook } from '../../lib/xlsxRead';
 import { injectSheets } from '../../lib/xlsxInject';
 import type { NoteRow } from '../../lib/dsdApi';
 import { StepHead, Opt, More, type LoadedDsd, type NoteFrom } from './DsdShell';
+import type { BorrowOpts } from '../../lib/dsdBorrow';
 import { download } from './dsdUi';
 
 const TONE: Record<Level, { bg: string; ink: string }> = {
@@ -34,13 +35,14 @@ const TONE: Record<Level, { bg: string; ink: string }> = {
 export interface Filled { name: string; bytes: Uint8Array }
 
 export default function NoteVerifyCard(
-  { notes, dsd, xl, setXl, from, spare, layout, roll, half }:
+  { notes, dsd, xl, setXl, from, spare, layout, roll, half, borrow }:
   {
     notes: NoteRow[]; dsd: LoadedDsd;
     xl: Filled | null; setXl: (v: Filled | null) => void; from: NoteFrom; spare: number;
     layout: SheetLayout;
     /** 다음 해로 이월 — ②③④ 공통(DsdShell.WorkSettings) */ roll: boolean;
     /** 같은 해 반기 보고서를 틀로 — 그 해(dsdHalf). ② 와 같아야 자리가 맞는다. */ half: number | null;
+    /** 다른 회사 보고서를 틀로(dsdBorrow). ② 와 같아야 자리가 맞는다. */ borrow: BorrowOpts | null;
   },
 ) {
   const [src, setSrc] = useState<'xlsx' | 'dsd'>('xlsx');
@@ -62,14 +64,14 @@ export default function NoteVerifyCard(
     // 엑셀을 볼 때는 ② 가 뜬 것과 **같은 규칙으로** 골라야 시트 이름이 맞는다.
     const picked = mode === 'dsd' || from === 'file'
       ? pickAll(dsd.blocks)
-      : pickNotes(dsd.blocks, notes);
+      : pickNotes(dsd.blocks, notes, { byNo: !borrow });
     if (!picked.length) {
       throw new Error(mode === 'dsd'
         ? '이 파일에서 주석을 찾지 못했습니다.'
         : '켜 둔 주석이 없습니다. ① 에서 골라 주세요.');
     }
     // 다 적힌 DSD 를 그대로 볼 때는 여분 행이 뜻이 없다 — 채울 자리가 아니라 읽을 파일이다.
-    const made = planNotes(picked, mode === 'dsd' ? false : roll, mode === 'dsd' ? 0 : spare, layout, mode === 'dsd' ? null : half);
+    const made = planNotes(picked, mode === 'dsd' ? false : roll, mode === 'dsd' ? 0 : spare, layout, mode === 'dsd' ? null : half, mode === 'dsd' ? null : borrow);
     // 맞아야 하는 숫자 짝은 **작년 값이 든 배치**에서 배운다 — 자리는 이월한 것과 같다.
     // DSD 를 그대로 볼 때는 짝을 배울 작년이 없다. 같은 파일에서 배워 같은 파일에 대 보면
     // 언제나 맞으므로 아무것도 말해 주지 않는다 — 그래서 하지 않는다.
@@ -95,7 +97,8 @@ export default function NoteVerifyCard(
       }
       const out = verifyAll(refs.map((r) => r.plan), sheets);
       // 반기 틀은 재무제표 대사를 건너뛴다 — 틀의 재무제표가 반기 금액이라 올해 기말 주석과 맞출 짝이 없다.
-      const tie = half != null && src !== 'dsd' ? { rows: [], findings: [] } : tieOut(dsd.fs, refs, sheets, src === 'dsd' ? false : roll);
+      // 다른 회사 틀도 마찬가지 — 틀의 재무제표가 다른 회사 숫자다.
+      const tie = (half != null || borrow) && src !== 'dsd' ? { rows: [], findings: [] } : tieOut(dsd.fs, refs, sheets, src === 'dsd' ? false : roll);
       out.findings.push(...tie.findings, ...checkLinks(links, sheets));
       setLinkCount(links.length);
       const rank: Record<Level, number> = { 틀림: 0, '살펴볼 것': 1, '안 채움': 2 };
