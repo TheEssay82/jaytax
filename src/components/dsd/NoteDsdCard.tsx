@@ -25,7 +25,7 @@ import type { Filled } from './NoteVerifyCard';
 import { safeName, download } from './dsdUi';
 
 export default function NoteDsdCard(
-  { eng, notes, dsd, xl, setXl, from, spare, layout, book, onBook, readOnly, roll, half, borrow }:
+  { eng, notes, dsd, xl, setXl, from, spare, layout, book, onBook, readOnly, roll, half, borrow, keep: keepThis }:
   {
     eng: Engagement; notes: NoteRow[]; dsd: LoadedDsd;
     xl: Filled | null; setXl: (v: Filled | null) => void; from: NoteFrom; spare: number;
@@ -33,6 +33,7 @@ export default function NoteDsdCard(
     /** 다음 해로 이월 — ②③④ 공통(DsdShell.WorkSettings) */ roll: boolean;
     /** 같은 해 반기 보고서를 틀로 — 그 해(dsdHalf). ② 와 같아야 자리가 맞는다. */ half: number | null;
     /** 다른 회사 보고서를 틀로(dsdBorrow). ② 와 같아야 자리가 맞는다. */ borrow: BorrowOpts | null;
+    /** 올해 사전작성본을 틀로 — 재무제표·표지는 그대로. ② 와 같아야 자리가 맞는다. */ keep: boolean;
   },
 ) {
   const [rollFs, setRollFs] = useState(true);
@@ -55,9 +56,9 @@ export default function NoteDsdCard(
     setBusy(true); setSay(null); setDone(null); setMadeWith(null); setSaved(null);
     try {
       // ② 와 **같은 규칙으로** 골라야 시트 이름이 맞는다(DsdShell.NoteFrom · 작업 건의 시트 구성).
-      const picked = from === 'file' ? pickAll(dsd.blocks) : pickNotes(dsd.blocks, notes, { byNo: !borrow });
+      const picked = from === 'file' ? pickAll(dsd.blocks) : pickNotes(dsd.blocks, notes, { byNo: !borrow && !keepThis });
       if (!picked.length) throw new Error('켜 둔 주석이 없습니다. ① 대상에서 골라 주세요.');
-      const plans = planNotes(picked, roll, spare, layout, half, borrow);
+      const plans = planNotes(picked, roll, spare, layout, half, borrow, keepThis);
       const sheets = readWorkbook(xl.bytes, (n) => isNoteSheet(n, layout));
       if (!sheets.length) {
         throw new Error(layout === 'long'
@@ -68,7 +69,7 @@ export default function NoteDsdCard(
       // 재무제표·표지를 먼저 민다 — **④ 가 갈아끼울 자리는 뺀다.** 거기는 ② 가 이미 밀었다.
       let xml = contentsOf(dsd.bytes);
       let fsTold = '';
-      if (roll && rollFs) {
+      if (roll && rollFs && !keepThis) {
         const skip = new Set<number>();
         for (const p of plans) for (const b of p.back ?? []) skip.add(b.slot);
         // 반기 틀은 한 해 밀지 않고 같은 해 반기 → 기말로 바꾼다(기수 그대로 · 6월 30일 → 12월 31일 · 당기·전반기 금액 비움).

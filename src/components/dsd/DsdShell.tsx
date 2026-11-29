@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { readDsd, readContents } from '../../lib/dsdFile';
 import { parseNoteBlocks, type NoteBlocks } from '../../lib/dsdBlocks';
-import { companyName, bareName } from '../../lib/dsdParse';
+import { companyName, bareName, documentPeriod } from '../../lib/dsdParse';
 import { parseStatements, type FsLine } from '../../lib/fsParse';
 import { isHalfReport } from '../../lib/dsdHalf';
 import { borrowSource, type BorrowOpts } from '../../lib/dsdBorrow';
@@ -42,6 +42,12 @@ export interface LoadedDsd {
    * 회사가 작업 건과 다르면 ① 이 켜기를 권한다. ②③④ 가 모두 이 값을 따른다.
    */
   borrow: BorrowState;
+  /** 문서의 사업연도(보고 기간 끝) — 올해 것인지 가른다 */ docFy: number | null;
+  /**
+   * **올해 사전작성본을 틀로** — 밀지 않고 그대로, 빈 칸만 노랗게(사용자 2026-11-29 태양빛 B안).
+   * 다른 회사 틀로 만든 사전작성 DSD 를 편집기에서 고친 뒤 그 파일을 ① 에 올린다. ②③④ 가 모두 따른다.
+   */
+  keep: boolean;
 }
 
 export interface BorrowState {
@@ -69,6 +75,8 @@ export function useDsdFile() {
         name: f.name, bytes, blocks, fs: parseStatements(xml),
         docName: info.docName, company: companyName(xml), half: looksHalf, looksHalf,
         borrow: { on: false, fy: src.fy, term: src.term, names: src.names.join(', '), prior: null, priorName: '' },
+        docFy: (() => { const t = documentPeriod(xml)?.to?.replace(/[^\d]/g, '') ?? ''; return t.length >= 4 ? Number(t.slice(0, 4)) : null; })(),
+        keep: false,
       });
       if (!blocks.length) setErr('이 파일에서 주석을 찾지 못했습니다.');
     } catch (e) {
@@ -76,8 +84,9 @@ export function useDsdFile() {
       setErr(e instanceof Error ? e.message : 'DSD 를 읽지 못했습니다.');
     }
   }
-  const setHalf = (v: boolean) => setDsd((d) => (d ? { ...d, half: v, borrow: { ...d.borrow, on: v ? false : d.borrow.on } } : d));
-  const setBorrow = (p: Partial<BorrowState>) => setDsd((d) => (d ? { ...d, borrow: { ...d.borrow, ...p }, half: p.on ? false : d.half } : d));
+  const setHalf = (v: boolean) => setDsd((d) => (d ? { ...d, half: v, keep: v ? false : d.keep, borrow: { ...d.borrow, on: v ? false : d.borrow.on } } : d));
+  const setBorrow = (p: Partial<BorrowState>) => setDsd((d) => (d ? { ...d, borrow: { ...d.borrow, ...p }, half: p.on ? false : d.half, keep: p.on ? false : d.keep } : d));
+  const setKeep = (v: boolean) => setDsd((d) => (d ? { ...d, keep: v, half: v ? false : d.half, borrow: { ...d.borrow, on: v ? false : d.borrow.on } } : d));
   /** 회사 제시 전기 재무제표 엑셀(재무상태표·손익계산서 따로 와도 함께) */
   async function takePrior(fl: FileList | null) {
     if (!fl?.length) return;
@@ -88,7 +97,7 @@ export function useDsdFile() {
       setBorrow({ prior: m.lines, priorName: `${[...fl].map((f) => f.name).join(' · ')}${m.periodEnd ? ` (${m.periodEnd})` : ''}` });
     } catch (e) { setErr(e instanceof Error ? e.message : '전기 재무제표를 읽지 못했습니다.'); }
   }
-  return { dsd, err, take, setHalf, setBorrow, takePrior, clear: () => { setDsd(null); setErr(null); } };
+  return { dsd, err, take, setHalf, setBorrow, setKeep, takePrior, clear: () => { setDsd(null); setErr(null); } };
 }
 
 /** 「자세히 ▸」 — 긴 설명은 접어 둔다. */
@@ -147,7 +156,7 @@ export function Note({ tone, children }: { tone: 'good' | 'bad'; children: React
 
 /** ① 의 감사보고서 올리기 — 보통 **작년** 것. ②③④ 가 함께 쓴다. */
 export function DsdBar(
-  { dsd, err, take, clear, setHalf, setBorrow, takePrior, expect, fy, term, coach }: ReturnType<typeof useDsdFile> & {
+  { dsd, err, take, clear, setHalf, setBorrow, setKeep, takePrior, expect, fy, term, coach }: ReturnType<typeof useDsdFile> & {
     expect?: string;
     /** 작업 건의 사업연도 — 반기 틀이 몇 년 기말로 바뀌는지 보여 준다 */ fy?: number;
     /** 작업 건의 기수 — 다른 회사 틀의 기수를 여기에 맞춘다 */ term?: number | null;
@@ -200,6 +209,19 @@ export function DsdBar(
         <div style={{ marginTop: 7, fontSize: 'var(--fs-2)', color: 'var(--bad)', lineHeight: 1.6 }}>
           <b>회사가 다릅니다.</b> 고른 회사는 <b>{expect}</b> 인데 이 파일은 <b>{dsd!.company}</b> 의 것입니다.
           {' '}초도 외감이라 비슷한 회사 보고서를 틀로 쓰는 것이면 아래 「다른 회사 보고서를 틀로」를 켜세요.
+        </div>
+      )}
+      {dsd && !odd && !dsd.half && !dsd.borrow.on && fy != null && dsd.docFy === fy && (
+        <div style={{ position: 'relative', marginTop: 8, padding: '7px 10px', borderRadius: 'var(--r-sm)', background: '#fff', border: '1px solid var(--rule)', fontSize: 'var(--fs-2)', lineHeight: 1.7 }}>
+          {coach}
+          <label style={{ fontWeight: 600, color: 'var(--navy)' }}>
+            <input type="checkbox" checked={dsd.keep} onChange={(e) => setKeep(e.target.checked)} />{' '}
+            올해 사전작성본을 틀로(FY{fy} 그대로 — 밀지 않음)
+          </label>
+          <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 22 }}>
+            이 파일은 이미 <b>FY{fy}</b> 보고서입니다. 켜면 기수·연도·글자를 그대로 두고 <b>빈 칸만 노랗게</b> 채울 자리로 둡니다 — 편집기에서 고친 대표이사·주소·회사 개요가 ④ 완성본까지 남습니다.
+            끄면 작년 보고서로 보고 한 해 밉니다(FY{fy + 1}).
+          </div>
         </div>
       )}
       {dsd && !dsd.half && (odd || dsd.borrow.on) && (
@@ -275,7 +297,9 @@ export function WorkSettings(
         <span>주석 <b>{n}개</b>{from === 'file' ? '(파일 전부)' : ''}</span>{dot}
         <span>{LAYOUT_LABEL[layout]}</span>{dot}
         <span>여분 행 {spare}</span>{dot}
-        {roll && dsd.borrow.on
+        {dsd.keep
+          ? <span style={{ color: 'var(--good)', fontWeight: 600 }}>✓ 올해 사전작성본 그대로(빈 칸만 노랑)</span>
+          : roll && dsd.borrow.on
           ? <span style={{ color: 'var(--good)', fontWeight: 600 }}>✓ 다른 회사 틀 → 이 회사(금액 비움)</span>
           : roll && dsd.half
           ? <span style={{ color: 'var(--good)', fontWeight: 600 }}>✓ 같은 해 반기 → 기말</span>

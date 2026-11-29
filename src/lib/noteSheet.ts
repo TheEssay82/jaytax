@@ -288,6 +288,11 @@ export interface LayoutOptions {
    * 회사 이름·기수·연도(기수·날짜뿐인 칸)를 이 건에 맞춘다. half 보다 앞선다.
    */
   borrow?: BorrowOpts | null;
+  /**
+   * **올해 사전작성본을 틀로** — roll 을 끄고 켠다. 글자·숫자를 그대로 옮기고(기수·연도도 그대로) **빈 칸만 노랗게** 둔다.
+   * 다른 회사 틀로 만든 사전작성 DSD 를 편집기에서 고쳐(대표이사·주소·회사 개요) 다시 틀로 쓸 때(태양빛 2026-11-29 사용자 B안).
+   */
+  keep?: boolean;
 }
 
 /** 「D4」·「D4:E4」 — 행을 by 만큼 민다. */
@@ -560,7 +565,9 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
         const rolls = !head || dated;
         // 기수를 올리는 것도 **이월할 때만** 한다 — 그대로 옮길 때는 「제12(당) 기」 그대로다.
         const val = hx(rolls ? (grid[i].get(c.col) ?? '') : (roll && half == null && !bw ? bumpTerm(c.text) : c.text));
-        const blank = rolls && (blankCols.has(c.col) || (dated && curCols.includes(c.col)));
+        // 올해 사전작성본을 틀로(keep) — 밀지 않고 그대로 옮기되, **빈 칸은 채울 자리로 노랗게**(첫 열·머리·표지판 제외).
+        const keepEmpty = opts.keep === true && opts.roll !== true && !head && c.col > 0 && !b.isUnitMark && !val.trim();
+        const blank = keepEmpty || (rolls && (blankCols.has(c.col) || (dated && curCols.includes(c.col))));
         // 「-」는 재무제표에서 0 이다. 숫자 0 으로 넣고 화면에는 숫자꼴이 「-」로 보여 준다.
         const num = blank ? undefined
           : (!head && numericCol.includes(c.col) && isDash(val) ? 0 : asNumber(val));

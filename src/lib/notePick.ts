@@ -94,11 +94,12 @@ export function planNotes(
   picked: Picked[], roll: boolean, spare = 0, layout: SheetLayout = 'sheets',
   /** 같은 해 반기 보고서를 틀로 — 그 해. ②③④ 가 같은 값을 써야 한다(dsdHalf). */ half: number | null = null,
   /** 다른 회사 보고서를 틀로(dsdBorrow) — ②③④ 가 같은 값을 써야 한다. */ borrow: BorrowOpts | null = null,
+  /** 올해 사전작성본을 틀로 — roll 을 끄고 빈 칸만 노랗게. ②③④ 가 같은 값을 써야 한다. */ keep = false,
 ): SheetPlan[] {
   const used = new Set<string>();
   const plans = picked.map(({ note, title }, i) => {
     const name = sheetName(`N${String(i + 1).padStart(2, '0')} ${title}`, used);
-    return note ? layoutNote({ ...note, title }, name, { roll, spare, half, borrow }) : layoutNewNote(i + 1, title, name);
+    return note ? layoutNote({ ...note, title }, name, { roll: keep ? false : roll, spare, half, borrow, keep }) : layoutNewNote(i + 1, title, name);
   });
   if (layout !== 'long') return plans;
   let base = 0;

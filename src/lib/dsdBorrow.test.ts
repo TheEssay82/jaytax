@@ -70,3 +70,19 @@ test('다른 회사 숫자는 꾸밈 태그 안이든 주석 밖이든 비운다
   assert.ok(!/437,665|1,832/.test(r.xml));
   assert.ok(/<TD>2026<\/TD>/.test(r.xml) && /제 9 기/.test(r.xml) && /주식회사 태양빛/.test(r.xml));
 });
+
+test('올해 사전작성본을 틀로(keep) — 글자·기수 그대로, 빈 칸만 노랗게', () => {
+  const xml = `<DOCUMENT><SECTION-2><TITLE>주석</TITLE>
+<P>1. 차입금</P>
+<P>주식회사 태양빛의 차입금은 다음과 같습니다.</P>
+<TABLE><TBODY>
+<TR><TH>구 분</TH><TH>제9(당)기</TH><TH>제8(전)기</TH></TR>
+<TR><TD>신한은행</TD><TD></TD><TD>4,000,000</TD></TR>
+</TBODY></TABLE>
+</SECTION-2></DOCUMENT>`;
+  const p = layoutNote(parseNoteBlocks(xml)[0], 'N01', { keep: true });
+  const row = p.cells.find((c) => c.text === '신한은행')!.row;
+  assert.equal(p.cells.find((c) => c.row === row && c.col === 4)?.kind, 'input');   // 빈 당기 → 노랑
+  assert.equal(p.cells.find((c) => c.row === row && c.col === 5)?.num, 4000000);    // 있는 값 그대로(전기로 밀지 않음)
+  assert.deepEqual(p.cells.filter((c) => c.kind === 'head').map((c) => c.text), ['구 분', '제9(당)기', '제8(전)기']);
+});
