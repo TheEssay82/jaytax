@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.96.1',
+    date: '2026-11-29',
+    title: '일반조서 — 판이 없어도 「채운 파일 올리기」',
+    highlights: [
+      '올해 판이 하나도 없을 때도 「채운 파일 올리기」가 보입니다 — 초도처럼 바깥에서 만든 조서 파일을 첫 판으로 올립니다(태양빛). 표지 회사명이 작업 건과 같아야 합니다.',
+    ],
+  },
+  {
     version: '3.96.0',
     date: '2026-11-29',
     title: '주석·DSD 관리 — 올해 사전작성본을 틀로(밀지 않고 빈 칸만 노랗게)',

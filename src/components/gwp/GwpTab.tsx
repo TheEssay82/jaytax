@@ -672,10 +672,13 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 2 }}>중간 이월 · 기말 갱신</div>
                   </button>
                 </div>
-                {latest && (
+                {/* 판이 없어도 보인다 — 초도처럼 바깥에서 지은 파일을 첫 판으로 올린다(태양빛 2026-11-29 「채운 파일 올리기가 안 보인다」). */}
+                {(
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontSize: 'var(--fs-1)', flexWrap: 'wrap' }}>
                     <span style={{ color: 'var(--ink-3)' }}>
-                      엑셀에서 조서를 쓴 뒤에는 여기로 올리세요 — 새 판이 됩니다(별도조서를 붙였으면 새로 붙은 시트를 알려 드립니다).
+                      {latest
+                        ? '엑셀에서 조서를 쓴 뒤에는 여기로 올리세요 — 새 판이 됩니다(별도조서를 붙였으면 새로 붙은 시트를 알려 드립니다).'
+                        : '올해 조서 파일을 바깥에서 만들었으면(초도 등) 여기로 올리세요 — 첫 판이 됩니다. 표지 회사명이 이 건과 같아야 합니다.'}
                     </span>
                     <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
                       <label style={{ color: 'var(--ink-3)' }}>
