@@ -512,6 +512,8 @@ export function fillFromFs(d: Paper2120A, lines: FsLine[], opts: { both?: boolea
     return out;
   };
   const sameSec = (r: Row2120, x: FsLine) => !opts.both || !r.sec || secOf(x) === r.sec;
+  /** 바로 다음 줄이 더 깊으면 머리 줄이다(세부 줄이 딸림). 깊이가 다 같은 손으로 짠 표는 해당 없음. */
+  const hasChildren = (x: FsLine) => { const pool = bs.includes(x) ? bs : pl; const nx = pool[pool.indexOf(x) + 1]; return !!nx && nx.level > x.level; };
   const inGroup = (r: Row2120, x: FsLine) => { const g = cleanFs(r.group ?? ''); return !!g && parentsOf(x).some((p) => groupLike(g, p)); };
   const rows = d.rows.map((r): Row2120 => {
     if (r.src === '손') return r;
@@ -532,7 +534,9 @@ export function fillFromFs(d: Paper2120A, lines: FsLine[], opts: { both?: boolea
       if (hit) src = '차감';
     }
     if (!hit) {
-      const cands = pool.filter((x) => cleanFs(x.label) === me && sameSec(r, x));
+      // 빌린 틀(both)은 **세부 줄이 딸린 머리 줄**(「Ⅴ.이익잉여금」 합계)을 짝으로 쓰지 않는다 — 틀에 「이익잉여금」과
+      // 「미처분이익잉여금」이 다 있으면 두 번 센다(태양빛 + 휴식 틀, 2026-11-29 자본 2,376,406,916 초과). 세부 줄은 제 줄이나 새 줄로 간다.
+      const cands = pool.filter((x) => cleanFs(x.label) === me && sameSec(r, x) && !(opts.both && hasChildren(x)));
       hit = cands.find((x) => inGroup(r, x)) ?? cands[0];
       if (hit) src = '문구';
     }

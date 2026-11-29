@@ -13,6 +13,7 @@ export type { FileKind };
 /** 자료함 칸 — 단계 순서대로. 2차는 기말감사 때 받은 정산표의 수정전 금액(사용자 2026-09-27). */
 export const FILE_KINDS: { kind: FileKind; label: string; accept: string; use: string; stage: 1 | 2 | 3 }[] = [
   { kind: '전기DSD', label: '전기 DSD', accept: '.dsd', use: '1차 — 2120A 당기 열, 2301 계정, 2700A-2 기준 금액', stage: 1 },
+  { kind: '전기FS', label: '전기 재무제표(회사 제시)', accept: '.xlsx,.xls', use: '1차 — 초도라 전기 DSD 가 없을 때 대신(재무상태표·손익계산서 따로면 둘 다 올림)', stage: 1 },
   { kind: '수정전정산표', label: '정산표(기말감사 수정전)', accept: '.xlsx,.xlsm', use: '2차 — 2700A-3 기준 금액(수정전 열)', stage: 2 },
   { kind: '정산표', label: '확정 정산표(수정후)', accept: '.xlsx,.xlsm', use: '3차 — 2700A-4 기준 금액·8110ARP 당기(수정후 열)', stage: 3 },
   { kind: '당기DSD', label: '당기 DSD', accept: '.dsd', use: '감사보고서 DSD(참고)', stage: 3 },
@@ -44,6 +45,18 @@ export async function listFiles(engagementId: string): Promise<EngFile[]> {
  * 종류별로 쓸 파일 — 최신부터, 뺀 것(meta.void)과 **해가 맞지 않는 것**은 건너뛴다.
  * 사용자 2026-09-27: FY2026 건에 FY2025 확정 정산표를 올린 실수 — 그런 파일은 쓰지 않는다.
  */
+/**
+ * 전기 재무제표의 출처 — 전기 DSD 가 있으면 그것, 없으면 회사 제시 전기 재무제표 엑셀(초도, 여러 파일일 수 있음).
+ * 재무상태표·손익계산서를 따로 올리는 일이 많아 해가 맞는 「전기FS」는 모두 쓴다(최신부터, 같은 표는 최신 것만 — 읽는 쪽에서).
+ */
+export function priorFsFiles(files: EngFile[], fy: number): { kind: '전기DSD' | '전기FS'; files: EngFile[] } | null {
+  const dsd = latestFile(files, '전기DSD', fy);
+  if (dsd) return { kind: '전기DSD', files: [dsd] };
+  const fs = files.filter((f) => f.kind === '전기FS' && !f.meta.void
+    && (typeof f.meta.fy !== 'number' || f.meta.fy === expectedFy('전기FS', fy)));
+  return fs.length ? { kind: '전기FS', files: fs } : null;
+}
+
 export function latestFile(files: EngFile[], kind: FileKind, fy?: number): EngFile | null {
   return files.find((f) => f.kind === kind && !f.meta.void
     && (fy == null || typeof f.meta.fy !== 'number' || f.meta.fy === expectedFy(kind, fy))) ?? null;

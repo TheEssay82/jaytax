@@ -15,8 +15,10 @@ import { pickSheet } from '../../lib/gwpWeb';
 import { applyWebPapers } from '../../lib/gwpApply';
 import { readBundle } from '../../lib/gwpTemplate';
 import { parseStatements, statementsUnit } from '../../lib/fsParse';
-import { savePaper, markApplied, markChecked, setPaperStatus, latestFile, borrowCandidates, type PaperRow, type EngFile, type BorrowCandidate } from '../../lib/gwpStageApi';
+import { savePaper, markApplied, markChecked, setPaperStatus, latestFile, priorFsFiles, borrowCandidates, type PaperRow, type EngFile, type BorrowCandidate } from '../../lib/gwpStageApi';
 import { amountsFromWtb } from '../../lib/gwpFiles';
+import { fsLinesFromXlsx } from '../../lib/fsXlsx';
+import type { FsLine } from '../../lib/fsParse';
 import { download } from '../dsd/dsdUi';
 import { STAGES } from '../../lib/gwpStage';
 import { closeStage, planDate } from '../../lib/gwpStageClose';
@@ -254,14 +256,31 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
     } catch (e) { setErr(e instanceof Error ? e.message : '읽지 못했습니다.'); } finally { setBusy(''); }
   }
 
-  /** 자료함의 전기 DSD 재무제표. */
-  async function dsdLines() {
-    const f = latestFile(files, '전기DSD', eng.fy)!;
-    const z = unzipSync(await fileBytes(f.storagePath));
-    if (!z['contents.xml']) throw new Error('DSD 안에 본문이 없습니다.');
-    const xml = strFromU8(z['contents.xml']);
-    // 재무제표의 「(단위 : 원)」 — 작업 건 설정(천원)과 다를 수 있다(아비즈). 못 찾으면 원으로 본다.
-    return { f, lines: parseStatements(xml), unit: statementsUnit(xml) ?? 1 };
+  /**
+   * 자료함의 전기 재무제표 — 전기 DSD, 없으면(초도) 회사 제시 전기 재무제표 엑셀(태양빛 2026-11-29).
+   * 엑셀은 재무상태표·손익계산서가 따로 올 수 있어 해가 맞는 것을 모두 읽고, 같은 표는 최신 파일 것만 쓴다. 금액은 원.
+   */
+  async function dsdLines(): Promise<{ f: EngFile; lines: FsLine[]; unit: number }> {
+    const src = priorFsFiles(files, eng.fy);
+    if (!src) throw new Error('자료함에 전기 DSD 나 전기 재무제표가 없습니다.');
+    if (src.kind === '전기DSD') {
+      const f = src.files[0];
+      const z = unzipSync(await fileBytes(f.storagePath));
+      if (!z['contents.xml']) throw new Error('DSD 안에 본문이 없습니다.');
+      const xml = strFromU8(z['contents.xml']);
+      // 재무제표의 「(단위 : 원)」 — 작업 건 설정(천원)과 다를 수 있다(아비즈). 못 찾으면 원으로 본다.
+      return { f, lines: parseStatements(xml), unit: statementsUnit(xml) ?? 1 };
+    }
+    const lines: FsLine[] = []; const seen = new Set<string>(); const names: string[] = [];
+    for (const f of src.files) {
+      const r = fsLinesFromXlsx(await fileBytes(f.storagePath));
+      const fresh = r.lines.filter((l) => !seen.has(l.statement));
+      if (!fresh.length) continue;
+      lines.push(...fresh); names.push(f.fileName);
+      for (const st of r.statements) seen.add(st);
+    }
+    if (!lines.length) throw new Error('전기 재무제표 엑셀에서 재무제표 줄을 찾지 못했습니다.');
+    return { f: { ...src.files[0], fileName: names.join(' · ') }, lines, unit: 1 };
   }
 
   /** 빌린 틀 — 전기 DSD 로 전기·당기 두 열을 채우고, 틀에 없는 계정은 알맞은 분류 끝에 새 줄로. */
@@ -280,14 +299,14 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
       if (d.borrow) {
         const b = await fillBorrowed(d);
         change(b.data); setFillRep(b.report);
-        setNote(`전기 DSD(${b.fileName})로 전기·당기 두 열을 채웠습니다${b.placed ? ` — 틀에 없던 계정 ${b.placed}개는 분류 끝에 새 줄로 넣었습니다` : ''}.`);
+        setNote(`${srcName}(${b.fileName})로 전기·당기 두 열을 채웠습니다${b.placed ? ` — 틀에 없던 계정 ${b.placed}개는 분류 끝에 새 줄로 넣었습니다` : ''}.`);
         return;
       }
       const { f, lines } = await dsdLines();
       const r = fillFromFs(d, lines);
       change(r.data);
       setFillRep(r.report);
-      setNote(`전기 DSD(${f.fileName})로 당기 열을 채웠습니다.`);
+      setNote(`${srcName}(${f.fileName})로 당기 열을 채웠습니다.`);
     } catch (e) { setErr(e instanceof Error ? e.message : '읽지 못했습니다.'); } finally { setBusy(''); }
   }
 
@@ -325,7 +344,7 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
       if (saved) { setIndustry(saved); setIndustryGuessed(false); return; }
       // 추정 — 2120A 계정 + 전기 DSD 재무제표 과목(2120A 에는 「재고자산」 한 줄뿐인 회사가 많다).
       let labels = ((data as Paper2120A | null)?.rows ?? []).map((r) => r.label);
-      if (latestFile(files, '전기DSD', eng.fy)) { try { labels = [...labels, ...(await dsdLines()).lines.map((l) => l.label)]; } catch { /* DSD 못 읽으면 2120A 만 */ } }
+      if (priorFsFiles(files, eng.fy)) { try { labels = [...labels, ...(await dsdLines()).lines.map((l) => l.label)]; } catch { /* DSD 못 읽으면 2120A 만 */ } }
       if (!off) { setIndustry(guessIndustry(labels, eng.entityName)); setIndustryGuessed(true); }
     })().catch(() => undefined);
     return () => { off = true; };
@@ -386,26 +405,25 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
 
   /** 자료함의 전기 DSD 에서 기준 금액을 채운다(백만원). */
   async function fillFromDsd() {
-    const f = latestFile(files, '전기DSD', eng.fy);
-    if (!f) return;
+    if (!priorFsFiles(files, eng.fy)) return;
     setBusy('dsd'); setErr(null);
     try {
-      const z = unzipSync(await fileBytes(f.storagePath));
-      if (!z['contents.xml']) throw new Error('DSD 안에 본문이 없습니다.');
-      const xml = strFromU8(z['contents.xml']);
-      // 단위는 DSD 재무제표 표기로(작업 건 설정은 틀릴 수 있다 — 아비즈 설정 천원·DSD 원, 2026-09-30).
-      const u = statementsUnit(xml);
-      const got = amountsFromFs(parseStatements(xml), u === 1 ? '원' : u === 1000 ? '천원' : eng.moneyUnit);
+      // 단위는 DSD 재무제표 표기로(작업 건 설정은 틀릴 수 있다 — 아비즈 설정 천원·DSD 원, 2026-09-30). 회사 재무제표 엑셀은 원.
+      const { f, lines, unit: u } = await dsdLines();
+      const got = amountsFromFs(lines, u === 1 ? '원' : u === 1000 ? '천원' : eng.moneyUnit);
       const n = Object.keys(got).length;
-      if (!n) throw new Error('전기 DSD 재무제표에서 자산총계·자본총계·매출액·세전이익을 찾지 못했습니다.');
+      if (!n) throw new Error(`${srcName} 에서 자산총계·자본총계·매출액·세전이익을 찾지 못했습니다.`);
       const d = data as Paper2700;
       change({ ...d, amounts: { ...d.amounts, ...got } });
-      setNote(`전기 DSD(${f.fileName})에서 ${n}개 금액을 채웠습니다 — ${eng.moneyUnit} 단위를 백만원으로 반올림했습니다.`);
+      setNote(`${srcName}(${f.fileName})에서 ${n}개 금액을 채웠습니다 — 백만원으로 반올림했습니다.`);
     } catch (e) { setErr(e instanceof Error ? e.message : '읽지 못했습니다.'); } finally { setBusy(''); }
   }
 
   const stage = STAGES[entry.stage - 1];
-  const dsd = latestFile(files, '전기DSD', eng.fy);
+  // 전기 재무제표 출처 — 전기 DSD, 없으면(초도) 회사 제시 전기 재무제표 엑셀.
+  const priorSrc = priorFsFiles(files, eng.fy);
+  const dsd = priorSrc?.files[0] ?? null;
+  const srcName = priorSrc?.kind === '전기FS' ? '전기 재무제표(회사 제시)' : '전기 DSD';
   const factors = (papers.get('2700A-1')?.data as Paper2700A1 | undefined) ?? null;
   const is2700 = /^2700A-[234]$/.test(def.code);
   // 2301 추천 재료 — 2120A 에서 크게 변한 계정(1천만원·20% 이상).
@@ -464,7 +482,7 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
                         {busy === 'borrow' ? '빌리는 중…' : '이 회사 2120A 틀 빌리기'}
                       </button>
                     </>}
-                  {!dsd && <span style={{ color: 'var(--warn)' }}>자료함에 전기 DSD 가 없습니다 — 빌린 뒤 올리고 채우세요.</span>}
+                  {!dsd && <span style={{ color: 'var(--warn)' }}>자료함에 전기 DSD(초도면 회사 제시 전기 재무제표)가 없습니다 — 빌린 뒤 올리고 채우세요.</span>}
                 </div>
               </div>
             ) : def.code === '2120A' ? (
@@ -472,8 +490,8 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
                 om={om2120} omWarn={omWarn} std={procStd}
                 onSaveStd={readOnly ? undefined : async (rows) => { for (const x of rows) await saveProcStd(x); setProcStd(await listProcStd()); }} industry={industry} industryGuessed={industryGuessed} onIndustry={(v) => void pickIndustry(v)}
                 fill={<button className="btn-sm btn-sm-navy" disabled={!dsd || !!busy} onClick={() => void fill2120()}
-                  title={dsd ? dsd.fileName : '자료함에 전기 DSD 를 먼저 올리세요'}>
-                  {busy === 'dsd' ? '읽는 중…' : !dsd ? '전기 DSD 없음(자료함에 올리세요)' : (data as Paper2120A).borrow ? '전기 DSD 로 전기·당기 채우기' : '전기 DSD 로 당기 열 채우기'}
+                  title={dsd ? dsd.fileName : '자료함에 전기 DSD(초도면 회사 제시 전기 재무제표)를 먼저 올리세요'}>
+                  {busy === 'dsd' ? '읽는 중…' : !dsd ? '전기 DSD 없음(자료함에 올리세요)' : (data as Paper2120A).borrow ? `${srcName}로 전기·당기 채우기` : `${srcName}로 당기 열 채우기`}
                 </button>} />
             ) : QA_DRAFTS[def.code] ? (
               <FormQA value={data as PaperQA} onChange={change} readOnly={readOnly} draft={QA_DRAFTS[def.code]} fs={qaFs} author={author} />
@@ -494,8 +512,8 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
                 tools={<>
                   {def.code === '2700A-2' && (
                     <button className="btn-sm" disabled={!dsd || !!busy} onClick={() => void fillFromDsd()}
-                      title={dsd ? dsd.fileName : '자료함에 전기 DSD 를 먼저 올리세요'}>
-                      {busy === 'dsd' ? '읽는 중…' : dsd ? '전기 DSD 에서 금액 채우기' : '전기 DSD 없음(자료함)'}
+                      title={dsd ? dsd.fileName : '자료함에 전기 DSD(초도면 회사 제시 전기 재무제표)를 먼저 올리세요'}>
+                      {busy === 'dsd' ? '읽는 중…' : dsd ? `${srcName}에서 금액 채우기` : '전기 DSD 없음(자료함)'}
                     </button>
                   )}
                   {(def.code === '2700A-3' || def.code === '2700A-4') && (() => {

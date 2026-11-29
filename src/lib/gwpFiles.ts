@@ -9,11 +9,13 @@ import { readWorkbook, type SheetData } from './xlsxRead';
 import { documentPeriod } from './dsdParse';
 import { colOf, rowOf, normLabel } from './gwpWeb';
 import type { BenchKey } from './gwpPaper2700A';
+import { fsLinesFromXlsx } from './fsXlsx';
 
-export type FileKind = '전기DSD' | '당기DSD' | '수정전정산표' | '정산표' | '이월정산표';
+/** 전기FS — 회사 제시 전기 재무제표 엑셀(초도 외감 — 전기 감사보고서가 없을 때 전기 DSD 대신, 태양빛 2026-11-29). */
+export type FileKind = '전기DSD' | '전기FS' | '당기DSD' | '수정전정산표' | '정산표' | '이월정산표';
 
 /** 이 작업 건(fy)에 맞는 파일의 해. 전기 DSD 는 한 해 앞. */
-export const expectedFy = (kind: FileKind, fy: number) => (kind === '전기DSD' ? fy - 1 : fy);
+export const expectedFy = (kind: FileKind, fy: number) => (kind === '전기DSD' || kind === '전기FS' ? fy - 1 : fy);
 
 const iso = (serial: number) => new Date(Date.UTC(1899, 11, 30) + Math.round(serial) * 86400000).toISOString().slice(0, 10);
 const serialOf = (d: string) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86400000);
@@ -45,6 +47,13 @@ export function inspectFile(kind: FileKind, bytes: Uint8Array): FileMeta & Recor
     if (!sheets.length) return { periodEnd: null, fy: null, note: '정산표에서 WBS·WPL 시트를 찾지 못했습니다.' };
     const end = wtbPeriodEnd(sheets);
     return { periodEnd: end, fy: end ? Number(end.slice(0, 4)) : null, note: end ? `기준일 ${end}` : '머리에서 결산일을 찾지 못했습니다.' };
+  }
+  if (kind === '전기FS') {
+    let r;
+    try { r = fsLinesFromXlsx(bytes); } catch { return { periodEnd: null, fy: null, note: '엑셀을 읽지 못했습니다.' }; }
+    if (!r.lines.length) return { periodEnd: null, fy: null, note: '「과목」 머리와 당기·전기 열이 있는 재무제표 시트를 찾지 못했습니다.' };
+    const end = r.periodEnd;
+    return { periodEnd: end, fy: end ? Number(end.slice(0, 4)) : null, note: `${r.statements.join('·')}${end ? ` · 당기 끝 ${end}` : ''}`, statements: r.statements };
   }
   const z = unzipSync(bytes);
   if (!z['contents.xml']) return { periodEnd: null, fy: null, note: 'DSD 안에 본문(contents.xml)이 없습니다.' };
