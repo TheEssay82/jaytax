@@ -38,7 +38,8 @@ import Form2301G from './Form2301G';
 import type { AuditBasis } from '../../lib/gwpSetup';
 import { fillFromWtb, type Paper8110, type WtbReport } from '../../lib/gwpPaper8110';
 import { fillFromFs, balance, cleanFs, PAPER_2120A, isBlank2120, fromBorrowed, placeUnplaced, type Paper2120A, type FillReport } from '../../lib/gwpPaper2120A';
-import { borrow2110, type Paper2110 } from '../../lib/gwpPaper2110';
+import type { Paper2110 } from '../../lib/gwpPaper2110';
+import { borrowText, BORROW_TEXT_CODES } from '../../lib/gwpBorrowText';
 import { guessIndustry, missingProcs, type ProcStd } from '../../lib/gwpProcStd';
 import { listProcStd, saveProcStd } from '../../lib/gwpProcStdApi';
 import { listYears, saveYearIndustry } from '../../lib/gwpYearApi';
@@ -387,25 +388,28 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
     } catch (e) { setErr(e instanceof Error ? e.message : '빌리지 못했습니다.'); } finally { setBusy(''); }
   }
 
-  // 2110 — 다른 회사(같은 조서 기준·[확인]한 것)의 참고 문장(사용자 2026-11-30 태양빛 초도).
-  const [cands2110, setCands2110] = useState<BorrowCandidate[] | null>(null);
-  const [pick2110, setPick2110] = useState('');
+  // 다른 회사(같은 조서 기준·[확인]한 것)의 참고 문장 — 비어 있는 칸만(사용자 2026-11-30 태양빛 초도, gwpBorrowText).
+  const canBorrowText = BORROW_TEXT_CODES.includes(def.code);
+  const [candsText, setCandsText] = useState<BorrowCandidate[] | null>(null);
+  const [pickText, setPickText] = useState('');
   useEffect(() => {
-    if (def.code !== '2110' || readOnly || cands2110) return;
-    void borrowCandidates('2110', eng.id).then((c) => { setCands2110(c); setPick2110(c[0]?.engagementId ?? ''); }).catch(() => setCands2110([]));
-  }, [def.code, readOnly, cands2110, eng.id]);
-  async function take2110() {
-    const c = cands2110?.find((x) => x.engagementId === pick2110);
+    if (!canBorrowText || readOnly || candsText) return;
+    void borrowCandidates(def.code, eng.id).then((c) => { setCandsText(c); setPickText(c[0]?.engagementId ?? ''); }).catch(() => setCandsText([]));
+  }, [canBorrowText, def.code, readOnly, candsText, eng.id]);
+  async function takeText() {
+    const c = candsText?.find((x) => x.engagementId === pickText);
     if (!c || data == null) return;
     setBusy('borrow'); setErr(null);
     try {
-      const other = (await listPapers(c.engagementId)).get('2110')?.data as Paper2110 | undefined;
-      if (!other) throw new Error(`${c.entity} 에 2110 이 없습니다.`);
-      const r = borrow2110(data as Paper2110, other);
-      change(r.data);
+      const other = (await listPapers(c.engagementId)).get(def.code)?.data;
+      if (!other) throw new Error(`${c.entity} 에 ${def.code} 가 없습니다.`);
+      const r = borrowText(def.code, data, other);
+      change(r.data as typeof data);
+      const hint = def.code === '2110' ? ' 감사일정·실사장소·보고서 예정일은 이 회사 것으로 적으세요.'
+        : /^2700A-[234]$/.test(def.code) ? ' 기준 금액은 이 회사 재무제표로 채우세요.' : '';
       setNote(r.filled
-        ? `${c.entity}(FY${c.fy}) 2110 에서 비어 있던 칸 ${r.filled}개에 참고 문장을 넣었습니다 — 감사일정·실사장소·보고서 예정일은 이 회사 것으로 적으세요.`
-        : `${c.entity} 2110 에서 가져올 것이 없습니다 — 이미 채워진 칸은 그대로 둡니다.`);
+        ? `${c.entity}(FY${c.fy}) ${def.code} 에서 비어 있던 칸 ${r.filled}개에 참고 문장을 넣었습니다 — 이 회사 사실에 맞게 고치세요.${hint}`
+        : `${c.entity} ${def.code} 에서 가져올 것이 없습니다 — 이미 채워진 칸은 그대로 둡니다.`);
     } catch (e) { setErr(e instanceof Error ? e.message : '가져오지 못했습니다.'); } finally { setBusy(''); }
   }
 
@@ -482,26 +486,24 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
         {err && <div style={{ color: 'var(--bad)', fontSize: 'var(--fs-2)', marginBottom: 6 }}>{err}</div>}
         {note && !readOnly && <div style={{ color: 'var(--ink-2)', fontSize: 'var(--fs-1)', marginBottom: 6 }}>{note}</div>}
         <div style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
+          {data != null && canBorrowText && !readOnly && candsText && candsText.length > 0 && (
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8, padding: '6px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-2)', fontSize: 'var(--fs-2)' }}>
+              <span>다른 회사 문장 —</span>
+              <select className="btn-sm" value={pickText} onChange={(e) => setPickText(e.target.value)} disabled={!!busy}>
+                {candsText.map((c) => <option key={c.engagementId} value={c.engagementId}>{c.entity} (FY{c.fy})</option>)}
+              </select>
+              <button className="btn-sm btn-sm-navy" disabled={!!busy || !pickText} onClick={() => void takeText()}>
+                {busy === 'borrow' ? '가져오는 중…' : `이 회사 ${def.code} 문장 가져오기`}
+              </button>
+              <span style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>비어 있는 칸만 채웁니다 — 금액·일정은 가져오지 않습니다</span>
+            </div>
+          )}
           {data == null ? <div style={{ color: 'var(--ink-3)', padding: 12 }}>{err ? '' : '조서를 읽는 중…'}</div>
             : def.code === '2110A' ? (
               <Form2110A value={data as Paper2110A} onChange={change} readOnly={readOnly} partner={partner} author={author}
                 onReset={sheet ? () => change(def.read(sheet)) : undefined} />
             ) : def.code === '2110' ? (
-              <>
-                {!readOnly && cands2110 && cands2110.length > 0 && (
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8, padding: '6px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-2)', fontSize: 'var(--fs-2)' }}>
-                    <span>참고 문장 —</span>
-                    <select className="btn-sm" value={pick2110} onChange={(e) => setPick2110(e.target.value)} disabled={!!busy}>
-                      {cands2110.map((c) => <option key={c.engagementId} value={c.engagementId}>{c.entity} (FY{c.fy})</option>)}
-                    </select>
-                    <button className="btn-sm btn-sm-navy" disabled={!!busy || !pick2110} onClick={() => void take2110()}>
-                      {busy === 'borrow' ? '가져오는 중…' : '이 회사 2110 문장 가져오기'}
-                    </button>
-                    <span style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>감사팀 구성 문장·계약 확인 수행자·감사목적·보고서 부수 — 비어 있는 칸만</span>
-                  </div>
-                )}
-                <Form2110 value={data as Paper2110} onChange={change} readOnly={readOnly} fy={eng.fy} author={author} />
-              </>
+              <Form2110 value={data as Paper2110} onChange={change} readOnly={readOnly} fy={eng.fy} author={author} />
             ) : def.code === '2120A' && blank2120 && !readOnly ? (
               <div style={{ padding: '12px 14px', border: '1.5px solid var(--warn)', borderRadius: 10, fontSize: 'var(--fs-2)', lineHeight: 1.7 }}>
                 <b>작년 2120A 가 비어 있습니다</b> — 작년 조서에 분석표가 없어(빈 양식) 채울 계정 줄이 없습니다.
