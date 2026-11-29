@@ -312,3 +312,25 @@ export const PAPER_2110: WebPaperDef<Paper2110> = {
     return e;
   },
 };
+
+/**
+ * 다른 회사 2110 의 **참고 문장**을 가져온다 — 초도처럼 이어받을 작년 값이 없을 때(태양빛 2026-11-30 「2110 에 참고문장이 없다」).
+ * 감사팀 구성 문장·조서번호(항목은 이름으로 짝), 계약 확인 수행자, 감사목적, 보고서 부수만. 비어 있는 칸만 채운다.
+ * 감사일정·실사장소·보고서 예정일은 회사마다 달라 가져오지 않는다.
+ */
+export function borrow2110(cur: Paper2110, other: Paper2110): { data: Paper2110; filled: number } {
+  let filled = 0;
+  const take = (mine: string, theirs: string) => { if (!mine.trim() && theirs.trim()) { filled++; return theirs; } return mine; };
+  const team = cur.team.map((t) => {
+    const o = other.team.find((x) => teamKey(x.label) === teamKey(t.label));
+    return o ? { ...t, text: take(t.text, o.text), ref: take(t.ref, /\d/.test(o.ref) ? o.ref : '') } : t;
+  });
+  const data: Paper2110 = {
+    ...cur, team,
+    contractPerformer: take(cur.contractPerformer, other.contractPerformer),
+    scope: cur.scope || other.scope,
+    copiesKo: take(cur.copiesKo, other.copiesKo),
+    copiesEn: take(cur.copiesEn, other.copiesEn),
+  };
+  return { data, filled };
+}
