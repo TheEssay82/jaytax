@@ -149,7 +149,7 @@ export function injectSheets(src: Uint8Array, plans: SheetPlan[]): Uint8Array {
     nextRId += 1;
   }
 
-  workbook = workbook.replace('</sheets>', `${addedSheets.join('')}</sheets>`);
+  workbook = ensureRelNs(workbook.replace('</sheets>', `${addedSheets.join('')}</sheets>`));
   rels = rels.replace('</Relationships>', `${addedRels.join('')}</Relationships>`);
   types = types.replace('</Types>', `${addedTypes.join('')}</Types>`);
 
@@ -167,4 +167,17 @@ export function injectSheets(src: Uint8Array, plans: SheetPlan[]): Uint8Array {
   );
 
   return zipSync(files, { level: 6 });
+}
+
+/**
+ * 워크북 맨 위에 `r:` 접두어 선언이 없으면 붙인다.
+ *
+ * 우리가 넣는 시트 줄은 `<sheet … r:id="rId9"/>` 이다. 엑셀이 만든 파일은 `<workbook xmlns:r=…>` 에 선언이 있지만
+ * **openpyxl 이 만든 파일은 시트 줄마다 따로 선언**한다(태양빛 정산표 2026-11-29) — 그러면 우리 줄의 `r:` 가 선언되지 않은
+ * 접두어라 엑셀이 「파일이 손상됨」으로 열지 못했다.
+ */
+export function ensureRelNs(workbook: string): string {
+  const root = /<workbook\b[^>]*>/.exec(workbook);
+  if (!root || /\sxmlns:r=/.test(root[0])) return workbook;
+  return workbook.replace(root[0], root[0].replace(/^<workbook\b/, `<workbook xmlns:r="${R_NS}"`));
 }

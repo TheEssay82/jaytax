@@ -11,6 +11,7 @@
 // 버리는 것: 그림·도형·주석 상자·표 개체·확장 요소·외부 링크 수식(값만 남긴다). 조서 양식에는 글과
 // 표·체크칸·드롭다운·병합·조건부서식이 전부라 이것으로 충분하다(2026-09-15 실물 확인).
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
+import { ensureRelNs } from './xlsxInject';
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const WS_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
@@ -332,7 +333,7 @@ export function transplantSheet(
   types = types.replace('</Types>', `<Override PartName="/${part}" ContentType="${WS_TYPE}"/></Types>`);
 
   target[part] = strToU8(sheetXml);
-  target['xl/workbook.xml'] = strToU8(workbook);
+  target['xl/workbook.xml'] = strToU8(ensureRelNs(workbook));
   target['xl/_rels/workbook.xml.rels'] = strToU8(rels);
   target['[Content_Types].xml'] = strToU8(types);
   return { files: target, part, name };

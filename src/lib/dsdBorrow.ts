@@ -8,7 +8,7 @@
 //   · 주석 서술의 연도(「2017년 6월 설립」)는 그 회사 역사라 올리지 않는다 — 사람이 고쳐 쓴다.
 //
 // noteSheet 가 이 파일을 들이므로 dsdRoll·noteSheet 를 들이지 않는다(모듈 고리).
-import { slots, unescapeXml, assignGrid, hasInline, type TableCell } from './dsdBlocks';
+import { slots, unescapeXml, assignGrid, hasInline, stripInline, type TableCell } from './dsdBlocks';
 import { statementsSection } from './fsParse';
 
 /** 붉은 글자(BGR) — dsdRoll.RED 와 같은 값. */
@@ -52,6 +52,8 @@ export function borrowNames(text: string, o: BorrowOpts): string {
  */
 export function borrowText(text: string, o: BorrowOpts, longDates = false): string {
   const t = borrowNames(text, o);
+  // 연도 한 칸(「2022」) — 뒤에 「년」이 없어 아래 규칙이 못 잡는다
+  if (/^\s*(?:19|20)\d{2}\s*$/.test(t)) return t.replace(/(?:19|20)\d{2}/, (y) => String(Number(y) + o.dy));
   if (isTidyB(t)) {
     return t.replace(TERM, (_m, h: string, n: string, tail: string) => `${h}${Number(n) + o.dt}${tail}`)
       .replace(YEARISH, (y) => String(Number(y) + o.dy));
@@ -118,7 +120,11 @@ export function borrowStatements(
     const noteInline = !!skip?.has(i) && hasInline(sl.raw);
     if (skip?.has(i) && !noteInline) return;
     // 원문(XML) 그대로 바꾼다 — 칸 안의 꾸밈 태그(SPAN)를 살린다. 주석 안 꾸밈 문단은 이름만.
-    const next = noteInline ? borrowNames(sl.raw, o) : borrowText(sl.raw, o, true);
+    // 다만 **꾸밈 태그로 싼 금액 칸**은 비운다 — ④ 가 손대지 않는 자리라 다른 회사 숫자가 그대로 나갔다
+    // (태양빛 2026-11-29 사용자 파일: 「<SPAN USERMARK=" 0X000000">(437,665)</SPAN>」 등 더그림 금액이 남음).
+    // 주석 목록에서 뺀 주석·외부감사 실시내용(인원·시간)도 그 회사 숫자다 — **숫자만 든 칸은 어디서나 비운다**.
+    const plain = unescapeXml(stripInline(sl.raw)).trim();
+    const next = plain && AMOUNT.test(plain) && !/^(19|20)\d{2}$/.test(plain) ? '' : noteInline ? borrowNames(sl.raw, o) : borrowText(sl.raw, o, true);
     if (next === sl.raw) return;
     edits.push({ start: sl.start, end: sl.end, raw: next });
     const tag = bumpTag(s, sl.start, o.dy, mark);

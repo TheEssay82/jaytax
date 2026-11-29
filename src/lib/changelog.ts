@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.95.1',
+    date: '2026-11-29',
+    title: '주석 엑셀 「파일 손상」 고침 · 다른 회사 틀에 남던 숫자 비움',
+    highlights: [
+      'openpyxl 등 다른 도구로 만든 정산표에 주석 시트를 얹으면 엑셀이 「파일이 손상됨」으로 열지 못하던 것을 고쳤습니다(태양빛 정산표).',
+      '다른 회사 보고서를 틀로 쓸 때, 글꼴·색 태그로 싼 금액 칸과 목록에서 뺀 주석·외부감사 실시내용의 숫자도 비웁니다 — 더그림 금액 몇 개가 사전작성 DSD 에 남아 있었습니다.',
+    ],
+  },
+  {
     version: '3.95.0',
     date: '2026-11-29',
     title: '주석·DSD 관리 — 다른 회사 보고서를 틀로(초도 외감, 태양빛)',

@@ -128,3 +128,11 @@ test('엑셀이 아닌 파일은 알아듣게 거절한다', () => {
   const junk = zipSync({ 'a.txt': strToU8('hello') });
   assert.throws(() => injectSheets(junk, [PLAN]), /엑셀 파일 구조/);
 });
+
+test('openpyxl 이 만든 워크북(맨 위에 xmlns:r 없음)에도 r: 선언을 붙인다 — 태양빛 정산표 「파일 손상」', async () => {
+  const { ensureRelNs } = await import('./xlsxInject.ts');
+  const wb = '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" name="WBS" sheetId="1" r:id="rId1"/></sheets></workbook>';
+  assert.match(ensureRelNs(wb), /^<workbook xmlns:r="http:\/\/schemas\.openxmlformats\.org\/officeDocument\/2006\/relationships" /);
+  const done = ensureRelNs(wb);
+  assert.equal(ensureRelNs(done), done);          // 두 번 붙이지 않는다
+});

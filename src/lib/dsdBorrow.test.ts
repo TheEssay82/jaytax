@@ -62,3 +62,11 @@ test('다른 회사 틀은 번호로 짝짓지 않고, 처분계산서 ↔ 처�
   // 옛 방식(번호로)은 그대로
   assert.equal(pickNotes(blocks, [{ title: '단기매매증권', no: 1, enabled: true }])[0].note?.title, '차입금');
 });
+
+test('다른 회사 숫자는 꾸밈 태그 안이든 주석 밖이든 비운다 — 연도 한 칸은 연도로 민다', async () => {
+  const { borrowStatements } = await import('./dsdBorrow.ts');
+  const xml = '<P>우리는 주식회사 더그림엔터테인먼트(이하 "회사")</P><TD><SPAN USERMARK=" 0X000000">(437,665)</SPAN></TD><TD>1,832</TD><TD>2022</TD><TD>제 6 기</TD>';
+  const r = borrowStatements(xml, O);
+  assert.ok(!/437,665|1,832/.test(r.xml));
+  assert.ok(/<TD>2026<\/TD>/.test(r.xml) && /제 9 기/.test(r.xml) && /주식회사 태양빛/.test(r.xml));
+});
