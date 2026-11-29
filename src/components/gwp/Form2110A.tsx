@@ -1,5 +1,7 @@
 // 2110A 업무분장표 입력 — 절차마다 담당자. 열은 조서 머리 줄 그대로(명진 3열, 알티스트·윤성 7열). 해마다 거의 같아 「확인」이 주된 일이다.
+import { useState } from 'react';
 import { isReviewCol, norm2110A, type Paper2110A, type AssignRow } from '../../lib/gwpPaper2110A';
+import { CPA_OPTIONS } from '../../lib/bizRegistryApi';
 
 export default function Form2110A({ value: raw, onChange, readOnly, partner, author, onReset }: {
   value: Paper2110A;
@@ -11,7 +13,9 @@ export default function Form2110A({ value: raw, onChange, readOnly, partner, aut
 }) {
   const value = norm2110A(raw);
   const { cols } = value;
-  const names = [...new Set([partner, author ?? '', ...value.rows.flatMap((r) => r.vals)].filter((x) => x && x !== 'N/A'))];
+  // 고를 사람 — 감사 회계사(CPA_OPTIONS: 정우철·조현규·김준성, 사용자 2026-11-29 태양빛) + 파트너·작성자 + 이미 적힌 이름.
+  const names = [...new Set([...CPA_OPTIONS, partner, author ?? '', ...value.rows.flatMap((r) => r.vals)].filter((x) => x && x !== 'N/A'))];
+  const [pick, setPick] = useState<string>(author && names.includes(author) ? author : CPA_OPTIONS[0]);
   const set = (i: number, patch: Partial<AssignRow>) => onChange({ ...value, rows: value.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   const setVal = (i: number, k: number, v: string) => set(i, { vals: value.rows[i].vals.map((x, j) => (j === k ? v : x)) });
   const all = (f: (r: AssignRow) => string[]) => onChange({ ...value, rows: value.rows.map((r) => (r.heading ? r : { ...r, vals: f(r) })) });
@@ -20,7 +24,6 @@ export default function Form2110A({ value: raw, onChange, readOnly, partner, aut
 
   return (
     <div>
-      <datalist id="gwp-2110a-names">{[...names, 'N/A'].map((n) => <option key={n} value={n} />)}</datalist>
       <div style={{ fontSize: 'var(--fs-2)', color: 'var(--ink-2)', lineHeight: 1.7, marginBottom: 8 }}>
         작년 값을 그대로 불러왔습니다. 바뀐 사람이 없으면 그대로 <b>「확인」</b>을 누르세요(탭이 초록이 됩니다).
       </div>
@@ -30,6 +33,10 @@ export default function Form2110A({ value: raw, onChange, readOnly, partner, aut
           {mid >= 0 && fin >= 0 && (
             <button className="btn-sm" onClick={() => all((r) => r.vals.map((v, k) => (k === fin && !v && r.vals[mid] ? r.vals[mid] : v)))}>빈 기말감사 칸 = 중간감사 담당</button>
           )}
+          <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+            <select className="btn-sm" value={pick} onChange={(e) => setPick(e.target.value)}>{names.map((n) => <option key={n}>{n}</option>)}</select>
+            <button className="btn-sm" onClick={() => all((r) => r.vals.map((v, k) => (!v && !isReviewCol(cols[k]) ? pick : v)))}>빈 수행 칸을 모두 이 사람으로</button>
+          </span>
           {onReset && <button className="btn-sm" onClick={onReset}>엑셀(최신 판) 값으로 되돌리기</button>}
         </div>
       )}
@@ -48,8 +55,12 @@ export default function Form2110A({ value: raw, onChange, readOnly, partner, aut
                 <td>{r.label}</td>
                 {cols.map((c, k) => (
                   <td key={c}>
-                    <input className="btn-sm" list="gwp-2110a-names" value={r.vals[k] ?? ''} disabled={readOnly} style={{ width: '100%', minWidth: 70 }}
-                      onChange={(e) => setVal(i, k, e.target.value)} />
+                    <select className="btn-sm" value={r.vals[k] ?? ''} disabled={readOnly} style={{ width: '100%', minWidth: 80 }}
+                      onChange={(e) => setVal(i, k, e.target.value)}>
+                      <option value="">—</option>
+                      {names.map((n) => <option key={n} value={n}>{n}</option>)}
+                      <option value="N/A">N/A</option>
+                    </select>
                   </td>
                 ))}
                 {!readOnly && (
