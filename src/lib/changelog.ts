@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.96.2',
+    date: '2026-11-29',
+    title: '일반조서 자료함 — 전기 재무제표(회사 제시)는 여러 파일을 한 번에',
+    highlights: [
+      '「전기 재무제표(회사 제시)」 칸은 재무상태표·손익계산서처럼 따로 온 파일을 한 번에 여러 개 골라 올립니다. 올린 파일이 모두 보이고 함께 읽습니다(태양빛).',
+    ],
+  },
+  {
     version: '3.96.1',
     date: '2026-11-29',
     title: '일반조서 — 판이 없어도 「채운 파일 올리기」',

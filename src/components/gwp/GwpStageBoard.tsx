@@ -218,8 +218,13 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8, marginBottom: 12 }}>
         {FILE_KINDS.filter((k) => k.kind !== '당기DSD').map((k) => {
           const use = latestFile(files, k.kind, eng.fy);
+          // 전기 재무제표(회사 제시)는 재무상태표·손익계산서가 따로 온다 — 해가 맞는 것을 모두 쓴다(priorFsFiles). 한 번에 여럿 고른다.
+          const many = k.kind === '전기FS';
+          const uses = many
+            ? files.filter((f) => f.kind === k.kind && !f.meta.void && fitsEngagement(k.kind, f.meta, eng.fy) !== false)
+            : use ? [use] : [];
           const newest = files.find((f) => f.kind === k.kind);
-          const bad = newest && newest !== use ? newest : null;     // 가장 최근에 올린 것이 맞지 않거나 뺀 것
+          const bad = newest && !uses.includes(newest) ? newest : null;     // 가장 최근에 올린 것이 맞지 않거나 뺀 것
           const want = expectedFy(k.kind, eng.fy);
           const fyTag = (f: EngFile) => {
             const ok = fitsEngagement(k.kind, f.meta, eng.fy);
@@ -243,19 +248,19 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <b>{k.stage}차 · {k.label}</b>
                 <label className="btn-sm" style={{ marginLeft: 'auto', cursor: canWrite && !busy ? 'pointer' : 'default', opacity: canWrite ? 1 : 0.5 }}>
-                  {busy === `file:${k.kind}` ? '올리는 중…' : use ? '새로 올리기' : '올리기'}
-                  <input type="file" accept={k.accept} style={{ display: 'none' }} disabled={!canWrite || !!busy}
-                    onChange={(e) => { void upload(k.kind, e.target.files?.[0]); e.target.value = ''; }} />
+                  {busy === `file:${k.kind}` ? '올리는 중…' : many ? (uses.length ? '더 올리기' : '올리기(여러 파일)') : use ? '새로 올리기' : '올리기'}
+                  <input type="file" accept={k.accept} style={{ display: 'none' }} disabled={!canWrite || !!busy} multiple={many}
+                    onChange={(e) => { const fl = [...(e.target.files ?? [])]; e.target.value = ''; void (async () => { for (const f of fl) await upload(k.kind, f); })(); }} />
                 </label>
               </div>
               <div style={{ color: 'var(--ink-3)', marginTop: 2 }}>{k.use} · <b>FY{want}</b> 파일</div>
-              {use ? (
-                <div style={{ marginTop: 4, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {fyTag(use)} {link(use)}
-                  <span style={{ color: 'var(--ink-4)' }}>· {fmtKb(use.fileSize)} · {use.createdAt.slice(0, 10)}</span>
-                  {canWrite && <button className="btn-sm" style={{ fontSize: 'var(--fs-0)' }} onClick={() => void voidFile(use)}>잘못 올림 — 빼기</button>}
+              {uses.length ? uses.map((u) => (
+                <div key={u.id} style={{ marginTop: 4, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {fyTag(u)} {link(u)}
+                  <span style={{ color: 'var(--ink-4)' }}>· {fmtKb(u.fileSize)} · {u.createdAt.slice(0, 10)}</span>
+                  {canWrite && <button className="btn-sm" style={{ fontSize: 'var(--fs-0)' }} onClick={() => void voidFile(u)}>잘못 올림 — 빼기</button>}
                 </div>
-              ) : <div style={{ marginTop: 4, color: 'var(--ink-4)' }}>쓸 파일 없음</div>}
+              )) : <div style={{ marginTop: 4, color: 'var(--ink-4)' }}>쓸 파일 없음</div>}
               {bad && (
                 <div style={{ marginTop: 4, color: 'var(--bad)', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                   {fyTag(bad)} {bad.fileName} — {bad.meta.void ? '뺀 파일' : `이 작업 건(FY${eng.fy})과 맞지 않아 쓰지 않습니다`}
