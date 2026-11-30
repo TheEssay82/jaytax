@@ -236,3 +236,31 @@ test('계정 판단(넵튠 판단 ≠ 크래프톤 매핑) — 그 계정 거래
   for (const k of ['영업손익', '기타영업수익', '투자수익', '당기순손익']) assert.equal(after.pl1118[k], before.pl1118[k], k);
   assert.ok(after.checks.find((x) => x.id === 'tag')!.ok);
 });
+
+test('크래프톤 소급재분류(CV, 2026-11-27 지침) — 원 전표번호로 판단 · 수동 조정에 기표분으로 잡고, 주의 라인 · 직접 기표 감지에서 뺀다', async () => {
+  const { isGroupReclass, groupReclassDocs } = await import('./ifrs18');
+  assert.ok(isGroupReclass('1118호 대여금 손상 재분류'));
+  assert.ok(isGroupReclass('IFRS18 재분류 2026.06'));
+  assert.ok(!isGroupReclass('1118-J-9 재분류'));
+  assert.deepEqual(groupReclassDocs({ docNo: 'CV1', date: '', gl: '', glName: '', dr: 0, cr: 0, memo: '1118호 3월 회사 자체 대체(1500001693) 환원', vendor: '', temp: false, assign: '1500000926' }).sort(), ['1500000926', '1500001693']);
+  const cfg2: Ifrs18Config = {
+    ...cfg,
+    accounts: [...cfg.accounts, A('72030199', '대여금손상차손', '금융비용', '투자', { special: '대여금손상' }), A('51030104', '순이자원가-확정급여부채', '영업비용', '재무')],
+    actuarial: [{ key: 'pa', label: '사외적립자산 이자수익', srcGl: '51030101', target: '재무비용', annual: -1200, reclassGl: '51030104' }],
+  };
+  const jd = [{ docNo: '9', gl: '72030101', decision: '조정' as const, target: '대여금 손상차손' as const, reason: '대여금 손상' }];
+  const before = compute(journal, cfg2, jd, 2026, 6);
+  // 크래프톤 CV: 원 전표 9 의 대여금 손상을 투자 계정으로 · 이자원가를 51030104 로 계정 통일(같은 재무)
+  const cv = [...journal,
+    L('CV1', '72030199', 900, 0, { memo: '1118호 대여금 손상 재분류', assign: '9' }), L('CV1', '72030101', 0, 900, { memo: '1118호 대여금 손상 재분류', assign: '9' }),
+    L('CV2', '51030104', 500, 0, { memo: '1118호 순이자원가 계정 통일 6월(74010115→51030104)', assign: '4' }), L('CV2', '74010115', 0, 500, { memo: '1118호 순이자원가 계정 통일', assign: '4' }),
+  ];
+  const after = compute(cv, cfg2, jd, 2026, 6);
+  const j = after.moves.find((m) => m.kind === '판단')!;
+  assert.equal(j.posted, 900); assert.equal(j.amount, 0);
+  const a = after.moves.find((m) => m.kind === '계리')!;
+  assert.equal(a.posted, 0, '이자원가 계정 통일은 사외적립자산 이자수익 계리 조정의 기표분이 아니다');
+  assert.ok(!after.watch.some((w) => w.docNo.startsWith('CV')));
+  assert.ok(after.checks.every((c) => c.id !== 'actdirect' || c.ok), 'CV 줄은 직접 기표로 보지 않는다');
+  for (const k of ['영업손익', '대여금 손상차손', '재무비용', '당기순손익']) assert.equal(after.pl1118[k], before.pl1118[k], k);
+});

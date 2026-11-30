@@ -487,7 +487,7 @@ export default function Ifrs18Tab({ fixedKey }: { fixedKey?: string } = {}) {
             {lines.length > 0 && unstored.length > 0 && <button className="btn-sm" disabled={busy || readonly} title="마감은 했지만 엑셀이 서버에 없는 달 — 지금 올린 누적 분개장으로 그 달 말까지 잘라 만들어 보관합니다" onClick={() => void restoreExcel(unstored)}>마감 엑셀 보관({unstored.join('·')}월)</button>}
             {closedRow?.excelPath && <button className="btn-sm" disabled={busy || readonly} title="이 달의 보관 엑셀을 지금 분개장으로 다시 만들어 바꿉니다" onClick={() => void restoreExcel([month])}>{month}월 마감 엑셀 다시 보관</button>}
             {openEarlier.length > 0 && <button className="btn-sm" disabled={busy || readonly} title="같은 누적 분개장을 각 달 말까지 잘라 계산해 달마다 마감합니다" onClick={() => void closeEarlier()}>앞선 달({openEarlier[0]}~{openEarlier[openEarlier.length - 1]}월) 각각 마감</button>}
-            {res.moves.some((m) => m.advise !== 0) && <span style={{ fontSize: 'var(--fs-1)', color: '#B45309' }}>이 달 기표할 조정전표 {res.moves.filter((m) => m.advise !== 0).length}건 — 엑셀 20_조정전표</span>}
+            {res.moves.some((m) => m.advise !== 0) && <span style={{ fontSize: 'var(--fs-1)', color: '#B45309' }}>1118 조정 후보 {res.moves.filter((m) => m.advise !== 0).length}건 — 엑셀 20_조정전표(크래프톤 소급재분류 파일과 대조)</span>}
             <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>엑셀만으로 다시 계산 · 검증되는 파일입니다(00_읽는법 → 01_검증체크 → 02_사용안내 → 보고 · 검토 · 근거 시트).{!allOk && ' 확인이 남아 있어도 내려받을 수 있습니다(진행 중 표시). 마감은 모두 ✔ 일 때만 됩니다.'}</span>
           </div>
         </div>
@@ -502,6 +502,7 @@ export default function Ifrs18Tab({ fixedKey }: { fixedKey?: string } = {}) {
               <div style={{ fontSize: 'var(--fs-1)', lineHeight: 1.7, marginBottom: 6 }}>
                 ① STEP 6 에서 1차 마감하고 엑셀을 내려받습니다 → ② 엑셀 <b>20_조정전표</b>의 「이번 기표 금액」을 그 달 말일자로 SAP 에 기표합니다(<b>라인텍스트 맨 앞에 권고코드</b>, 전월분은 반제하지 않음) →
                 ③ 같은 기준월 분개장을 다시 받아 아래에서 올립니다 → ④ 확인이 모두 ✔ 이면 2차 마감.
+                 <b>크래프톤 소급재분류(11/27 지침)</b>: 2026년분은 연결회계팀 파일로 원래 월에 CV 전기합니다 — 그 파일에 있는 항목은 20_조정전표로 다시 기표하지 마세요. CV 줄(라인텍스트 「1118호 …」)은 원 전표번호로 기표분에 자동으로 잡힙니다.
                  이번 기표 금액 = 1118 기준 옮길 금액(누적) − 이미 기표(누적)라, 앞선 달 기표가 빠지면 그 차이가 이 달에 들어갑니다.
               </div>
               <table style={{ borderCollapse: 'collapse', width: '100%', marginBottom: 6 }}>

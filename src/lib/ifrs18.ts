@@ -96,6 +96,7 @@ export interface JLine {
   memo: string;
   vendor: string;
   /** SAP 임시전표(구분 X) — 시산(PKG)에 없으므로 셈에서 뺀다 */ temp: boolean;
+  /** 지정(Assignment) — 크래프톤 소급재분류 CV 전표는 여기에 원 전표번호를 남긴다(2026-11-27 지침). 없으면 빈 값 */ assign?: string;
 }
 
 // ── 분개장 읽기 ────────────────────────────────────────────────
@@ -111,6 +112,7 @@ const HEADS: Record<string, string[]> = {
   memo: ['라인텍스트'],
   vendor: ['고객/구매처코드명', '거래처명'],
   temp: ['임시전표구분'],
+  assign: ['지정', '할당', 'Assignment'],
 };
 const REQUIRED = ['docNo', 'date', 'gl', 'glName', 'dr', 'cr'] as const;
 
@@ -163,6 +165,7 @@ export function parseSapJournal(rows: unknown[][]): ParsedSap {
       dr: num(row[col.dr]), cr: num(row[col.cr]),
       memo: col.memo != null ? s(row[col.memo]) : '', vendor: col.vendor != null ? s(row[col.vendor]) : '',
       temp: col.temp != null && s(row[col.temp]).toUpperCase() === 'X',
+      assign: col.assign != null ? s(row[col.assign]).replace(/\.0+$/, '') : '',
     });
   }
   return { lines, head, missing: [], skipped };
@@ -271,6 +274,21 @@ export function tagOf(memo: string): string {
   if (i < 0) return '';
   return memo.slice(i, i + 40).split(' ')[0].trim();
 }
+/**
+ * 크래프톤 소급재분류 전표(2026-11-27 지침 — 연결회계팀 초안을 회사가 원래 월에 CV 로 전기) 줄인가.
+ * 라인텍스트가 「1118호 …」로 시작하거나 「IFRS18 재분류」가 들어 있으면 그 줄은 이미 1118 기준으로 옮긴 결과다 —
+ * 주의 라인 · 계정 판단 · 직접 기표 감지에서 빼고, 원 전표번호(지정 · 라인텍스트)로 같은 전표의 판단 · 수동 조정에 기표분으로 센다.
+ */
+export function isGroupReclass(memo: string): boolean {
+  return /^\s*1118호\s/.test(memo) || memo.includes('IFRS18 재분류');
+}
+/** 크래프톤 소급재분류 줄이 가리키는 원 전표번호들 — 지정 칸 · 라인텍스트의 10자리 전표번호 */
+export function groupReclassDocs(l: JLine): string[] {
+  const out = new Set<string>();
+  if (l.assign) out.add(l.assign);
+  for (const m of l.memo.matchAll(/\b(\d{10})\b/g)) out.add(m[1]);
+  return [...out];
+}
 export interface TagIssue { docNo: string; gl: string; code: string; amt: number; why: '미등록코드' | '계정 확인' }
 export interface Check { id: string; label: string; ok: boolean; fix: string }
 export interface Ifrs18Result {
@@ -348,7 +366,7 @@ export function compute(lines: JLine[], cfg: Ifrs18Config, judgments: Judgment[]
   //             회사가 기표할 때 직접 투자 · 재무 목적이라고 표시한 거래라 놓치지 않는다(사용자 2026-11-09).
   for (const l of live) {
     const a = acc.get(l.gl);
-    if (!a || !isPl(l.gl)) continue;
+    if (!a || !isPl(l.gl) || isGroupReclass(l.memo)) continue;
     const mk = markByDoc.get(l.docNo);
     const viaMark = !!mk && catOf(a) === '영업';
     if (!(a.watch || viaMark)) continue;
@@ -396,7 +414,7 @@ export function compute(lines: JLine[], cfg: Ifrs18Config, judgments: Judgment[]
   // 장부는 크래프톤 매핑으로 묶이므로, 그 계정의 거래(권고코드 없는 줄)를 판단 범주로 매핑된 계정으로 옮기도록 권고한다(사용자 2026-11-25 「넵튠 별도 판단」).
   overrideAccounts(cfg).forEach((a, i) => {
     const target = line1118(a) as Line1118;
-    const amt = r0(live.filter((l) => l.gl === a.gl && !tagOf(l.memo)).reduce((t, l) => t + l.dr - l.cr, 0));
+    const amt = r0(live.filter((l) => l.gl === a.gl && !tagOf(l.memo) && !isGroupReclass(l.memo)).reduce((t, l) => t + l.dr - l.cr, 0));
     const fixed = cfg.reclassGl?.[`${a.gl}>${target}`];
     const cand = fixed || (cfg.accounts.find((b) => b.gl !== a.gl && !b.ncat && b.kcat === a.ncat && b.l1001 === a.l1001 && b.gl.slice(0, 4) === a.gl.slice(0, 4) && b.gl.length === a.gl.length)?.gl ?? '');
     req.push({ kind: '계정', code: overrideCode(i), label: `${a.name} — 넵튠 판단 ${a.ncat}(크래프톤 매핑 ${a.kcat})${a.note ? ` · ${a.note}` : ''}`, srcGl: a.gl, src: target, target, required: amt, reclassGl: cand });
@@ -414,11 +432,23 @@ export function compute(lines: JLine[], cfg: Ifrs18Config, judgments: Judgment[]
     if (ln === m.target) postedBy.set(code, (postedBy.get(code) ?? 0) + l.dr - l.cr);
     else tagIssues.push({ docNo: l.docNo, gl: l.gl, code, amt, why: '계정 확인' });
   }
+  // 크래프톤 소급재분류 줄(원 전표번호가 달린 CV 전표) — 같은 원 전표의 판단 · 수동(전표 지정) 조정에 기표분으로 센다(대상 항목 쪽 줄).
+  for (const l of live) {
+    if (!isPl(l.gl) || tagOf(l.memo) || !isGroupReclass(l.memo)) continue;
+    const docs = groupReclassDocs(l);
+    if (!docs.length) continue;
+    const ln = lineOfGl(l.gl);
+    for (const m of req) {
+      if (l.gl === m.srcGl || ln !== m.target) continue;
+      const hit = m.kind === '판단' ? docs.includes(m.docNo ?? '') : m.kind === '수동' && m.docs?.length ? docs.some((d) => m.docs!.includes(d)) : false;
+      if (hit) { postedBy.set(m.code, (postedBy.get(m.code) ?? 0) + l.dr - l.cr); break; }
+    }
+  }
   const sc = startCutMonth(cfg, year, month);
   const cut = cutoverDate(cfg);
   const before = (m: (typeof req)[number]): number => {
     if (m.kind === '판단') return cut ? r0(live.filter((l) => l.docNo === m.docNo && l.gl === m.srcGl && l.date < cut).reduce((t, l) => t + l.dr - l.cr, 0)) : 0;
-    if (m.kind === '계정') return cut ? r0(live.filter((l) => l.gl === m.srcGl && !tagOf(l.memo) && l.date < cut).reduce((t, l) => t + l.dr - l.cr, 0)) : 0;
+    if (m.kind === '계정') return cut ? r0(live.filter((l) => l.gl === m.srcGl && !tagOf(l.memo) && !isGroupReclass(l.memo) && l.date < cut).reduce((t, l) => t + l.dr - l.cr, 0)) : 0;
     if (m.kind === '수동' && m.docs?.length) { const ds = new Set(m.docs); return cut ? r0(live.filter((l) => l.gl === m.srcGl && ds.has(l.docNo) && l.date < cut).reduce((t, l) => t + l.dr - l.cr, 0)) : 0; }
     if (sc <= 0) return 0;
     if (m.kind === '계리') { const x = cfg.actuarial.find((a) => actCode(cfg, a.key) === m.code); return x ? r0((x.annual * Math.min(sc, actuarialLastMonth(x, year))) / 12) : 0; }
@@ -437,7 +467,7 @@ export function compute(lines: JLine[], cfg: Ifrs18Config, judgments: Judgment[]
   const actDirect = cfg.actuarial.filter((x) => !x.directFrom).flatMap((x) => {
     const gl = moves.find((m) => m.code === actCode(cfg, x.key))?.reclassGl;
     if (!gl) return [];
-    const hit = live.some((l) => l.gl === gl && !tagOf(l.memo) && (!cut || l.date >= cut));
+    const hit = live.some((l) => l.gl === gl && !tagOf(l.memo) && !isGroupReclass(l.memo) && (!cut || l.date >= cut));
     return hit ? [`${x.label}(${gl})`] : [];
   });
 
