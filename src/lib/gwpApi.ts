@@ -200,12 +200,32 @@ export async function bookSources(engagementId: string): Promise<BookSource[]> {
 /** 조서 규칙(0217) — 감사팀만 읽는다. */
 export async function listPaperRules(): Promise<import('./gwpRules').PaperRule[]> {
   const { data, error } = await supabase.from('gwp_paper_rule')
-    .select('basis, code, title, section, stages, carry, applies, condition, note, phrases, since_fy, until_fy, sort').order('sort');
+    .select('id, basis, code, title, section, stages, carry, applies, condition, note, phrases, since_fy, until_fy, sort, updated_at, updated_email').order('sort');
   if (error) throw new Error(error.message);
-  type R = { basis: string | null; code: string; title: string | null; section: string | null; stages: string[] | null; carry: string | null; applies: string | null; condition: string | null; note: string | null; phrases: unknown; since_fy: number | null; until_fy: number | null; sort: number };
+  type R = { id: string; updated_at: string; updated_email: string | null; basis: string | null; code: string; title: string | null; section: string | null; stages: string[] | null; carry: string | null; applies: string | null; condition: string | null; note: string | null; phrases: unknown; since_fy: number | null; until_fy: number | null; sort: number };
   return ((data ?? []) as R[]).map((r) => ({
+    id: r.id, updatedAt: r.updated_at, updatedEmail: r.updated_email,
     basis: r.basis, code: r.code, title: r.title, section: r.section, stages: r.stages ?? [], carry: r.carry, applies: r.applies,
     condition: r.condition, note: r.note, phrases: Array.isArray(r.phrases) ? r.phrases as import('./gwpRules').Phrase[] : [],
     sinceFy: r.since_fy, untilFy: r.until_fy, sort: r.sort,
   }));
+}
+
+/** 조서 규칙 저장 — id 가 있으면 고치고 없으면 새로(0218 감사팀 쓰기). 같은 (기준·번호·시작 연도)는 하나뿐이다. */
+export async function savePaperRule(r: import('./gwpRules').PaperRule): Promise<void> {
+  const row = {
+    basis: r.basis || null, code: r.code.trim(), title: r.title?.trim() || null, section: r.section || null,
+    stages: r.stages, carry: r.carry || null, applies: r.applies || null, condition: r.condition?.trim() || null,
+    note: r.note?.trim() || null, phrases: r.phrases, since_fy: r.sinceFy ?? null, until_fy: r.untilFy ?? null, sort: r.sort,
+  };
+  if (!row.code) throw new Error('조서 번호를 적으세요.');
+  const q = r.id ? supabase.from('gwp_paper_rule').update(row).eq('id', r.id).select('id') : supabase.from('gwp_paper_rule').insert(row).select('id');
+  const { data, error } = await q;
+  if (error) throw new Error(/duplicate|unique/i.test(error.message) ? `같은 기준·번호·시작 연도의 규칙이 이미 있습니다(${row.basis ?? '모든 기준'} · ${row.code} · ${row.since_fy ?? '처음부터'}).` : error.message);
+  if (!data?.length) throw new Error('저장하지 못했습니다 — 권한이 없거나 쓰기 잠금 계정입니다.');
+}
+export async function deletePaperRule(id: string): Promise<void> {
+  const { data, error } = await supabase.from('gwp_paper_rule').delete().eq('id', id).select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error('지우지 못했습니다 — 권한이 없거나 쓰기 잠금 계정입니다.');
 }

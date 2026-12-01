@@ -21,6 +21,9 @@ export interface Phrase {
   label: string;
 }
 export interface PaperRule {
+  /** 저장된 규칙이면 있다(새 규칙은 없음) */ id?: string;
+  updatedAt?: string;
+  updatedEmail?: string | null;
   basis: string | null;
   code: string;
   title: string | null;

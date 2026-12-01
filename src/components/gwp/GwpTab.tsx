@@ -37,6 +37,7 @@ import NewEngagementModal from '../dsd/NewEngagementModal';
 import { safeName, download } from '../dsd/dsdUi';
 import GwpTemplatesCard from './GwpTemplatesCard';
 import GwpProcStdCard from './GwpProcStdCard';
+import GwpRulesCard from './GwpRulesCard';
 import GwpLobbyCard from './GwpLobbyCard';
 import GwpMarksCard from './GwpMarksCard';
 import { ruleFor, ruleLine, type PaperRule } from '../../lib/gwpRules';
@@ -105,7 +106,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [adding, setAdding] = useState(false);
-  const [sub, setSub] = useState<'work' | 'tpl' | 'proc'>('work');
+  const [sub, setSub] = useState<'work' | 'tpl' | 'proc' | 'rule'>('work');
   const [report, setReport] = useState<RollReport | null>(null);
   const [assembled, setAssembled] = useState<AssembleReport | null>(null);
   const [showLeft, setShowLeft] = useState(false);
@@ -524,6 +525,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             <button className={`btn-sm${sub === 'work' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('work')}>① 작업 건·조서</button>
             <button className={`btn-sm${sub === 'tpl' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('tpl')}>② 표준양식 ({templates.length})</button>
             <button className={`btn-sm${sub === 'proc' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('proc')} title="2120A 주요 감사절차(K열) 표준">③ 표준 절차</button>
+            <button className={`btn-sm${sub === 'rule' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('rule')} title="조서마다 단계·갱신유형·적용조건·고정 문구">④ 조서 규칙</button>
             {canWriteShared && <button className="btn-sm" onClick={() => setAdding(true)}>+ 새 건 만들기</button>}
           </span>
         </div>
@@ -543,6 +545,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
 
       {sub === 'tpl' && <GwpTemplatesCard templates={templates} onChange={() => load(pickedId ?? undefined)} />}
       {sub === 'proc' && <GwpProcStdCard canWrite={canWriteShared} />}
+      {sub === 'rule' && <GwpRulesCard canWrite={canWriteShared} />}
 
       {sub === 'work' && (
         <>
