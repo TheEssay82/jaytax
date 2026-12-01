@@ -27,6 +27,7 @@ export interface AssembleOptions {
   basis: string;
   firmName?: string;
   /** 초도감사인가 — 표지의 수임구분 */ firstYear?: boolean;
+  /** 조서 머리의 검토자 — 당기 세팅의 파트너(gwp_year.partner). 이월(rollWorkbook)과 같게 적는다(2026-12-01 태양빛 초도에서 빠짐). */ reviewer?: string;
   /** 이 코드의 조서만 넣는다 — 「올해 양식 참고 파일」(이월에서 양식이 다른 조서만 모아 본다). */ only?: string[];
   /** 코드별로 노랗게 칠할 칸 — 참고 파일에서 전기와 다른 양식 글자를 보인다. */ highlight?: Record<string, string[]>;
 }
@@ -165,7 +166,7 @@ export function assembleWorkbook(
     if (!data) { report.skipped.push({ name: s.name, why: '양식 파일에서 읽지 못함' }); continue; }
     const r = transplantSheet(files, filesOf(s.file), s.name);
     blackenSheet(files, r.part);                                    // 양식의 파란 글씨 → 검정(사용자 2026-09-28)
-    const edits = headEdits(headRefs(data), COVER_SHEET, INDEX_SHEET_NAME, rowOf.get(s.code!) ?? null, '');
+    const edits = headEdits(headRefs(data), COVER_SHEET, INDEX_SHEET_NAME, rowOf.get(s.code!) ?? null, opts.reviewer ?? '');
     if (edits.length) files[r.part] = strToU8(setCells(strFromU8(files[r.part]), edits));
     const marks = opts.highlight?.[s.code!];
     if (marks?.length) highlightCells(files, r.part, marks);

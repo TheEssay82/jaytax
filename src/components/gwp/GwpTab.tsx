@@ -448,7 +448,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const { catalog, files } = readBundle(await fileBytes(tpl.storagePath));
       const period = `제${picked.termNo ?? ''}기 ${kdate(picked.periodFrom)} ～ ${kdate(picked.periodTo)}`;
       const r = assembleWorkbook(catalog, files, {
-        company: picked.entityName, closing: picked.periodTo ?? '', period, basis: year.auditBasis, firstYear: true,
+        company: picked.entityName, closing: picked.periodTo ?? '', period, basis: year.auditBasis, firstYear: true, reviewer: year.partner ?? '',
       });
       const name = `일반조서_${safeName(picked.entityName)}_FY${picked.fy}_초도.xlsx`;
       const cat = buildCatalog(readWorkbook(r.bytes));

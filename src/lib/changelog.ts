@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.99.1',
+    date: '2026-12-01',
+    title: '일반조서 — 초도(양식으로 새로 짓기)에도 조서 머리에 검토자(파트너)',
+    highlights: [
+      '양식으로 새로 지은 워크북(초도감사)은 조서 머리의 검토자가 늘 비어 있었습니다 — 이월처럼 당기 세팅의 파트너 이름을 넣습니다(태양빛에서 발견).',
+    ],
+  },
+  {
     version: '3.99.0',
     date: '2026-12-01',
     title: '일반조서 — Audit Lobby 올리기용 섹션 파일 내려받기',
