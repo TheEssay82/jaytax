@@ -530,7 +530,8 @@ function OverdueView({
   onRun: (job: () => Promise<void>, done?: string) => Promise<void>;
 }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const today = todayYmd();
+  // 회수일 — 고를 수 있다(전에는 늘 오늘이라 실제 회신일과 달랐다, 사용자 2026-12-01 점검).
+  const [today, setToday] = useState(todayYmd());
 
   const toggle = (id: string) =>
     setSel((s) => {
@@ -578,6 +579,9 @@ function OverdueView({
           </button>
           <button className="btn-sm" style={{ fontSize: 'var(--fs-1)' }} disabled={busy || sel.size === 0} onClick={() => setSel(new Set())}>해제</button>
           <span style={{ fontSize: 'var(--fs-1)', fontWeight: 700, color: 'var(--navy)' }}>{sel.size}건 선택</span>
+          <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+            회수일 <DateParts value={today} onChange={(v) => setToday(v)} />
+          </span>
           <button className="btn-p" style={{ fontSize: 'var(--fs-1)' }} disabled={busy || sel.size === 0} onClick={() => void bulk('회수완료')}>
             ✅ 회수완료
           </button>

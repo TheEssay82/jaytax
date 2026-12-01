@@ -21,6 +21,11 @@ export interface Progress {
   total: number; sent: number; collected: number; returned: number;
   elecTotal: number; elecSent: number; elecCollected: number;
   postTotal: number; postSent: number; postCollected: number;
+  /**
+   * 1·2차 회수(0214 재발송) — 1차 회수율 = firstCollected ÷ sent(재발송 없이 회수), 2차(최종) 회수율 = collected ÷ sent.
+   * resent 는 재발송한 건, resentCollected 는 그 가운데 회수된 건.
+   */
+  firstCollected: number; resent: number; resentCollected: number;
   /** 발송일 범위 — 최초/최종 */
   firstSentDate: string | null;
   lastSentDate: string | null;
@@ -30,6 +35,7 @@ export const emptyProgress = (): Progress => ({
   total: 0, sent: 0, collected: 0, returned: 0,
   elecTotal: 0, elecSent: 0, elecCollected: 0,
   postTotal: 0, postSent: 0, postCollected: 0,
+  firstCollected: 0, resent: 0, resentCollected: 0,
   firstSentDate: null, lastSentDate: null,
 });
 
@@ -52,9 +58,11 @@ export function summarize(items: ProgressItem[]): Progress {
         if (!p.lastSentDate || it.sentDate > p.lastSentDate) p.lastSentDate = it.sentDate;
       }
     }
+    if (it.resent) p.resent++;
     if (it.collectStatus === '회수완료') {
       p.collected++;
       if (it.isElectronic) p.elecCollected++; else p.postCollected++;
+      if (it.resent) p.resentCollected++; else p.firstCollected++;
     } else if (it.collectStatus === '반송') {
       p.returned++;
     }
@@ -72,6 +80,7 @@ export function sumProgress(list: Progress[]): Progress {
     t.total += p.total; t.sent += p.sent; t.collected += p.collected; t.returned += p.returned;
     t.elecTotal += p.elecTotal; t.elecSent += p.elecSent; t.elecCollected += p.elecCollected;
     t.postTotal += p.postTotal; t.postSent += p.postSent; t.postCollected += p.postCollected;
+    t.firstCollected += p.firstCollected; t.resent += p.resent; t.resentCollected += p.resentCollected;
     if (p.firstSentDate && (!t.firstSentDate || p.firstSentDate < t.firstSentDate)) t.firstSentDate = p.firstSentDate;
     if (p.lastSentDate && (!t.lastSentDate || p.lastSentDate > t.lastSentDate)) t.lastSentDate = p.lastSentDate;
   }

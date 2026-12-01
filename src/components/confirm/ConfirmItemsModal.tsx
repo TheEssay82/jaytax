@@ -237,6 +237,7 @@ export default function ConfirmItemsModal({
           </div>
 
           <div className="alert-i" style={{ fontSize: 'var(--fs-1)', marginBottom: 10 }}>
+            등록완료 뒤에도 조회처를 <b>추가·수정</b>할 수 있습니다(바꾼 것은 변경이력에 남습니다). 발송한 조회처는 지울 수 없습니다.{' '}
             <b>전자조회</b>는 주소·우편번호가 필요 없어 입력칸이 잠깁니다. 담당자명은 기본값 <b>{DEFAULT_CONTACT}</b>이며 부서·직책은 비워 두어도 됩니다.
             기관별 신청 방법(예: 홈페이지 신청, 착불 수령)은 <b>비고</b>에 적어 두면 다음 해에 그대로 따라옵니다.
           </div>
@@ -315,8 +316,8 @@ export default function ConfirmItemsModal({
                             <button className="btn-sm btn-sm-blue" title="수정" disabled={lock} onClick={() => { setEditId(it.id); setEditDraft(toInput(it)); }}>✏️</button>
                             <button
                               className="btn-sm btn-sm-del"
-                              title="삭제"
-                              disabled={lock}
+                              title={it.sent ? '발송한 조회처는 지울 수 없습니다 — 먼저 [발송·진행]에서 발송을 취소하세요' : '삭제'}
+                              disabled={lock || it.sent}
                               onClick={async () => {
                                 if (!await confirmDanger({ title: '조회처를 삭제합니다', target: it.institution })) return;
                                 void run(async () => {

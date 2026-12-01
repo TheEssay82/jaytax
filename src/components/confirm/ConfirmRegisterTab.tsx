@@ -444,10 +444,12 @@ function EditRow({
     setBusy(true);
     try {
       const p = people.find((x) => x.id === acctId);
+      // 담당자를 안 바꿨으면 원래 이름을 지킨다 — 후보(회계사 등급)에 없는 담당이면 이름이 비어 저장되던 것(사용자 2026-12-01 점검).
+      const keep = acctId === (row.accountantId ?? '');
       await updateConfirmation(row.id, {
         baseDate,
         accountantId: acctId || null,
-        accountantName: p?.name ?? '',
+        accountantName: p?.name ?? (keep ? row.accountantName : ''),
         status,
       });
       await onSaved();
@@ -465,6 +467,10 @@ function EditRow({
       <td>
         <select value={acctId} onChange={(e) => setAcctId(e.target.value)} style={{ width: '100%', fontSize: 'var(--fs-2)' }}>
           <option value="">선택</option>
+          {/* 지금 담당이 후보에 없으면(등급이 바뀐 사람 등) 그대로 보여 준다 — 빈칸으로 열려 지워지던 것 */}
+          {row.accountantId && !people.some((p) => p.id === row.accountantId) && (
+            <option value={row.accountantId}>{row.accountantName || '(지금 담당)'}</option>
+          )}
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </td>

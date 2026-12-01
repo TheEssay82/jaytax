@@ -94,6 +94,13 @@ export default function ConfirmStatusTab() {
       foot: () => (total.returned
         ? <b style={{ color: 'var(--bad)' }}>{total.returned}</b>
         : <span style={{ color: 'var(--ink-4)' }}>—</span>) },
+    // 2차(재발송) — 재발송한 건 중 회수된 건(0214). 1차 회수율 = 재발송 없이 회수 ÷ 발송.
+    { key: 'resent', label: '재발송(회수)', width: 86, num: true, value: (x) => x.progress.resent,
+      style: { textAlign: 'center' },
+      cell: (x) => (x.progress.resent > 0
+        ? <span title={`1차 회수율 ${pct(x.progress.firstCollected, x.progress.sent)}% · 최종 ${pct(x.progress.collected, x.progress.sent)}%`}>{x.progress.resent} ({x.progress.resentCollected})</span>
+        : <span style={{ color: 'var(--ink-4)' }}>—</span>),
+      foot: () => (total.resent ? `${total.resent} (${total.resentCollected})` : <span style={{ color: 'var(--ink-4)' }}>—</span>) },
     { key: 'firstSent', label: '최초발송일', width: 96, value: (x) => x.progress.firstSentDate ?? '',
       style: { textAlign: 'center' },
       cell: (x) => (x.progress.firstSentDate

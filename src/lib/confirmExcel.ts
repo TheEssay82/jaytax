@@ -268,9 +268,18 @@ export async function exportConfirmationSheet(conf: Confirmation, items: Confirm
 
   // 1·2차 회수율 확인 및 조치 (원본 꼬리말)
   let r = S1 + 3;
+  // 1차 = 재발송 없이 회수한 비율, 2차 = 재발송까지 더한 최종 회수율(0214, 사용자 2026-12-01). 비율은 머리 칸 아래에 적는다.
+  const rates: Record<string, string> = {
+    '1차 회수율': p.sent ? `${pct(p.firstCollected, p.sent)}% (${p.firstCollected}/${p.sent})` : '',
+    '2차 회수율': p.resent ? `${pct(p.collected, p.sent)}% (재발송 ${p.resent}건 중 ${p.resentCollected}건 회수)` : '',
+  };
   for (const label of ['1차 회수율', '2차 회수율']) {
     ws.mergeCells(r, 2, r + 1, 2);
     ws.getCell(r, 2).value = `${label}\n확인및조치`;
+    if (rates[label]) {
+      ws.getCell(r + 2, 2).value = rates[label];
+      ws.getCell(r + 2, 2).alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    }
     ['일  자', '담  당', '서  명'].forEach((t, i) => { ws.getCell(r + i, 3).value = t; });
     ws.mergeCells(r, 4, r, 6);
     ws.mergeCells(r + 1, 4, r + 1, 6);

@@ -177,3 +177,13 @@ test('독촉 경과일 — 재발송(2차)한 건은 재발송일부터', () => 
   assert.equal(r.length, 0);                                       // 1차로 세면 23일, 2차로 세면 5일
   assert.equal(findOverdue([conf], { c: [item as never] }, 5, '2027-01-25')[0].days, 5);
 });
+
+test('1·2차 회수율 — 재발송 없이 회수한 것이 1차, 최종은 전체', () => {
+  const p = summarize([
+    { isElectronic: true, sent: true, sentDate: '2027-01-02', collectStatus: '회수완료' },
+    { isElectronic: false, sent: true, sentDate: '2027-01-02', collectStatus: '회수완료', resent: true, resentDate: '2027-01-20' },
+    { isElectronic: false, sent: true, sentDate: '2027-01-02', collectStatus: null, resent: true, resentDate: '2027-01-20' },
+    { isElectronic: false, sent: true, sentDate: '2027-01-02', collectStatus: '반송' },
+  ]);
+  assert.deepEqual([p.sent, p.firstCollected, p.collected, p.resent, p.resentCollected, p.returned], [4, 1, 2, 2, 1, 1]);
+});
