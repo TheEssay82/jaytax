@@ -14,6 +14,7 @@ const KINDS: { v: Phrase['kind']; t: string }[] = [
   { v: 'tick', t: '상자 체크 — 문구 뒤 [ ] → [ V ] (괄호도)' },
   { v: 'paren', t: '조서번호 — 문구 뒤 빈 ( ) 를 채움' },
   { v: 'append', t: '기재 — 문구 뒤 빈 줄에 적음' },
+  { v: 'none', t: '왜곡표시 없음 — 집계표 예시 지우고 「해당사항 없음」' },
 ];
 const blank = (): PaperRule => ({ basis: null, code: '', title: '', section: '2000 위험평가', stages: ['계획'], carry: '그대로', applies: '항상', condition: '', note: '', phrases: [], sinceFy: null, untilFy: null, sort: 500 });
 const blankPhrase = (): Phrase => ({ kind: 'tick', after: '', paren: '', label: '' });
@@ -39,7 +40,7 @@ export default function GwpRulesCard({ canWrite }: { canWrite: boolean }) {
     if (!edit) return;
     setBusy(true); setErr(null);
     try {
-      await savePaperRule({ ...edit, phrases: edit.phrases.filter((p) => p.after.trim()).map(cleanPhrase) });
+      await savePaperRule({ ...edit, phrases: edit.phrases.filter((p) => p.kind === 'none' || p.after.trim()).map(cleanPhrase) });
       await load();
       setMsg(`${edit.code} 규칙을 저장했습니다.`);
       setEdit(null);

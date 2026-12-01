@@ -8,7 +8,7 @@ import { phraseCandidates, isFirstYear } from '../../lib/gwpRules';
 import { borrowMarks, type MarkCandidate } from '../../lib/gwpBorrowMarks';
 import { readWorkbook } from '../../lib/xlsxRead';
 import { buildCatalog } from '../../lib/gwpCatalog';
-import { unzip, zip, sheetEntries } from '../../lib/xlsxTransplant';
+import { unzip, zip, sheetEntries, forceRecalc } from '../../lib/xlsxTransplant';
 import { setCells } from '../../lib/xlsxCells';
 import { highlightCells } from '../../lib/xlsxMark';
 
@@ -79,9 +79,10 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite
       for (const [sheet, list] of by) {
         const e = sheetEntries(files).find((x) => x.name === sheet);
         if (!e) continue;
-        files[e.part] = strToU8(setCells(strFromU8(files[e.part]), list.map((c) => ({ ref: c.ref, text: c.to }))));
-        highlightCells(files, e.part, list.map((c) => c.ref));
+        files[e.part] = strToU8(setCells(strFromU8(files[e.part]), list.map((c) => (c.to === '' ? { ref: c.ref, clear: true as const } : { ref: c.ref, text: c.to }))));
+        highlightCells(files, e.part, list.filter((c) => c.to !== '').map((c) => c.ref));
       }
+      forceRecalc(files);                                            // 지운 예시 금액 → 합계 줄도 열 때 다시 계산
       const bytes = zip(files);
       const book = await addBook(latest.engagementId, '작업중', { name: latest.fileName, bytes }, buildCatalog(readWorkbook(bytes)),
         `${byRules ? '조서 규칙 고정 문구 넣음' : '다른 회사 조서에서 체크·문구 가져옴'} — ${srcLabel}, ${chosen.length}칸(${[...by.keys()].join(', ')}) · 노랑`);
@@ -127,7 +128,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite
             ))}
             <button className="btn-sm btn-p" disabled={(!src && !byRules) || !secs.size || !!busy} onClick={() => void find()}>{busy === 'find' ? '찾는 중…' : '후보 찾기'}</button>
           </div>
-          <div style={{ color: 'var(--ink-3)', marginTop: 4 }}>📌 조서 규칙 = 1100·1100A·1200 「ERP 에서 수행함」, 초도면 1100A·계속이면 1101A 체크(표지 수임구분), 2100→2100A·2120→2120A 연결, 2131 해당없음. ★ = 같은 조서 기준. 지금 판 v{latest.version}에서 찾습니다. 다른 회사 이름·금액·날짜가 든 것과 「계속감사」에 체크한 것은 기본으로 빼 둡니다.</div>
+          <div style={{ color: 'var(--ink-3)', marginTop: 4 }}>📌 조서 규칙 = 1100·1100A·1200 「ERP 에서 수행함」, 초도면 1100A·계속이면 1101A 체크(표지 수임구분), 2100→2100A·2120→2120A 연결, 2131 해당없음, 왜곡표시 집계표(8100B) 해당사항 없음 — 8000 감사종결을 켜세요. ★ = 같은 조서 기준. 지금 판 v{latest.version}에서 찾습니다. 다른 회사 이름·금액·날짜가 든 것과 「계속감사」에 체크한 것은 기본으로 빼 둡니다.</div>
 
           {cands && (cands.length === 0 ? (
             <div style={{ marginTop: 8, color: 'var(--ink-3)' }}>가져올 것이 없습니다 — 같은 양식 문장이 없거나 우리 칸이 이미 채워져 있습니다.</div>
@@ -142,7 +143,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite
                         <td style={{ textAlign: 'center' }}><input type="checkbox" checked={on.has(key(c))} onChange={() => toggle(key(c))} /></td>
                         <td>{i === 0 ? <b>{sheet}</b> : ''} {c.ref}</td>
                         <td>{c.what.join('·')}{c.warn && <div style={{ color: 'var(--bad)', fontSize: 'var(--fs-0)' }}>⚠ {c.warn}</div>}</td>
-                        <td style={{ whiteSpace: 'pre-wrap' }}>{c.to.length > 260 ? `${c.to.slice(0, 260)}…` : c.to}</td>
+                        <td style={{ whiteSpace: 'pre-wrap' }}>{c.to === '' ? <span style={{ color: 'var(--ink-4)' }}>(지움) {c.from.slice(0, 60)}</span> : c.to.length > 260 ? `${c.to.slice(0, 260)}…` : c.to}</td>
                       </tr>
                     )))}
                   </tbody>

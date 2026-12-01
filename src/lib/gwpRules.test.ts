@@ -45,3 +45,22 @@ test('초도·계속 체크는 표지의 수임구분으로 가른다', () => {
   assert.equal(phraseCandidates([sheet('1100', body, true)], rules, { basis: null, fy: 2026, firstYear: true }).length, 0); // 숨긴 시트
   assert.equal(ruleLine(R({ code: 'x', stages: ['계획'], carry: '그대로', applies: '조건부', condition: '초도감사일 때 · 메모' })), '계획 · 그대로 · 조건부(초도감사일 때)');
 });
+
+test('왜곡표시 집계표 「해당사항 없음」 — 예시 줄 지우고 설명 칸에, 번호가 아니라 제목으로', () => {
+  const cells = (o: Record<string, string | number>) => new Map(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? { num: v } : { text: v }]));
+  const s = (name: string, extra: Record<string, string | number> = {}) => ({ name, hidden: false, cells: cells({
+    A1: '8100B 왜곡표시 집계표',
+    A13: '번호', B13: '관련 조서', C13: '계정과목', D13: '왜곡표시 내용',
+    A16: 1, B16: '4000-XX', C16: '영업권 및 영업권손상차손', D16: '영업권의 손상차손 미인식', F16: -5000000, M16: 5000000,
+    A37: '미수정 왜곡표시 합계',
+    A93: '예시) 중요성 금액을 초과하는 왜곡표시는 …', ...extra,
+  }) } as unknown as SheetData);
+  const rules = [R({ code: '8100B', basis: '소규모감사기준', sinceFy: 2026, phrases: [{ kind: 'none', after: '', label: '왜곡표시 없음' }] })];
+  const r = phraseCandidates([s('8100B(소규모)')], rules, { basis: '소규모감사기준', fy: 2026, firstYear: true });
+  assert.deepEqual(r.map((c) => [c.ref, c.to]), [['B16', ''], ['C16', ''], ['D16', '해당사항 없음'], ['F16', ''], ['M16', ''], ['A93', '해당사항 없음(감사 중 식별된 왜곡표시 없음)']]);
+  assert.equal(r.some((c) => c.warn), false);
+  // 이어받은 판의 「8100A」도 제목이 집계표면 같게(명진 FY2026)
+  assert.equal(phraseCandidates([s('8100A')], rules, { basis: '소규모감사기준', fy: 2026, firstYear: false }).length, 6);
+  // 다른 줄에 값이 있으면 ⚠
+  assert.ok(phraseCandidates([s('8100B(소규모)', { A17: 2, C17: '매출', F17: 1000 })], rules, { basis: '소규모감사기준', fy: 2026, firstYear: true }).every((c) => c.ref.startsWith('A9') || c.warn));
+});

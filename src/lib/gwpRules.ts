@@ -8,12 +8,15 @@
 //            when: firstYear(초도) · continuing(계속) — 표지의 수임구분으로 가른다
 //   paren  : 「after」(조서번호) 뒤 빈 괄호마다 ( value )
 //   append : 「after」(내용의 기재 :) 뒤 그 줄이 비어 있으면 value 를 적는다
+//   none   : 왜곡표시 집계표 「해당사항 없음」 — 표마다 첫 줄(번호 1)의 양식 예시를 지우고 설명 칸에 「해당사항 없음」,
+//            「예시)」 문단도 바꾼다(사용자 2026-12-02 「8100B 결론 해당사항없음」). 제목이 왜곡표시 집계표인 시트에서만.
 import type { SheetData } from './xlsxRead';
 import type { MarkCandidate } from './gwpBorrowMarks';
 import { codeOf } from './gwpCatalog';
 
 export interface Phrase {
-  kind: 'tick' | 'paren' | 'append';
+  /** none = 왜곡표시 집계표 「해당사항 없음」(시트 전체 — after 는 쓰지 않는다) */
+  kind: 'tick' | 'paren' | 'append' | 'none';
   after: string;
   paren?: string;
   value?: string;
@@ -71,6 +74,7 @@ export function applyPhrase(text: string, p: Phrase): string | null {
   const lineEnd = tail.search(/\r?\n/);
   let line = lineEnd < 0 ? tail : tail.slice(0, lineEnd);
   const rest = lineEnd < 0 ? '' : tail.slice(lineEnd);
+  if (p.kind === 'none') return null;                          // 시트 단위 — misstatementNone
   if (p.kind === 'tick') {
     const box = /^([^[\n]*?)\[\s*\]/.exec(line);
     if (!box) return null;                                    // 이미 체크했거나 상자가 없다
@@ -95,12 +99,15 @@ export function phraseCandidates(
   ctx: { basis: string | null | undefined; fy: number; firstYear: boolean | null; want?: (code: string) => boolean },
 ): MarkCandidate[] {
   const out: MarkCandidate[] = [];
+  // 「왜곡표시 없음」은 번호가 아니라 시트 제목으로 — 2025 소규모 양식을 이어받은 판은 집계표가 아직 8100A 다(명진 FY2026).
+  const noneRule = rules.find((r) => r.phrases.some((p) => p.kind === 'none'));
   for (const s of sheets) {
     const code = codeOf(s.name);
     if (s.hidden || !code || (ctx.want && !ctx.want(base(code)))) continue;
+    if (noneRule) out.push(...misstatementNone(s, noneRule.phrases.find((p) => p.kind === 'none')!.label, '조서 규칙 — 왜곡표시 집계표'));
     const rule = ruleFor(rules, s.name, ctx.basis, ctx.fy);
     if (!rule?.phrases.length) continue;
-    const phrases = rule.phrases.filter((p) => !p.when || (ctx.firstYear != null && (p.when === 'firstYear') === ctx.firstYear));
+    const phrases = rule.phrases.filter((p) => p.kind !== 'none' && (!p.when || (ctx.firstYear != null && (p.when === 'firstYear') === ctx.firstYear)));
     for (const [ref, v] of s.cells) {
       if (v.formula != null || !v.text) continue;
       let to = v.text;
@@ -123,4 +130,63 @@ export function ruleLine(r: PaperRule | null): string {
   const parts = [st, r.carry].filter(Boolean);
   if (r.applies && r.applies !== '항상') parts.push(r.applies === '조건부' ? `조건부${r.condition ? `(${r.condition.split(' · ')[0]})` : ''}` : r.applies);
   return parts.join(' · ');
+}
+
+// ── 왜곡표시 집계표 「해당사항 없음」 ─────────────────────────
+export const NO_MISSTATEMENT = '해당사항 없음';
+const NONE_NOTE = '해당사항 없음(감사 중 식별된 왜곡표시 없음)';
+const colNum = (c: string) => [...c].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+const split = (ref: string) => { const m = /^([A-Z]+)(\d+)$/.exec(ref)!; return { col: m[1], row: Number(m[2]) }; };
+
+/**
+ * 왜곡표시 집계표(2026 소규모 8100B, 그 전·일반 양식 8100A)를 「해당사항 없음」으로.
+ * 표마다 머리(A열 「번호」) 아래 첫 줄(A열 1)이 양식의 예시 줄이다 — 그 줄의 값(수식 아닌 것)을 지우고
+ * 설명 칸(왜곡표시 내용 > 왜곡표시에 대한 설명 > 계정과목 > 현금흐름표 과목)에 「해당사항 없음」.
+ * 「예시)」로 시작하는 문단은 「해당사항 없음(…)」으로 바꾼다. 다른 줄에도 값이 있으면(올해 왜곡표시일 수 있다) ⚠ 를 단다.
+ */
+export function misstatementNone(sheet: SheetData, label = '왜곡표시 없음', source = '조서 규칙'): MarkCandidate[] {
+  const title = [...sheet.cells].filter(([r]) => split(r).row <= 3).map(([, v]) => v.text ?? '').join(' ');
+  if (!/왜곡표시\s*집계표/.test(title)) return [];
+  const out: MarkCandidate[] = [];
+  const at = (ref: string) => sheet.cells.get(ref);
+  const rowCells = (row: number) => [...sheet.cells].filter(([r]) => split(r).row === row);
+  const heads = [...sheet.cells].filter(([r, v]) => split(r).col === 'A' && (v.text ?? '').replace(/\s/g, '') === '번호').map(([r]) => split(r).row);
+  const PREF = ['왜곡표시내용', '왜곡표시에대한설명', '계정과목', '현금흐름표과목'];
+  for (const h of heads) {
+    // 설명 칸 — 머리 줄에서
+    const hc = rowCells(h).map(([r, v]) => ({ col: split(r).col, t: (v.text ?? '').replace(/\s/g, '') }));
+    const target = PREF.map((p) => hc.find((x) => x.t.startsWith(p))?.col).find(Boolean);
+    if (!target) continue;
+    // 첫 줄(A=1) — 머리 아래 6줄 안
+    let first: number | null = null;
+    for (let r = h + 1; r <= h + 6; r++) { const a = at(`A${r}`); if (a && (a.num === 1 || (a.text ?? '').trim() === '1')) { first = r; break; } }
+    if (first == null) continue;
+    // 이 표의 다른 줄에 값이 있나(합계 줄 전까지)
+    let other = false;
+    for (let r = first + 1; r <= first + 30; r++) {
+      // 표의 끝 — A열에 번호가 아닌 글(합계·다음 표 제목·※ 안내)이 오면.
+      const a = (at(`A${r}`)?.text ?? '').trim();
+      if (a && !/^\d+$/.test(a)) break;
+      if (rowCells(r).some(([ref, v]) => split(ref).col !== 'A' && v.formula == null && !/^\s*\(단위/.test(v.text ?? '')
+        && ((v.text ?? '').trim() || (v.num != null && v.num !== 0)))) { other = true; break; }
+    }
+    const warn = other ? '다른 줄에도 왜곡표시가 적혀 있음 — 올해 것인지 확인' : undefined;
+    for (const [ref, v] of rowCells(first)) {
+      const { col } = split(ref);
+      if (col === 'A' || v.formula != null) continue;
+      if (col === target) continue;
+      const has = (v.text ?? '').trim() || (v.num != null && v.num !== 0);
+      if (!has) continue;
+      out.push({ sheet: sheet.name, ref, from: v.text ?? String(v.num), to: '', what: [`${label} — 예시 지움`], source, ...(warn ? { warn } : {}) });
+    }
+    const tRef = `${target}${first}`;
+    const cur = (at(tRef)?.text ?? '').trim();
+    if (cur !== NO_MISSTATEMENT) out.push({ sheet: sheet.name, ref: tRef, from: cur, to: NO_MISSTATEMENT, what: [label], source, ...(warn ? { warn } : {}) });
+  }
+  // 「예시)」 문단
+  for (const [ref, v] of sheet.cells) {
+    if (v.formula != null || !/^\s*예시\)/.test(v.text ?? '')) continue;
+    out.push({ sheet: sheet.name, ref, from: v.text!, to: NONE_NOTE, what: [`${label} — 예시 문단`], source });
+  }
+  return out.sort((a, b) => split(a.ref).row - split(b.ref).row || colNum(split(a.ref).col) - colNum(split(b.ref).col));
 }
