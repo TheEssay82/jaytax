@@ -15,6 +15,8 @@ import {
   defaultFiscalYear,
   type Confirmation,
   type ConfirmItem,
+  methodOf,
+  METHOD_LABEL,
 } from '../../lib/confirmApi';
 import TrackingLink from '../docsend/TrackingLink';
 import DateParts from '../common/DateParts';
@@ -292,6 +294,11 @@ function ItemRow({
   onRun: (job: () => Promise<void>, done?: string) => Promise<void>;
 }) {
   const [tn, setTn] = useState(it.trackingNo);
+  // 발송 정보 고치기 — 전에는 발송을 취소해야 했고 그때 회수 기록이 지워졌다(사용자 2026-12-01 점검).
+  const [editing, setEditing] = useState(false);
+  const [sd, setSd] = useState(it.sentDate ?? date);
+  const m = methodOf(it);
+  const needsTracking = m === '우편';          // 등기번호는 우편일 때만 — FAX 는 등기가 없다
 
   return (
     <tr style={it.sent ? { background: '#F6FBF7' } : undefined}>
@@ -303,10 +310,12 @@ function ItemRow({
           className="bdg"
           style={{
             fontSize: 'var(--fs-0)',
-            ...(it.isElectronic ? { background: '#DBEAFE', color: '#1E40AF' } : { background: '#FEF3C7', color: 'var(--warn)' }),
+            ...(m === '전자' ? { background: '#DBEAFE', color: '#1E40AF' }
+              : m === 'FAX' ? { background: '#EDE9FE', color: '#5B21B6' }
+              : { background: '#FEF3C7', color: 'var(--warn)' }),
           }}
         >
-          {it.isElectronic ? '전자조회' : '실물발송'}
+          {m === '우편' ? '우편(실물)' : METHOD_LABEL[m]}
         </span>
       </td>
       <td style={{ fontSize: 'var(--fs-1)' }}>
@@ -314,24 +323,25 @@ function ItemRow({
           <span style={{ color: '#93a3b8' }}>—</span>
         ) : (
           <>
-            {it.address || <span style={{ color: 'var(--ink-4)' }}>주소 미입력</span>}
+            {it.address || <span style={{ color: 'var(--ink-4)' }}>{m === 'FAX' ? '주소 없음(FAX)' : '주소 미입력'}</span>}
             {it.contactName && <span style={{ color: 'var(--ink-3)' }}> · {it.contactName}</span>}
+            {m === 'FAX' && it.phone && <span style={{ color: 'var(--ink-3)' }}> · ☎ {it.phone}</span>}
           </>
         )}
       </td>
       <td>
-        {it.isElectronic ? (
-          <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-1)' }}>해당 없음</span>
-        ) : it.sent && it.trackingNo ? (
+        {!needsTracking ? (
+          <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-1)' }}>{m === 'FAX' ? 'FAX — 등기 없음' : '해당 없음'}</span>
+        ) : it.sent && it.trackingNo && !editing ? (
           <TrackingLink no={it.trackingNo} />
         ) : (
           <input
             value={tn}
             onChange={(e) => setTn(e.target.value)}
-            placeholder="등기번호 입력 후 발송"
+            placeholder={it.sent ? '등기번호' : '등기번호 입력 후 발송'}
             style={{ width: '100%', fontSize: 'var(--fs-1)' }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && tn.trim() && !busy) {
+              if (e.key === 'Enter' && tn.trim() && !busy && !it.sent) {
                 void onRun(() => setSent(it.id, { sent: true, sentDate: date, trackingNo: tn }), '📮 발송 처리');
               }
             }}
@@ -339,31 +349,61 @@ function ItemRow({
         )}
       </td>
       <td style={{ textAlign: 'center', fontSize: 'var(--fs-1)' }}>
-        {it.sentDate ? it.sentDate.replace(/-/g, '.') : <span style={{ color: 'var(--ink-4)' }}>—</span>}
+        {editing ? (
+          <input type="date" value={sd} onChange={(e) => setSd(e.target.value)} style={{ fontSize: 'var(--fs-1)' }} />
+        ) : it.sentDate ? it.sentDate.replace(/-/g, '.') : <span style={{ color: 'var(--ink-4)' }}>—</span>}
       </td>
-      <td style={{ textAlign: 'center' }}>
-        {it.sent ? (
-          <button
-            className="btn-sm"
-            style={{ fontSize: 'var(--fs-0)', background: '#D1FAE5', color: '#065F46', fontWeight: 700 }}
-            disabled={busy}
-            title="발송을 취소하고 미발송으로 되돌립니다"
-            onClick={() => {
-              if (!confirm(`‘${it.institution}’ 발송을 취소할까요?`)) return;
-              void onRun(() => setSent(it.id, { sent: false }), '↩ 발송 취소');
-            }}
-          >
-            ✅ 발송됨
-          </button>
+      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+        {it.sent && editing ? (
+          <>
+            <button
+              className="btn-sm btn-p"
+              style={{ fontSize: 'var(--fs-0)' }}
+              disabled={busy || !sd || (needsTracking && !tn.trim())}
+              onClick={() => void onRun(async () => {
+                await setSent(it.id, { sentDate: sd, ...(needsTracking ? { trackingNo: tn } : {}) });
+                setEditing(false);
+              }, '✏️ 발송 정보 수정')}
+            >
+              저장
+            </button>{' '}
+            <button className="btn-sm" style={{ fontSize: 'var(--fs-0)' }} disabled={busy}
+              onClick={() => { setEditing(false); setTn(it.trackingNo); setSd(it.sentDate ?? date); }}>
+              취소
+            </button>
+          </>
+        ) : it.sent ? (
+          <>
+            <button
+              className="btn-sm"
+              style={{ fontSize: 'var(--fs-0)', background: '#D1FAE5', color: '#065F46', fontWeight: 700 }}
+              disabled={busy}
+              title="발송을 취소하고 미발송으로 되돌립니다"
+              onClick={() => {
+                const lost = it.collectStatus
+                  ? `\n\n⚠️ 이 조회처의 회수 기록(${it.collectStatus}${it.returnReason ? ` · ${it.returnReason}` : ''})도 함께 지워집니다.` +
+                    (it.collectStatus === '반송' ? '\n반송 뒤 다시 보내려면 발송 취소 대신 [회수관리]의 「재발송」을 쓰세요.' : '')
+                  : '';
+                if (!confirm(`‘${it.institution}’ 발송을 취소할까요?${lost}`)) return;
+                void onRun(() => setSent(it.id, { sent: false }), '↩ 발송 취소');
+              }}
+            >
+              ✅ 발송됨
+            </button>{' '}
+            <button className="btn-sm" style={{ fontSize: 'var(--fs-0)' }} disabled={busy} title="발송일·등기번호 고치기(회수 기록은 그대로)"
+              onClick={() => { setTn(it.trackingNo); setSd(it.sentDate ?? date); setEditing(true); }}>
+              ✏️
+            </button>
+          </>
         ) : (
           <button
             className="btn-sm btn-p"
             style={{ fontSize: 'var(--fs-0)' }}
-            disabled={busy || (!it.isElectronic && !tn.trim())}
-            title={!it.isElectronic && !tn.trim() ? '실물발송은 등기번호를 먼저 입력하세요' : undefined}
+            disabled={busy || (needsTracking && !tn.trim())}
+            title={needsTracking && !tn.trim() ? '우편 발송은 등기번호를 먼저 입력하세요' : undefined}
             onClick={() =>
               void onRun(
-                () => setSent(it.id, { sent: true, sentDate: date, trackingNo: it.isElectronic ? '' : tn }),
+                () => setSent(it.id, { sent: true, sentDate: date, trackingNo: needsTracking ? tn : '' }),
                 '📮 발송 처리',
               )
             }

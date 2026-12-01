@@ -12,6 +12,7 @@ export interface ProgressItem {
   sent: boolean;
   /** 발송일 'YYYY-MM-DD'. 발송했어도 날짜가 없을 수 있다. */
   sentDate: string | null;
+  /** 재발송(2차) — 있으면 독촉 경과일을 이날부터 센다 */ resent?: boolean; resentDate?: string | null;
   /** '회수완료' · '반송' · null(아직) */
   collectStatus: string | null;
 }
@@ -113,7 +114,8 @@ export function findOverdue<C extends { id: string; companyName: string }, I ext
   for (const conf of rows) {
     for (const item of itemsByConf[conf.id] ?? []) {
       if (!item.sent || item.collectStatus !== null) continue;
-      const days = daysSince(item.sentDate, todayYmd);
+      // 재발송(2차)한 건은 재발송일부터 센다(0214).
+      const days = daysSince((item.resent && item.resentDate) || item.sentDate, todayYmd);
       if (days === null || days < thresholdDays) continue;
       out.push({ conf, item, days });
     }

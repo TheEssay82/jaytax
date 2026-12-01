@@ -169,3 +169,11 @@ test('반송은 미회수로 세지 않는다 — 이미 조치 대상이다', (
   const c = conf('c1', '㈜가');
   assert.equal(countPending([c], { c1: [it_({ sent: true, collectStatus: '반송' })] }), 0);
 });
+
+test('독촉 경과일 — 재발송(2차)한 건은 재발송일부터', () => {
+  const conf = { id: 'c', companyName: '가' };
+  const item = { sent: true, isElectronic: false, sentDate: '2027-01-02', collectStatus: null, resent: true, resentDate: '2027-01-20' };
+  const r = findOverdue([conf], { c: [item as never] }, 7, '2027-01-25');
+  assert.equal(r.length, 0);                                       // 1차로 세면 23일, 2차로 세면 5일
+  assert.equal(findOverdue([conf], { c: [item as never] }, 5, '2027-01-25')[0].days, 5);
+});

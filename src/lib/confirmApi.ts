@@ -5,7 +5,8 @@ import { supabase, assertWrote } from './supabase';
 import { todayYmd as localToday } from './format';
 
 import type { ItemKind } from './confirmKinds';
-export { ITEM_KINDS, DEFAULT_CONTACT, type ItemKind } from './confirmKinds';
+export { ITEM_KINDS, DEFAULT_CONTACT, type ItemKind, METHODS, METHOD_LABEL, methodOf, type ConfirmMethod } from './confirmKinds';
+import { methodOf, type ConfirmMethod } from './confirmKinds';
 
 export interface Confirmation {
   id: string;
@@ -28,6 +29,7 @@ export interface ConfirmItem {
   kind: ItemKind;
   institution: string;
   isElectronic: boolean;
+  /** 조회방식 — 전자·우편·FAX(0214). 옛 입력은 비어 있을 수 있다 → methodOf */ method?: ConfirmMethod;
   address: string;
   postalCode: string;
   phone: string;
@@ -42,6 +44,12 @@ export interface ConfirmItem {
   collectStatus: CollectStatus;
   collectDate: string | null;
   returnReason: string;
+  /** 2차 발송(재발송) — 1차 반송은 first* 로 옮겨 둔다(0214) */
+  resent: boolean;
+  resentDate: string | null;
+  resentTrackingNo: string;
+  firstReturnDate: string | null;
+  firstReturnReason: string;
 }
 
 /** 회수 상태 — null 은 아직 처리 전 */
@@ -189,6 +197,7 @@ interface ItemRow {
   kind: string;
   institution: string;
   is_electronic: boolean;
+  method: string | null;
   address: string | null;
   postal_code: string | null;
   phone: string | null;
@@ -202,6 +211,11 @@ interface ItemRow {
   collect_status: string | null;
   collect_date: string | null;
   return_reason: string | null;
+  resent: boolean | null;
+  resent_date: string | null;
+  resent_tracking_no: string | null;
+  first_return_date: string | null;
+  first_return_reason: string | null;
 }
 
 const toItem = (r: ItemRow): ConfirmItem => ({
@@ -211,6 +225,7 @@ const toItem = (r: ItemRow): ConfirmItem => ({
   kind: r.kind as ItemKind,
   institution: r.institution || '',
   isElectronic: !!r.is_electronic,
+  method: (r.method as ConfirmMethod | null) ?? (r.is_electronic ? '전자' : '우편'),
   address: r.address || '',
   postalCode: r.postal_code || '',
   phone: r.phone || '',
@@ -224,6 +239,11 @@ const toItem = (r: ItemRow): ConfirmItem => ({
   collectStatus: (r.collect_status as CollectStatus) ?? null,
   collectDate: r.collect_date,
   returnReason: r.return_reason || '',
+  resent: !!r.resent,
+  resentDate: r.resent_date,
+  resentTrackingNo: r.resent_tracking_no || '',
+  firstReturnDate: r.first_return_date,
+  firstReturnReason: r.first_return_reason || '',
 });
 
 export async function listItems(confirmationId: string): Promise<ConfirmItem[]> {
@@ -240,6 +260,7 @@ export async function listItems(confirmationId: string): Promise<ConfirmItem[]> 
 export type ItemInput = Omit<
   ConfirmItem,
   'id' | 'confirmationId' | 'sent' | 'sentDate' | 'trackingNo' | 'collectStatus' | 'collectDate' | 'returnReason'
+  | 'resent' | 'resentDate' | 'resentTrackingNo' | 'firstReturnDate' | 'firstReturnReason'
 >;
 
 const toItemRow = (confirmationId: string, it: ItemInput) => ({
@@ -247,10 +268,12 @@ const toItemRow = (confirmationId: string, it: ItemInput) => ({
   seq: it.seq,
   kind: it.kind,
   institution: it.institution.trim(),
-  is_electronic: it.isElectronic,
-  // 전자조회면 주소는 저장하지 않는다(출력 시 '전자조회'로 표기).
-  address: it.isElectronic ? null : it.address.trim() || null,
-  postal_code: it.isElectronic ? null : it.postalCode.trim() || null,
+  // 조회방식이 정본 — 전자 여부는 그것을 따른다(0214).
+  method: it.method ?? (it.isElectronic ? '전자' : '우편'),
+  is_electronic: (it.method ?? (it.isElectronic ? '전자' : '우편')) === '전자',
+  // 전자조회면 주소는 저장하지 않는다(출력 시 '전자조회'로 표기). FAX 는 주소를 남겨도 된다.
+  address: (it.method ?? (it.isElectronic ? '전자' : '우편')) === '전자' ? null : it.address.trim() || null,
+  postal_code: (it.method ?? (it.isElectronic ? '전자' : '우편')) === '전자' ? null : it.postalCode.trim() || null,
   phone: it.phone.trim() || null,
   dept: it.dept.trim() || null,
   contact_name: it.contactName.trim() || null,
@@ -317,6 +340,9 @@ export async function deleteItem(id: string): Promise<void> {
 export async function replaceItems(confirmationId: string, items: ItemInput[]): Promise<number> {
   if (!items.length) throw new Error('교체할 조회처가 없습니다.');
   const before = await listItems(confirmationId);
+  // 발송한 조회처가 있으면 교체하지 않는다 — 옛 행을 지우면 발송·회수 기록이 함께 사라진다(사용자 2026-12-01 점검).
+  const sent = before.filter((i) => i.sent).length;
+  if (sent) throw new Error(`이미 발송한 조회처가 ${sent}건 있어 명세를 통째로 교체할 수 없습니다 — 발송·회수 기록이 지워집니다. 바뀐 줄만 고치거나 [이어서 추가]하세요.`);
   const oldIds = before.map((i) => i.id);
   // 새 행은 기존 번호와 겹치지 않게 뒤에 붙였다가, 옛 행을 지운 뒤 1..N 으로 정리한다.
   const offset = before.reduce((m, i) => Math.max(m, i.seq), 0);
@@ -408,6 +434,35 @@ export async function setSent(
   if (patch.sentDate !== undefined) row.sent_date = patch.sentDate || null;
   if (patch.trackingNo !== undefined) row.tracking_no = patch.trackingNo.trim() || null;
   const { data, error } = await supabase.from('confirmation_items').update(row).eq('id', itemId).select('id');
+  if (error) throw new Error(friendly(error));
+  assertWrote(data, '저장');
+}
+
+/**
+ * 재발송(2차 발송) — 반송된 조회처를 다시 보낸다. 1차 반송(날짜·사유)은 first_* 로 옮겨 두고 회수는 다시 「미처리」로.
+ * 「발송 취소」로 재발송하면 1차 반송 기록이 지워지던 것을 대신한다(사용자 2026-12-01).
+ */
+export async function resendItem(item: ConfirmItem, opts: { date: string; trackingNo?: string }): Promise<void> {
+  if (item.collectStatus !== '반송') throw new Error('반송된 조회처만 재발송할 수 있습니다.');
+  if (methodOf(item) === '우편' && !opts.trackingNo?.trim()) throw new Error('우편 재발송은 등기번호를 입력하세요.');
+  const { data, error } = await supabase.from('confirmation_items').update({
+    resent: true, resent_date: opts.date || localToday(), resent_tracking_no: opts.trackingNo?.trim() || null,
+    first_return_date: item.collectDate, first_return_reason: item.returnReason || null,
+    collect_status: null, collect_date: null, return_reason: null,
+  }).eq('id', item.id).select('id');
+  if (error) throw new Error(friendly(error));
+  assertWrote(data, '저장');
+}
+
+/** 재발송 취소 — 아직 회수 처리 전일 때만. 1차 반송 상태로 되돌린다. */
+export async function cancelResend(item: ConfirmItem): Promise<void> {
+  if (!item.resent) return;
+  if (item.collectStatus) throw new Error('재발송 뒤 회수 처리를 했습니다 — 먼저 회수를 되돌리세요.');
+  const { data, error } = await supabase.from('confirmation_items').update({
+    resent: false, resent_date: null, resent_tracking_no: null,
+    collect_status: '반송', collect_date: item.firstReturnDate, return_reason: item.firstReturnReason || '반송',
+    first_return_date: null, first_return_reason: null,
+  }).eq('id', item.id).select('id');
   if (error) throw new Error(friendly(error));
   assertWrote(data, '저장');
 }

@@ -1,5 +1,5 @@
 // 조회서 명세 업로드 파싱 — 순수(서버 없이 Node 에서 테스트한다). 읽기(SheetJS)는 confirmExcel.parseItemsFile 이 한다.
-import { ITEM_KINDS, DEFAULT_CONTACT, type ItemKind } from './confirmKinds';
+import { ITEM_KINDS, DEFAULT_CONTACT, methodFromText, type ItemKind } from './confirmKinds';
 import type { ItemInput } from './confirmApi';
 
 // ── 업로드 파싱 (읽기는 SheetJS 로 충분) ────────────────────
@@ -125,17 +125,21 @@ export function parseItemRows(rows: unknown[][]): ParseResult {
     const addr = cAddr >= 0 ? norm(r[cAddr]) : '';
     const way = cWay >= 0 ? norm(r[cWay]) : '';
     // 조회방식 열이 없던 2025 양식은 주소칸에 '전자조회'라고 적어 구분했다. 둘 다 인식한다.
-    const isElectronic = way.replace(/\s/g, '') === '전자조회' || addr.replace(/\s/g, '') === '전자조회';
+    // 조회방식 — 「전자조회·우편·FAX조회·서면조회」(서면 = 우편). 열이 없던 2025 양식은 주소칸에 '전자조회'를 적었다.
+    const method = methodFromText(way) ?? (addr.replace(/\s/g, '') === '전자조회' ? '전자' : '우편');
+    const isElectronic = method === '전자';
     // Control sheet 의 지점명·팩스·조회방식(FAX·서면)은 들 칸이 없어 부서·비고에 남긴다.
     const branch = cBranch >= 0 ? norm(r[cBranch]) : '';
     const fax = cFax >= 0 ? norm(r[cFax]) : '';
-    const extra = [!isElectronic && way ? way : '', fax ? `FAX ${fax}` : ''].filter(Boolean).join(' · ');
+    // 조회방식은 이제 제 칸(method)이 있다 — 비고에는 팩스번호만(「우편」이 내려받고 올릴 때마다 붙던 것, 2026-12-01).
+    const extra = fax ? `FAX ${fax}` : '';
 
     items.push({
       seq: items.length + 1,
       kind,
       institution,
       isElectronic,
+      method,
       address: isElectronic ? '' : addr,
       postalCode: isElectronic || cPost < 0 ? '' : norm(r[cPost]),
       phone: cPhone >= 0 ? norm(r[cPhone]) : '',

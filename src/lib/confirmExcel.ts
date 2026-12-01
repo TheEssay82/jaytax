@@ -7,7 +7,7 @@
 // 읽기(파싱)는 가벼운 SheetJS 로 충분해 그대로 쓴다.
 // xlsx 는 **함수 안에서 동적으로** 불러온다. 위에서 정적으로 물면 900KB 남짓이
 // 메인 번들에 실려 첫 화면이 그만큼 늦어진다 — 엑셀은 실제로 파일을 다룰 때만 필요하다.
-import { ITEM_KINDS, DEFAULT_CONTACT, type ItemInput } from './confirmApi';
+import { ITEM_KINDS, DEFAULT_CONTACT, METHOD_LABEL, methodOf, type ItemInput } from './confirmApi';
 import { pickItemsSheet, parseItemRows, type ParseResult } from './confirmParse';
 export type { ParseResult } from './confirmParse';
 import type { Confirmation, ConfirmItem, Progress } from './confirmApi';
@@ -120,7 +120,7 @@ export async function downloadItems(companyName: string, fiscalYear: number, ite
     it.seq || i + 1,
     it.kind,
     it.institution,
-    it.isElectronic ? '전자조회' : '우편',
+    METHOD_LABEL[methodOf(it)],
     it.isElectronic ? '' : it.address,
     it.isElectronic ? '' : it.postalCode,
     it.phone, it.dept, it.contactName, it.contactTitle, it.note,
@@ -145,7 +145,7 @@ export async function exportConfirmationSheet(conf: Confirmation, items: Confirm
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('조회서');
   const p = summarize(items);
-  const LAST = 15; // A..O
+  const LAST = 16; // A..P — 회수일 열(사용자 2026-12-01)
 
   // 제목
   ws.mergeCells(1, 1, 1, LAST);
@@ -194,7 +194,7 @@ export async function exportConfirmationSheet(conf: Confirmation, items: Confirm
   ws.mergeCells(7, 8, 7, 10);
   ws.getCell(7, 8).value = '거래처 담당자';
   ['부서', '담당자명', '직책'].forEach((h, i) => { ws.getCell(8, 8 + i).value = h; });
-  ['등기번호', '발송일', '회수', '반송사유', '발송대상'].forEach((h, i) => {
+  ['등기번호', '발송일', '회수', '회수일', '반송사유', '발송대상'].forEach((h, i) => {
     ws.mergeCells(7, 11 + i, 8, 11 + i);
     ws.getCell(7, 11 + i).value = h;
   });
@@ -208,22 +208,24 @@ export async function exportConfirmationSheet(conf: Confirmation, items: Confirm
     const r = START + i;
     const vals = [
       i + 1, it.kind, it.institution,
-      it.isElectronic ? '전자조회' : '우편',
+      METHOD_LABEL[methodOf(it)],
       it.isElectronic ? '전자조회' : it.address,
       it.isElectronic ? '' : it.postalCode,
       it.phone, it.dept, it.contactName, it.contactTitle,
-      it.isElectronic ? '' : it.trackingNo,
-      d(it.sentDate),
+      // 재발송(2차)이면 1·2차를 함께 적는다
+      [it.isElectronic ? '' : it.trackingNo, it.resent && it.resentTrackingNo ? `2차 ${it.resentTrackingNo}` : ''].filter(Boolean).join(' / '),
+      [d(it.sentDate), it.resent ? `2차 ${d(it.resentDate)}` : ''].filter(Boolean).join(' / '),
       it.collectStatus === '회수완료' ? 'O' : it.collectStatus === '반송' ? '반송' : '',
-      it.returnReason,
+      d(it.collectDate),
+      [it.returnReason, it.resent && it.firstReturnReason ? `1차 반송: ${it.firstReturnReason}` : ''].filter(Boolean).join(' / '),
       it.sent ? 1 : '',
     ];
     vals.forEach((v, c) => { ws.getCell(r, c + 1).value = v as string | number; });
   });
   const END = START + Math.max(items.length, 1) - 1;
   frame(ws, START, 1, END, LAST, { wrap: true });
-  // 가운데 정렬 열: No.·구분·조회방식·우편번호·직책·발송일·회수·발송대상
-  for (const c of [1, 2, 4, 6, 10, 12, 13, 15]) {
+  // 가운데 정렬 열: No.·구분·조회방식·우편번호·직책·발송일·회수·회수일·발송대상
+  for (const c of [1, 2, 4, 6, 10, 12, 13, 14, 16]) {
     for (let r = START; r <= END; r++) ws.getCell(r, c).alignment = { vertical: 'middle', horizontal: 'center' };
   }
   // 회수 열은 기입칸이라 노랑, 반송은 붉게
@@ -231,7 +233,7 @@ export async function exportConfirmationSheet(conf: Confirmation, items: Confirm
     ws.getCell(r, 13).fill = FILL_INPUT;
     if (ws.getCell(r, 13).value === '반송') {
       ws.getCell(r, 13).font = { ...FONT_BOLD, color: { argb: 'FFB91C1C' } };
-      ws.getCell(r, 14).font = { ...FONT, color: { argb: 'FFB91C1C' } };
+      ws.getCell(r, 15).font = { ...FONT, color: { argb: 'FFB91C1C' } };
     }
   }
 
@@ -240,7 +242,7 @@ export async function exportConfirmationSheet(conf: Confirmation, items: Confirm
   ws.getCell(SUM, 1).value = '합계';
   ws.mergeCells(SUM, 1, SUM, 2);
   ws.getCell(SUM, 13).value = p.collected;
-  ws.getCell(SUM, 15).value = p.sent;
+  ws.getCell(SUM, 16).value = p.sent;
   frame(ws, SUM, 1, SUM, LAST, { fill: FILL_TOTAL, bold: true, align: 'center' });
 
   // 요약 2줄 (발송/회수 · 전자/실물 · 비율)
@@ -282,8 +284,8 @@ export async function exportConfirmationSheet(conf: Confirmation, items: Confirm
     r += 4;
   }
 
-  setWidths(ws, [5, 11, 22, 10, 38, 8, 14, 10, 15, 8, 16, 11, 7, 26, 9]);
-  setupPrint(ws, '7:8', 'O', r);
+  setWidths(ws, [5, 11, 22, 10, 38, 8, 14, 10, 15, 8, 16, 11, 7, 11, 26, 9]);
+  setupPrint(ws, '7:8', 'P', r);
   ws.views = [{ state: 'frozen', ySplit: 8 }];
 
   await saveWorkbook(wb, `금융기관조회서_${conf.companyName}_${conf.fiscalYear}_진행현황.xlsx`);

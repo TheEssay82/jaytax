@@ -8,6 +8,10 @@ import {
   listFiscalYears,
   listItemsByYear,
   setCollect,
+  resendItem,
+  cancelResend,
+  methodOf,
+  METHOD_LABEL,
   bulkApply,
   summarize,
   defaultFiscalYear,
@@ -394,6 +398,19 @@ function CollectRow({
     void onRun(() => setCollect(it.id, '반송', { date, reason: r }), '↪ 반송 처리');
   }
 
+  // 재발송(2차) — 1차 반송은 남겨 두고 다시 「미처리」로(사용자 2026-12-01 점검). 우편이면 등기번호를 받는다.
+  const m = methodOf(it);
+  function resend() {
+    let tn = '';
+    if (m === '우편') {
+      const r = prompt(`‘${it.institution}’ 재발송 등기번호를 입력하세요(재발송일 ${date.replace(/-/g, '.')}).`, '');
+      if (r === null) return;
+      if (!r.trim()) { alert('우편 재발송은 등기번호를 입력해야 합니다.'); return; }
+      tn = r;
+    } else if (!confirm(`‘${it.institution}’을 ${date.replace(/-/g, '.')}에 재발송(${METHOD_LABEL[m]})한 것으로 기록할까요?\n1차 반송 기록(${it.returnReason || '사유 없음'})은 남겨 둡니다.`)) return;
+    void onRun(() => resendItem(it, { date, trackingNo: tn }), '📮 재발송 기록');
+  }
+
   return (
     <tr style={done ? { background: '#F6FBF7' } : returned ? { background: '#FFF7F7' } : undefined}>
       <td style={{ textAlign: 'center' }}>
@@ -407,15 +424,21 @@ function CollectRow({
           className="bdg"
           style={{
             fontSize: 'var(--fs-0)',
-            ...(it.isElectronic ? { background: '#DBEAFE', color: '#1E40AF' } : { background: '#FEF3C7', color: 'var(--warn)' }),
+            ...(m === '전자' ? { background: '#DBEAFE', color: '#1E40AF' }
+              : m === 'FAX' ? { background: '#EDE9FE', color: '#5B21B6' }
+              : { background: '#FEF3C7', color: 'var(--warn)' }),
           }}
         >
-          {it.isElectronic ? '전자조회' : '실물발송'}
+          {m === '우편' ? '우편(실물)' : METHOD_LABEL[m]}
         </span>
       </td>
-      <td>{it.isElectronic ? <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-1)' }}>—</span> : <TrackingLink no={it.trackingNo} />}</td>
+      <td>
+        {m !== '우편' ? <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-1)' }}>{m === 'FAX' ? 'FAX' : '—'}</span> : <TrackingLink no={it.trackingNo} />}
+        {it.resent && it.resentTrackingNo && <div style={{ fontSize: 'var(--fs-0)' }}>2차 <TrackingLink no={it.resentTrackingNo} /></div>}
+      </td>
       <td style={{ textAlign: 'center', fontSize: 'var(--fs-1)' }}>
         {it.sentDate ? it.sentDate.replace(/-/g, '.') : <span style={{ color: 'var(--ink-4)' }}>—</span>}
+        {it.resent && <div style={{ fontSize: 'var(--fs-0)', color: '#5B21B6' }}>2차 {it.resentDate?.replace(/-/g, '.') ?? ''}</div>}
       </td>
       <td style={{ fontSize: 'var(--fs-1)' }}>
         {done && (
@@ -429,7 +452,12 @@ function CollectRow({
             {it.returnReason && <span style={{ color: '#8a5a00' }}> — {it.returnReason}</span>}
           </span>
         )}
-        {!done && !returned && <span style={{ color: 'var(--ink-4)' }}>미처리</span>}
+        {!done && !returned && <span style={{ color: 'var(--ink-4)' }}>미처리{it.resent ? ' (2차 발송 회신 대기)' : ''}</span>}
+        {it.resent && it.firstReturnReason && (
+          <div style={{ fontSize: 'var(--fs-0)', color: '#8a5a00' }}>
+            1차 반송{it.firstReturnDate ? ` ${it.firstReturnDate.replace(/-/g, '.')}` : ''} — {it.firstReturnReason}
+          </div>
+        )}
       </td>
       <td style={{ textAlign: 'center' }}>
         <div style={{ display: 'flex', gap: 3, justifyContent: 'center' }}>
@@ -451,13 +479,25 @@ function CollectRow({
               >
                 반송
               </button>
+              {it.resent && (
+                <button className="btn-sm" style={{ fontSize: 'var(--fs-0)' }} disabled={busy} title="재발송 기록을 지우고 1차 반송 상태로 되돌립니다"
+                  onClick={() => { if (confirm(`‘${it.institution}’ 재발송을 취소하고 1차 반송 상태로 되돌릴까요?`)) void onRun(() => cancelResend(it), '↩ 재발송 취소'); }}>
+                  재발송 취소
+                </button>
+              )}
             </>
           ) : (
             <>
               {returned && (
-                <button className="btn-sm" style={{ fontSize: 'var(--fs-0)' }} disabled={busy} onClick={markReturned} title="반송 사유 수정">
-                  ✏️
-                </button>
+                <>
+                  <button className="btn-sm btn-p" style={{ fontSize: 'var(--fs-0)' }} disabled={busy} onClick={resend}
+                    title="반송된 조회서를 다시 보냅니다 — 1차 반송 기록은 남깁니다">
+                    재발송
+                  </button>
+                  <button className="btn-sm" style={{ fontSize: 'var(--fs-0)' }} disabled={busy} onClick={markReturned} title="반송 사유 수정">
+                    ✏️
+                  </button>
+                </>
               )}
               <button
                 className="btn-sm"

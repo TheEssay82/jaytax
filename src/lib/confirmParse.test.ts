@@ -23,9 +23,10 @@ test('Control sheet — 용도=구분, 두 줄 머리(직책·성명·전화·�
   assert.equal(r.items.length, 3);
   const [kb, hc, hn] = r.items;
   assert.deepEqual([kb.kind, kb.institution, kb.isElectronic, kb.dept, kb.contactName], ['증권', 'KB증권', true, '용인', '금융기관조회서담당자']);
-  assert.deepEqual([hc.kind, hc.isElectronic, hc.postalCode, hc.phone, hc.contactName, hc.note],
-    ['여신전문', false, '07301', '02-2181-7170', '금융거래조회서 담당자', 'FAX조회 · FAX 02-000-0000']);
-  assert.deepEqual([hn.kind, hn.contactTitle, hn.contactName, hn.note], ['보험', '과장', '백수미', '서면조회']);
+  assert.deepEqual([hc.kind, hc.method, hc.isElectronic, hc.postalCode, hc.phone, hc.contactName, hc.note],
+    ['여신전문', 'FAX', false, '07301', '02-2181-7170', '금융거래조회서 담당자', 'FAX 02-000-0000']);
+  assert.deepEqual([hn.kind, hn.method, hn.contactTitle, hn.contactName, hn.note], ['보험', '우편', '과장', '백수미', '']);
+  assert.equal(kb.method, '전자');
 });
 
 test('JAYTAX 빈 양식(구분·금융기관명·조회방식 한 줄 머리)도 그대로 읽는다', () => {

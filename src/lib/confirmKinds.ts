@@ -13,3 +13,23 @@ export const DEFAULT_CONTACT = '금융기관조회서담당자';
  */
 export const defaultFiscalYear = (today: Date = new Date()): number =>
   (today.getMonth() + 1 <= 6 ? today.getFullYear() - 1 : today.getFullYear());
+
+/**
+ * 조회방식 — 전자조회 · 우편(등기) · FAX(0214, 사용자 2026-12-01). is_electronic 은 method='전자' 와 같게 둔다.
+ * 등기번호는 우편일 때만 요구한다 — FAX 조회(현대캐피탈 「Fax만 이용가능」)가 등기번호 없이는 발송 처리가 안 됐다.
+ */
+export const METHODS = ['전자', '우편', 'FAX'] as const;
+export type ConfirmMethod = (typeof METHODS)[number];
+export const METHOD_LABEL: Record<ConfirmMethod, string> = { 전자: '전자조회', 우편: '우편', FAX: 'FAX' };
+/** 저장된 조회방식 — 없으면(옛 행) 전자 여부로 */
+export const methodOf = (it: { method?: ConfirmMethod | null; isElectronic: boolean }): ConfirmMethod =>
+  it.method ?? (it.isElectronic ? '전자' : '우편');
+/** 「전자조회·우편·FAX조회·서면조회」 글자 → 조회방식. 모르면 null. */
+export function methodFromText(s: string): ConfirmMethod | null {
+  const t = (s ?? '').replace(/\s/g, '').toUpperCase();
+  if (!t) return null;
+  if (/^전자/.test(t)) return '전자';
+  if (/^(FAX|팩스)/.test(t)) return 'FAX';
+  if (/^(우편|서면|등기|실물)/.test(t)) return '우편';
+  return null;
+}

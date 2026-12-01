@@ -16,6 +16,10 @@ import {
   updateConfirmation,
   ITEM_KINDS,
   DEFAULT_CONTACT,
+  METHODS,
+  METHOD_LABEL,
+  methodOf,
+  type ConfirmMethod,
   type Confirmation,
   type ConfirmItem,
   type ItemInput,
@@ -28,6 +32,7 @@ const emptyInput = (seq: number): ItemInput => ({
   kind: '은행',
   institution: '',
   isElectronic: true, // 2025년 260건 중 194건이 전자조회라 이쪽을 기본값으로 둔다
+  method: '전자',
   address: '',
   postalCode: '',
   phone: '',
@@ -111,11 +116,16 @@ export default function ConfirmItemsModal({
     setErr(null);
     try {
       const { items: parsed, warnings } = await parseItemsFile(file);
-      const replace =
-        items.length === 0 ||
-        confirm(
-          `이미 ${items.length}건이 등록되어 있습니다.\n\n[확인] 기존 명세를 지우고 파일 내용(${parsed.length}건)으로 교체\n[취소] 기존에 이어서 추가`,
-        );
+      // 교체 · 이어서 추가 · 그만두기 — 전에는 [취소]가 「이어서 추가」라 그만두려다 명세가 두 벌이 됐다(사용자 2026-12-01 점검).
+      // 발송한 조회처가 있으면 교체는 고르지 못한다(발송·회수 기록이 지워진다 — replaceItems 도 막는다).
+      const sentN = items.filter((x) => x.sent).length;
+      let replace = items.length === 0;
+      if (!replace) {
+        if (!sentN && confirm(`이미 ${items.length}건이 등록되어 있습니다.\n\n[확인] 기존 명세를 지우고 파일 내용(${parsed.length}건)으로 교체\n[취소] 교체하지 않음(다음 질문으로)`)) replace = true;
+        else if (!confirm(`${sentN ? `이미 발송한 조회처가 ${sentN}건 있어 교체는 할 수 없습니다.\n\n` : ''}파일 내용 ${parsed.length}건을 기존 ${items.length}건 뒤에 [이어서 추가]할까요?\n\n[확인] 이어서 추가\n[취소] 아무것도 하지 않음`)) {
+          return;
+        }
+      }
       if (replace) await replaceItems(confirmation.id, parsed);
       else await addItems(confirmation.id, parsed.map((p, i) => ({ ...p, seq: items.length + i + 1 })));
       await load();
@@ -282,10 +292,11 @@ export default function ConfirmItemsModal({
                               fontSize: 'var(--fs-0)',
                               ...(it.isElectronic
                                 ? { background: '#DBEAFE', color: '#1E40AF' }
+                                : methodOf(it) === 'FAX' ? { background: '#FEF3C7', color: '#92400E' }
                                 : { background: '#F3F4F6', color: 'var(--ink-3)' }),
                             }}
                           >
-                            {it.isElectronic ? '전자조회' : '우편'}
+                            {METHOD_LABEL[methodOf(it)]}
                           </span>
                         </td>
                         <td style={{ fontSize: 'var(--fs-1)' }}>
@@ -382,12 +393,11 @@ function ItemFormRow({
       </td>
       <td>
         <select
-          value={value.isElectronic ? 'e' : 'p'}
-          onChange={(e) => set({ isElectronic: e.target.value === 'e' })}
+          value={methodOf(value)}
+          onChange={(e) => { const m = e.target.value as ConfirmMethod; set({ method: m, isElectronic: m === '전자' }); }}
           style={cell}
         >
-          <option value="e">전자조회</option>
-          <option value="p">주소직접입력</option>
+          {METHODS.map((m) => <option key={m} value={m}>{m === '우편' ? '우편(주소입력)' : METHOD_LABEL[m]}</option>)}
         </select>
       </td>
       <td>
