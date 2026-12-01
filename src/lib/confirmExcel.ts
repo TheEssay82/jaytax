@@ -8,7 +8,7 @@
 // xlsx 는 **함수 안에서 동적으로** 불러온다. 위에서 정적으로 물면 900KB 남짓이
 // 메인 번들에 실려 첫 화면이 그만큼 늦어진다 — 엑셀은 실제로 파일을 다룰 때만 필요하다.
 import { ITEM_KINDS, DEFAULT_CONTACT, METHOD_LABEL, methodOf, type ItemInput } from './confirmApi';
-import { pickItemsSheet, parseItemRows, type ParseResult } from './confirmParse';
+import { pickItemsSheet, parseItemRows, controlSheetRow, CONTROL_FIRST_ROW, CONTROL_LAST_ROW, type ParseResult } from './confirmParse';
 export type { ParseResult } from './confirmParse';
 import type { Confirmation, ConfirmItem, Progress } from './confirmApi';
 import { summarize, pct } from './confirmApi';
@@ -133,6 +133,53 @@ export async function downloadItems(companyName: string, fiscalYear: number, ite
     3,
   );
   await saveWorkbook(wb, `금융기관조회서_${companyName}_${fiscalYear}.xlsx`);
+}
+
+/**
+ * Control sheet 모양 — 인덕 금융거래조회서 xlsm 의 「Control sheet」와 같은 자리(7·8행 머리, 9행부터 A..M).
+ * 조회처 목록은 JAYTAX 에서 고치고, 조회서·봉투 출력은 xlsm 매크로가 한다(사용자 2026-12-01).
+ * 쓰는 법: 이 파일의 B9 부터 M 끝줄까지 복사 → xlsm Control sheet B9 에 「값 붙여넣기」(A열 No. 는 xlsm 수식).
+ */
+export async function downloadControlSheet(companyName: string, fiscalYear: number, items: ItemInput[]): Promise<void> {
+  const ExcelJS = await loadExcelJS();
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Control sheet', { views: [{ state: 'frozen', ySplit: 8 }] });
+  const LAST = 13;
+
+  ws.getCell(1, 1).value = `금융거래조회서 Control sheet — ${companyName} (${fiscalYear} 회계연도)`;
+  ws.getCell(1, 1).font = FONT_TITLE;
+  ws.getCell(2, 1).value = `JAYTAX 조회처 ${items.length}곳 · B9:M${CONTROL_FIRST_ROW + Math.max(items.length, 1) - 1} 을 복사해 xlsm Control sheet 의 B9 에 「값 붙여넣기」하세요(A열 No. 는 xlsm 수식이라 붙이지 않습니다).`;
+  ws.getCell(2, 1).font = { ...FONT, size: 9, color: { argb: 'FF666666' } };
+  ws.getCell(3, 1).value = '용도·조회방식 글자는 xlsm 입력 규칙과 같습니다 — 매크로가 이 글자로 양식 시트를 고릅니다. 전자조회는 주소·성명을 비웁니다.';
+  ws.getCell(3, 1).font = { ...FONT, size: 9, color: { argb: 'FF666666' } };
+
+  // 머리(7·8행) — xlsm 과 같은 병합
+  const H1 = 7, H2 = 8;
+  const top: [number, string][] = [[1, 'No.'], [2, '용도'], [3, '금융기관명'], [4, '지점명'], [6, '우편번호'], [7, '주소'], [8, '담당자'], [12, '회수여부'], [13, '조회방식']];
+  for (const [c, v] of top) ws.getCell(H1, c).value = v;
+  (['직책', '성명', '전화번호', '팩스번호'] as const).forEach((v, i) => { ws.getCell(H2, 8 + i).value = v; });
+  for (const c of [1, 2, 3, 6, 7, 12, 13]) ws.mergeCells(H1, c, H2, c);
+  ws.mergeCells(H1, 4, H2, 5);
+  ws.mergeCells(H1, 8, H1, 11);
+  frame(ws, H1, 1, H2, LAST, { fill: FILL_HEADER, bold: true, align: 'center' });
+
+  const first = CONTROL_FIRST_ROW;
+  items.forEach((it, i) => {
+    controlSheetRow(it, i + 1).forEach((v, k) => { ws.getCell(first + i, k + 1).value = v === '' ? null : v; });
+  });
+  const end = first + Math.max(items.length, 1) - 1;
+  frame(ws, first, 1, end, LAST);
+  for (let r = first; r <= end; r++) {
+    for (const c of [1, 2, 5, 6, 8, 12, 13]) ws.getCell(r, c).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getCell(r, 6).numFmt = '@'; // 우편번호 앞자리 0
+  }
+  // 입력 규칙도 xlsm 과 같게(B·E)
+  for (let r = first; r <= CONTROL_LAST_ROW; r++) {
+    ws.getCell(r, 2).dataValidation = { type: 'list', allowBlank: true, formulae: ['"증권회사,은행,비은행금융회사,여신전문금융회사,보험회사,보증기관"'] };
+    ws.getCell(r, 5).dataValidation = { type: 'list', allowBlank: true, formulae: ['"지점,본점,부"'] };
+  }
+  setWidths(ws, [5, 16, 20, 16, 7, 9, 48, 10, 18, 14, 14, 9, 10]);
+  await saveWorkbook(wb, `금융거래조회서_ControlSheet_${companyName}_FY${String(fiscalYear).slice(-2)}.xlsx`);
 }
 
 // ── 진행현황 조서 ───────────────────────────────────────────

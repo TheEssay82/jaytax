@@ -158,3 +158,28 @@ export function parseItemRows(rows: unknown[][]): ParseResult {
     : [];
   return { items, warnings: [...legacy, ...summaryMsg, ...warnings] };
 }
+
+// ── 인덕 금융거래조회서 xlsm 의 「Control sheet」 모양으로 내보내기(사용자 2026-12-01) ─────────────
+// 조회처 목록은 JAYTAX 한 곳에서 고치고, 조회서 본문·봉투 출력은 xlsm(매크로)이 맡는다. 내려받은 파일의 B9:M 을
+// xlsm Control sheet 의 B9 에 「값 붙여넣기」하면 된다 — 그래서 열·행 자리를 xlsm 과 똑같이 둔다.
+//   A No.(수식 — 붙이지 않음) B 용도 C 금융기관명 D 지점명 E 지점/본점/부 F 우편번호 G 주소 H 직책 I 성명 J 전화번호 K 팩스번호 L 회수여부 M 조회방식
+// 용도는 xlsm 입력 규칙의 글자 그대로(매크로가 이 글자로 은행·증권… 양식 시트를 고른다).
+export const CONTROL_FIRST_ROW = 9;
+export const CONTROL_LAST_ROW = 98;
+const PURPOSE: Record<ItemKind, string> = {
+  은행: '은행', 증권: '증권회사', 보험: '보험회사', 여신전문: '여신전문금융회사', 보증기관: '보증기관', 비은행금융: '비은행금융회사',
+};
+const WAY_TEXT: Record<string, string> = { 전자: '전자조회', FAX: 'FAX조회', 우편: '서면조회' };
+
+/** 조회처 → Control sheet 한 줄(A..M, 13칸). 팩스번호는 비고의 「FAX 02-…」에서 꺼낸다(업로드 때 거기 넣었다). */
+export function controlSheetRow(it: ItemInput, no: number): (string | number)[] {
+  const m = it.method ?? (it.isElectronic ? '전자' : '우편');
+  const fax = /FAX\s*([\d-]{7,})/i.exec(it.note ?? '')?.[1] ?? '';
+  const paper = m !== '전자';
+  return [
+    no, PURPOSE[it.kind] ?? it.kind, it.institution, it.dept ?? '', '',
+    paper ? it.postalCode : '', paper ? it.address : '',
+    it.contactTitle ?? '', paper ? it.contactName : '',
+    it.phone ?? '', fax, '', WAY_TEXT[m] ?? '',
+  ];
+}

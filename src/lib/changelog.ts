@@ -18,6 +18,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.97.2',
+    date: '2026-12-01',
+    title: '금융기관조회서 — Control sheet 모양으로 내려받기',
+    highlights: [
+      '조회처 명세 창에 「⬇ Control sheet 모양」 단추 — 인덕 금융거래조회서 xlsm 의 Control sheet 와 같은 자리(7·8행 머리, 9행부터 용도…조회방식)로 내려받습니다.',
+      'B9 부터 복사해 xlsm Control sheet 의 B9 에 값 붙여넣기 하면 조회서·봉투는 xlsm 매크로로 그대로 출력됩니다. 용도(증권회사·여신전문금융회사…)·조회방식(전자조회·FAX조회·서면조회) 글자도 xlsm 규칙과 같습니다.',
+      '조회처 목록은 JAYTAX 에서 고치고, 내려받은 파일을 다시 올려도 같은 명세로 읽힙니다.',
+    ],
+  },
+  {
     version: '3.97.1',
     date: '2026-12-01',
     title: '금융기관조회서 — 등록완료 뒤 추가·수정 · 2차 회수율 · 회수일 고르기 · 체험 계정 막기',

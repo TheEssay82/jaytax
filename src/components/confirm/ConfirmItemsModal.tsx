@@ -25,7 +25,7 @@ import {
   type ItemInput,
   type ItemKind,
 } from '../../lib/confirmApi';
-import { downloadBlankTemplate, downloadItems, parseItemsFile } from '../../lib/confirmExcel';
+import { downloadBlankTemplate, downloadItems, downloadControlSheet, parseItemsFile } from '../../lib/confirmExcel';
 
 const emptyInput = (seq: number): ItemInput => ({
   seq,
@@ -192,6 +192,15 @@ export default function ConfirmItemsModal({
               title="현재 명세를 엑셀로 내려받아 수정 후 다시 올릴 수 있습니다"
             >
               ⬇ 현재 명세 다운로드
+            </button>
+            <button
+              className="btn-sm"
+              style={{ fontSize: 'var(--fs-1)' }}
+              disabled={busy || items.length === 0}
+              onClick={() => void downloadControlSheet(confirmation.companyName, confirmation.fiscalYear, items.map(toInput))}
+              title="인덕 금융거래조회서 xlsm 의 Control sheet 와 같은 자리로 내려받습니다 — B9 부터 복사해 xlsm 에 값 붙여넣기"
+            >
+              ⬇ Control sheet 모양
             </button>
             <button
               className="btn-sm"

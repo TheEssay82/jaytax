@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickItemsSheet, parseItemRows } from './confirmParse.ts';
+import { pickItemsSheet, parseItemRows, controlSheetRow } from './confirmParse.ts';
 
 // 인덕 금융거래조회서 xlsm 의 「Control sheet」 꼴(인코어 FY26, 2026-12-01) — 「용도」 열 · 두 줄 머리 · 머리 없는 조회방식 열(M).
 const CONTROL: unknown[][] = [
@@ -42,4 +42,16 @@ test('기본 회계연도 — 7~12월은 올해, 1~6월은 작년(2026년 12월�
   assert.equal(defaultFiscalYear(new Date(2026, 11, 1)), 2026);
   assert.equal(defaultFiscalYear(new Date(2026, 6, 1)), 2026);
   assert.equal(defaultFiscalYear(new Date(2027, 2, 15)), 2026);
+});
+
+test('Control sheet 모양 내려받기 — 올린 줄을 다시 내리면 xlsm 자리(B 용도 … M 조회방식)로 돌아간다', () => {
+  const { items } = parseItemRows(CONTROL);
+  const rows = items.map((it, i) => controlSheetRow(it, i + 1));
+  assert.deepEqual(rows[0], [1, '증권회사', 'KB증권', '용인', '', '', '', '', '', '', '', '', '전자조회']);
+  assert.deepEqual(rows[1].slice(1), ['여신전문금융회사', '현대캐피탈', '', '', '07301', '서울특별시 영등포구 영등포로 188', '', '금융거래조회서 담당자', '02-2181-7170', '02-000-0000', '', 'FAX조회']);
+  // 내려받은 모양을 다시 올려도 같은 명세(왕복)
+  const again = parseItemRows([CONTROL[2], CONTROL[3], ...rows]).items;
+  assert.deepEqual(again.map((x) => [x.kind, x.institution, x.method, x.dept, x.note]), items.map((x) => [x.kind, x.institution, x.method, x.dept, x.note]));
+  // 우편 = 서면조회
+  assert.equal(controlSheetRow({ ...items[1], method: '우편', isElectronic: false }, 3)[12], '서면조회');
 });
