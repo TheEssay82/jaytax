@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.96.9',
+    date: '2026-12-01',
+    title: '조회서 — 기본 연도를 올해 감사연도로',
+    highlights: [
+      '조회서등록·발송및진행·회수관리·현황의 기본 연도가 「올해 − 1」이라 2026년 12월에 2025 가 떴습니다. 이제 7~12월은 올해, 1~6월은 작년(감사 화면 공통 규칙)이라 지금은 2026 입니다.',
+    ],
+  },
+  {
     version: '3.96.8',
     date: '2026-12-01',
     title: '조회서 — 당기 조회서 양식 업로드가 xlsm 의 Control sheet 를 읽음',

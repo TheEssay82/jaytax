@@ -48,7 +48,8 @@ export interface ConfirmItem {
 export type CollectStatus = '회수완료' | '반송' | null;
 
 /** 회계연도 기본값 — 등록 시점의 직전 연도(2026년에 등록하면 2025 회계연도) */
-export const defaultFiscalYear = (): number => new Date().getFullYear() - 1;
+export { defaultFiscalYear } from './confirmKinds';
+import { defaultFiscalYear } from './confirmKinds';
 
 /** 회계연도 선택지 — 기본값 기준 앞뒤로 넉넉히 */
 export function fiscalYearOptions(): number[] {

@@ -35,3 +35,10 @@ test('JAYTAX 빈 양식(구분·금융기관명·조회방식 한 줄 머리)도
   ]);
   assert.deepEqual([r.items[0].kind, r.items[0].institution, r.items[0].isElectronic], ['은행', '국민은행', true]);
 });
+
+test('기본 회계연도 — 7~12월은 올해, 1~6월은 작년(2026년 12월이면 2026)', async () => {
+  const { defaultFiscalYear } = await import('./confirmKinds.ts');
+  assert.equal(defaultFiscalYear(new Date(2026, 11, 1)), 2026);
+  assert.equal(defaultFiscalYear(new Date(2026, 6, 1)), 2026);
+  assert.equal(defaultFiscalYear(new Date(2027, 2, 15)), 2026);
+});
