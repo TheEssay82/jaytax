@@ -99,6 +99,7 @@ export const PAPER_2301G: WebPaperDef<Paper2301G> = {
   code: '2301', title: '중요왜곡표시위험(재무제표 수준)', stage: 1, sheetCode: '2301', useTemplate: true,
   note: '재무제표 수준 위험마다 유의적 여부·해당 위험·경영진주장 영향·영향·관련 통제·전반적 대응. 작년 판단·양식 예시에서 시작. 계정 수준은 2302(엑셀).',
   empty: () => ({ risks: [] }),
+  accepts: (d) => !!d && typeof d === 'object' && Array.isArray((d as Paper2301G).risks),
   read: (s) => PAPER_2301G.readBook!([s]),
   readBook(sheets) {
     const s = findPaperSheet(sheets, '2301');

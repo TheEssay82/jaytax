@@ -64,6 +64,9 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
   /** 저장·반영 뒤 — 보드가 다시 읽는다. msg 는 알릴 말 */ onChanged: (msg: string) => Promise<void>;
 }) {
   const def = entry.def!;
+  // 다른 양식 조서가 저장한 값(2301 소규모 ↔ 일반)이면 없는 셈 치고 시트에서 새로 읽는다.
+  const otherForm = saved?.data != null && !!def.accepts && !def.accepts(saved.data);
+  if (otherForm) saved = { ...saved!, data: null };
   const [data, setData] = useState<unknown>(saved?.data ?? null);
   const [sheet, setSheet] = useState<SheetData | null>(null);
   const [version, setVersion] = useState<number | null>(null);

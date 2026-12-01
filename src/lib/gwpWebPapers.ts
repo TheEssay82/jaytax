@@ -23,9 +23,41 @@ export interface WebPaperEntry {
   /** 이 조서 기준에서만(소규모 2520·2530). 없으면 모든 기준. */ bases?: AuditBasis[];
 }
 
-/** 이 조서 기준에서 보이는 웹 조서. */
-export function webPapersFor(basis: AuditBasis | null | undefined): WebPaperEntry[] {
-  return WEB_PAPERS.filter((w) => !w.bases || (basis != null && w.bases.includes(basis)));
+const SMALL_FORM = /\(소규모\)/;
+/**
+ * 소규모 양식인가. 이름 꼬리 「(소규모)」가 기본이지만, 2301 소규모 조서는 반영할 때 회사 시트 이름(「2301」)을 둔 채
+ * 소규모 양식으로 갈아끼운다(명진·주원이노베이션·휴식 2026-12-01 실측) — 그래서 2301 은 칸 수로도 본다:
+ * 소규모 양식은 계정별 사례표까지 700칸 남짓, 일반 양식은 80칸 아래.
+ */
+const SMALL_2301_CELLS = 300;
+const isSmallForm = (code: string, s: { name: string; cells?: number }) =>
+  SMALL_FORM.test(s.name) || (code === '2301' && (s.cells ?? 0) >= SMALL_2301_CELLS);
+const baseCode = (code: string | null | undefined) => (code ?? '').replace(/\(.*$/, '');
+
+/**
+ * 이 작업 건에서 보이는 웹 조서.
+ * 양식별로 둘로 나뉜 조서(2301 소규모·일반, 소규모 전용 2520·2530)는 **판에 실제로 보이는 시트의 양식**으로 고른다 —
+ * 소규모감사기준 회사도 일반 양식 시트를 쓴다(명진·태양빛, 품질관리실 확인 열이 일반 조서 번호). 조서 기준으로만 고르면
+ * 1차 확정이 숨긴 소규모 시트에 썼다(사용자 2026-12-01). 판이 없거나 그 번호의 보이는 시트가 없으면 조서 기준을 따른다.
+ */
+export function webPapersFor(
+  basis: AuditBasis | null | undefined,
+  sheets?: { name: string; code?: string | null; hidden: boolean; cells?: number }[],
+): WebPaperEntry[] {
+  return WEB_PAPERS.filter((w) => {
+    if (!w.bases) return true;
+    const shown = sheets?.filter((s) => !s.hidden && baseCode(s.code ?? s.name) === w.code) ?? [];
+    if (shown.length) {
+      const small = shown.some((s) => isSmallForm(w.code, s));
+      return w.bases.includes('소규모감사기준') === small;
+    }
+    return basis != null && w.bases.includes(basis);
+  });
+}
+
+/** 저장된 값을 이 조서가 쓸 수 있는가 — 다른 양식 조서(2301)가 저장한 값이면 false. */
+export function savedFits(entry: { def?: { accepts?(d: unknown): boolean } }, data: unknown): boolean {
+  return data == null || !entry.def?.accepts || entry.def.accepts(data);
 }
 
 export const WEB_PAPERS: WebPaperEntry[] = [

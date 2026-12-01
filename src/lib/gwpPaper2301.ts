@@ -104,6 +104,7 @@ export const PAPER_2301: WebPaperDef<Paper2301> = {
   code: '2301', title: '감사위험의 평가', stage: 1, sheetCode: '2301', useTemplate: true, retire: ['2302'],
   note: '전체 재무제표 수준 5개 + 계정별 유의적 위험·경영진주장 — 작년 판단·양식 사례·규칙으로 추천, 확인 후 반영.',
   empty: () => ({ entity: [], accounts: [] }),
+  accepts: (d) => !!d && typeof d === 'object' && Array.isArray((d as Paper2301).entity),
   read: (s) => PAPER_2301.readBook!([s]),
   readBook(sheets) {
     const s = findPaperSheet(sheets, '2301');

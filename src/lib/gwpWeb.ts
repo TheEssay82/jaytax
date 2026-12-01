@@ -15,6 +15,11 @@ export interface WebPaperDef<T = unknown> {
   /** 한 줄 설명(무엇을 채우는가) */ note: string;
   /** 워크북에서 이 조서의 시트 — 조서 코드(「2110A」). 「2110A(소규모)」도 같은 조서다. */ sheetCode: string;
   /** 비어 있는 입력 */ empty(): T;
+  /**
+   * 저장된 값이 이 조서의 모양인가 — 같은 코드에 양식별 조서가 둘일 때(2301 소규모 {entity,accounts} ↔ 일반 {risks}).
+   * 다른 모양이면 화면도 반영도 그 값을 쓰지 않는다(사용자 2026-12-01 태양빛: 소규모 회사가 일반 양식 시트로 바꿈).
+   */
+  accepts?(data: unknown): boolean;
   /** 같은 코드의 시트가 여럿일 때 이 조서의 시트를 고른다(없으면 보이는 첫 시트) */ pick?(sheets: SheetData[]): SheetData | null;
   /**
    * 반영할 때 시트를 올해 표준양식 모양으로 맞추는가(옛 모양이면 갈아끼운다). 중요성처럼 양식 칸이 곧 입력인 조서만.

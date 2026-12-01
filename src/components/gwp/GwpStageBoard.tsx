@@ -14,7 +14,7 @@ import { buildCatalog } from '../../lib/gwpCatalog';
 import { readBundle } from '../../lib/gwpTemplate';
 import { applyWebPapers } from '../../lib/gwpApply';
 import { STAGES, stageStates, currentStage, confirmBlockers, stageLocked, type StageNo, type StageEvent } from '../../lib/gwpStage';
-import { WEB_PAPERS, webPapersFor, type WebPaperEntry } from '../../lib/gwpWebPapers';
+import { WEB_PAPERS, webPapersFor, savedFits, type WebPaperEntry } from '../../lib/gwpWebPapers';
 import type { AuditBasis } from '../../lib/gwpSetup';
 import {
   listFiles, uploadFile, latestFile, updateFileMeta, listPapers, listStageEvents, addStageEvent, markApplied, FILE_KINDS,
@@ -85,8 +85,11 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
     3: plan?.reportDue ? `보고서 ${plan.reportDue}` : '',
   };
   const now = currentStage(states);
-  const mineAll = webPapersFor(basis);
-  const rows = mineAll.map((w) => ({ ...w, status: papers.get(w.code)?.status ?? null }));
+  // 판에 보이는 시트의 양식으로 고른다(소규모 회사가 일반 양식 시트를 쓰는 경우 — 사용자 2026-12-01).
+  const mineAll = webPapersFor(basis, latest?.catalog.sheets);
+  // 다른 양식 조서가 저장한 값(2301 소규모 ↔ 일반)은 이 조서의 것이 아니다 — 미작성으로 보이고 반영하지 않는다.
+  const fits = (w: WebPaperEntry) => savedFits(w, papers.get(w.code)?.data);
+  const rows = mineAll.map((w) => ({ ...w, status: fits(w) ? papers.get(w.code)?.status ?? null : null }));
 
   // 엑셀 조서 탭 색 — 최신 판 목록에서.
   const tabs = useMemo(() => {
@@ -137,7 +140,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
   async function confirmStage(no: StageNo) {
     if (!latest || !closing) return;
     const st = STAGES[no - 1];
-    const items = mineAll.filter((w) => w.def && w.stage === no && papers.get(w.code)?.status === '확인');
+    const items = mineAll.filter((w) => w.def && w.stage === no && fits(w) && papers.get(w.code)?.status === '확인');
     const codes = items.map((w) => w.code).join(', ');
     const close = !!STAGE_SERIES[no];
     setBusy(`stage:${no}`); setErr(null); setCloseErr(null);
@@ -339,7 +342,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
 
       {closing && latest && (() => {
         const st = STAGES[closing.no - 1];
-        const items = mineAll.filter((w) => w.def && w.stage === closing.no && papers.get(w.code)?.status === '확인');
+        const items = mineAll.filter((w) => w.def && w.stage === closing.no && fits(w) && papers.get(w.code)?.status === '확인');
         const excel = STAGE_SERIES[closing.no] ? stagePapers(latest.catalog, closing.no, otherStageCodes(closing.no)) : [];
         const red = excel.filter((s) => { const t = tabStateOf(s.tab); return t !== 'yellow' && t !== 'green'; });
         const emptyIdx = latest.catalog.index.filter((r) => /^[12]/.test(r.code) && !r.date).length;
