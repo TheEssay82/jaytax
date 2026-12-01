@@ -196,3 +196,16 @@ export async function bookSources(engagementId: string): Promise<BookSource[]> {
     return { engagementId: r.engagement_id, entity: e?.biz_entity?.name ?? '(이름 없음)', fy: e?.fy ?? 0, basis: b, sameBasis: !!mine && b === mine, book: toBook(r) };
   }).sort((a, b) => Number(b.sameBasis) - Number(a.sameBasis) || b.fy - a.fy || a.entity.localeCompare(b.entity, 'ko'));
 }
+
+/** 조서 규칙(0217) — 감사팀만 읽는다. */
+export async function listPaperRules(): Promise<import('./gwpRules').PaperRule[]> {
+  const { data, error } = await supabase.from('gwp_paper_rule')
+    .select('basis, code, title, section, stages, carry, applies, condition, note, phrases, since_fy, until_fy, sort').order('sort');
+  if (error) throw new Error(error.message);
+  type R = { basis: string | null; code: string; title: string | null; section: string | null; stages: string[] | null; carry: string | null; applies: string | null; condition: string | null; note: string | null; phrases: unknown; since_fy: number | null; until_fy: number | null; sort: number };
+  return ((data ?? []) as R[]).map((r) => ({
+    basis: r.basis, code: r.code, title: r.title, section: r.section, stages: r.stages ?? [], carry: r.carry, applies: r.applies,
+    condition: r.condition, note: r.note, phrases: Array.isArray(r.phrases) ? r.phrases as import('./gwpRules').Phrase[] : [],
+    sinceFy: r.since_fy, untilFy: r.until_fy, sort: r.sort,
+  }));
+}

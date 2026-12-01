@@ -20,7 +20,7 @@ import { AUDIT_BASIS_LABEL, basisMismatch, rollBlockedBy } from '../../lib/gwpSe
 import { listYears, auditContractCpa, type GwpYear } from '../../lib/gwpYearApi';
 import GwpSetupCard from './GwpSetupCard';
 import {
-  listTemplates, listBooks, addBook, setBookKind, pickBase, fileBytes, fileUrl, fmtKb,
+  listTemplates, listBooks, listPaperRules, addBook, setBookKind, pickBase, fileBytes, fileUrl, fmtKb,
   type GwpTemplate, type GwpBook, type BookKind,
 } from '../../lib/gwpApi';
 import { readBundle, templateCodes, findTemplateSheet } from '../../lib/gwpTemplate';
@@ -39,6 +39,7 @@ import GwpTemplatesCard from './GwpTemplatesCard';
 import GwpProcStdCard from './GwpProcStdCard';
 import GwpLobbyCard from './GwpLobbyCard';
 import GwpMarksCard from './GwpMarksCard';
+import { ruleFor, ruleLine, type PaperRule } from '../../lib/gwpRules';
 import GwpStageBoard from './GwpStageBoard';
 import GwpFolderCard from './GwpFolderCard';
 import { pickEngagementFor, takePickedEngagement } from './WtbTab';
@@ -133,6 +134,9 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   /** 진행 정도로 거르기 — 범례 칩을 눌러(사용자 2026-10-01) */
   const [progFilter, setProgFilter] = useState<keyof typeof PROGRESS | null>(null);
   const refreshProgress = () => listProgress().then(setProgressBy).catch(() => undefined);
+  // 조서 규칙(0217) — ③ 엑셀 조서 현황에 단계·갱신유형·적용조건을 함께 보인다.
+  const [rules, setRules] = useState<PaperRule[]>([]);
+  useEffect(() => { void listPaperRules().then(setRules).catch(() => undefined); }, []);
 
   async function load(keep?: string) {
     try {
@@ -1005,7 +1009,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   )}
                   {latest && picked && (
                     <>
-                      <GwpMarksCard key={`m-${latest.id}`} engagementId={picked.id} latest={latest} canWrite={canWrite}
+                      <GwpMarksCard key={`m-${latest.id}`} engagementId={picked.id} latest={latest} basis={year?.auditBasis ?? null} fy={picked.fy} canWrite={canWrite}
                         onBooks={async () => { setBooks(await listBooks(picked.id)); void refreshProgress(); }} setMsg={setMsg} setErr={setErr} />
                       <GwpLobbyCard key={latest.id} book={latest} company={picked.entityName} fy={picked.fy} setMsg={setMsg} setErr={setErr} />
                     </>
@@ -1050,7 +1054,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         <table className="tbl">
                           <thead><tr style={{ background: 'var(--surface-2)' }}>
                             <th style={{ width: 90 }}>묶음</th><th style={{ width: 90 }}>조서</th><th>조서명</th><th style={{ width: 110 }}>시트</th>
-                            <th style={{ width: 80 }}>작성자</th><th style={{ width: 80 }}>검토자</th><th style={{ width: 100 }}>일자</th><th style={{ width: 90 }}>상태</th>
+                            <th style={{ width: 170 }}>규칙</th><th style={{ width: 80 }}>작성자</th><th style={{ width: 80 }}>검토자</th><th style={{ width: 100 }}>일자</th><th style={{ width: 90 }}>상태</th>
                           </tr></thead>
                           <tbody>
                             {papers.filter((s) => statusFilter === 'all' || statusOf(s, fromRoll) === statusFilter).map((s) => {
@@ -1062,6 +1066,15 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                                   <td>{s.code}</td>
                                   <td>{ix?.title ?? ''}</td>
                                   <td style={{ color: 'var(--ink-3)' }}>{s.name}</td>
+                                  {(() => {
+                                    const r = picked ? ruleFor(rules, s.name, year?.auditBasis, picked.fy) : null;
+                                    return (
+                                      <td style={{ fontSize: 'var(--fs-0)', color: r?.applies === '해당없음' ? 'var(--ink-4)' : 'var(--ink-2)' }}
+                                        title={r ? [r.title, r.condition, r.note].filter(Boolean).join(' / ') : '조서 규칙 없음'}>
+                                        {ruleLine(r)}{r?.phrases.length ? ' · 📌' : ''}
+                                      </td>
+                                    );
+                                  })()}
                                   <td>{fromRoll ? '' : clean(s.head.author)}</td>
                                   <td>{clean(s.head.reviewer)}</td>
                                   <td style={{ fontVariantNumeric: 'tabular-nums' }}>{fromRoll ? '' : clean(s.head.date)}</td>
