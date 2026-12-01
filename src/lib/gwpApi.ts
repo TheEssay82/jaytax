@@ -171,3 +171,28 @@ export async function borrowedBooks(items: { def: { borrowOf?(d: unknown): { eng
   }
   return out;
 }
+
+/** 체크·문구를 빌려 올 다른 회사 판(사용자 2026-12-01) — 판이 있는 다른 작업 건마다 하나(최종본, 없으면 최신). 같은 조서 기준 먼저, 가까운 해 먼저. */
+export interface BookSource { engagementId: string; entity: string; fy: number; basis: string | null; sameBasis: boolean; book: GwpBook }
+export async function bookSources(engagementId: string): Promise<BookSource[]> {
+  const [{ data: bk, error }, { data: ys, error: e2 }, { data: es, error: e3 }] = await Promise.all([
+    supabase.from('gwp_book').select('id, engagement_id, version, kind, storage_path, file_name, file_size, memo, uploaded_email, created_at').order('version', { ascending: false }),
+    supabase.from('gwp_year').select('engagement_id, audit_basis'),
+    supabase.from('dsd_engagement').select('id, fy, biz_entity(name)'),
+  ]);
+  if (error || e2 || e3) throw new Error((error ?? e2 ?? e3)!.message);
+  const basis = new Map(((ys ?? []) as { engagement_id: string; audit_basis: string }[]).map((y) => [y.engagement_id, y.audit_basis]));
+  const eng = new Map(((es ?? []) as unknown as { id: string; fy: number; biz_entity: { name: string } | null }[]).map((e) => [e.id, e]));
+  const mine = basis.get(engagementId) ?? null;
+  const best = new Map<string, BookRow>();
+  for (const r of (bk ?? []) as unknown as BookRow[]) {
+    if (r.engagement_id === engagementId) continue;
+    const had = best.get(r.engagement_id);
+    if (!had || (r.kind === '최종본' && had.kind !== '최종본')) best.set(r.engagement_id, { ...r, catalog: EMPTY_CAT });
+  }
+  return [...best.values()].map((r) => {
+    const e = eng.get(r.engagement_id);
+    const b = basis.get(r.engagement_id) ?? null;
+    return { engagementId: r.engagement_id, entity: e?.biz_entity?.name ?? '(이름 없음)', fy: e?.fy ?? 0, basis: b, sameBasis: !!mine && b === mine, book: toBook(r) };
+  }).sort((a, b) => Number(b.sameBasis) - Number(a.sameBasis) || b.fy - a.fy || a.entity.localeCompare(b.entity, 'ko'));
+}

@@ -38,6 +38,7 @@ import { safeName, download } from '../dsd/dsdUi';
 import GwpTemplatesCard from './GwpTemplatesCard';
 import GwpProcStdCard from './GwpProcStdCard';
 import GwpLobbyCard from './GwpLobbyCard';
+import GwpMarksCard from './GwpMarksCard';
 import GwpStageBoard from './GwpStageBoard';
 import GwpFolderCard from './GwpFolderCard';
 import { pickEngagementFor, takePickedEngagement } from './WtbTab';
@@ -1003,7 +1004,11 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     </div>
                   )}
                   {latest && picked && (
-                    <GwpLobbyCard key={latest.id} book={latest} company={picked.entityName} fy={picked.fy} setMsg={setMsg} setErr={setErr} />
+                    <>
+                      <GwpMarksCard key={`m-${latest.id}`} engagementId={picked.id} latest={latest} canWrite={canWrite}
+                        onBooks={async () => { setBooks(await listBooks(picked.id)); void refreshProgress(); }} setMsg={setMsg} setErr={setErr} />
+                      <GwpLobbyCard key={latest.id} book={latest} company={picked.entityName} fy={picked.fy} setMsg={setMsg} setErr={setErr} />
+                    </>
                   )}
                 </div>
               )}
