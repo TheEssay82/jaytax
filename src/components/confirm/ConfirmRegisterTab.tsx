@@ -111,10 +111,24 @@ export default function ConfirmRegisterTab() {
     [rows, filterYear],
   );
 
+  /** 이름만 입력하고 목록에서 안 고른 경우 — 이름이 딱 맞거나 후보가 하나뿐이면 그것으로 본다(사용자 2026-12-01 「+등록 반응이 없다」). */
+  const bare = (s: string) => s.replace(/\s|주식회사|㈜|\(주\)|\(유\)|유한회사/g, '').toLowerCase();
+  function resolveClient(): DocClient | null {
+    const hit = clients.find((x) => x.id === clientId);
+    if (hit) return hit;
+    const q = bare(clientQ);
+    if (!q) return null;
+    const open = suggestions.filter((x) => !x.already);
+    return open.find((x) => bare(x.companyName) === q) ?? (open.length === 1 ? open[0] : null);
+  }
+
   async function handleCreate() {
-    const c = clients.find((x) => x.id === clientId);
+    const c = resolveClient();
     if (!c) {
-      alert('거래처를 목록에서 선택하세요.');
+      const taken = suggestions.find((x) => x.already && bare(x.companyName) === bare(clientQ));
+      alert(taken ? `${taken.companyName} 은 ${fy}년 조회서가 이미 등록돼 있습니다 — 아래 목록에서 고치세요.`
+        : !clientQ.trim() ? '거래처명을 입력하고 아래 목록에서 고르세요.'
+        : `「${clientQ}」 와 맞는 거래처가 여럿이거나 없습니다 — 입력칸 아래 목록에서 클릭해 고르세요.`);
       return;
     }
     if (!acctId) {
@@ -232,7 +246,8 @@ export default function ConfirmRegisterTab() {
             </select>
           </div>
 
-          <button className="btn-p" disabled={saving || !clientId || !acctId} onClick={() => void handleCreate()}>
+          {/* 막아 두지 않는다 — 꺼진 단추는 「반응이 없다」로 보였다. 빠진 것은 누를 때 알려 준다. */}
+          <button className="btn-p" disabled={saving} onClick={() => void handleCreate()}>
             {saving ? '등록 중…' : '＋ 등록'}
           </button>
         </div>
@@ -366,6 +381,12 @@ function ClientPicker({
         placeholder="거래처명 입력 또는 클릭해 선택"
         onChange={(e) => { onQuery(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          // Enter — 고를 수 있는 첫 후보로
+          if (e.key !== 'Enter') return;
+          const first = suggestions.find((c) => !c.already);
+          if (first) { e.preventDefault(); onSelect(first); setOpen(false); }
+        }}
         style={{ width: '100%', borderColor: selectedId ? '#86C39A' : undefined }}
       />
       {open && (
