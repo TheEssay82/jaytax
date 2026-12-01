@@ -10,6 +10,7 @@ import {
   listFiscalYears,
   listItemsByYear,
   setSent,
+  setFaxCheck,
   bulkApply,
   summarize,
   defaultFiscalYear,
@@ -18,6 +19,7 @@ import {
   methodOf,
   METHOD_LABEL,
 } from '../../lib/confirmApi';
+import { FAX_STEPS, faxReady, faxNumberOf, defaultFaxCover, downloadFaxCover, type FaxCoverFields } from '../../lib/confirmFax';
 import TrackingLink from '../docsend/TrackingLink';
 import DateParts from '../common/DateParts';
 import { useAuth } from '../../context/AuthContext';
@@ -273,7 +275,7 @@ function ClientRows({
                   </td></tr>
                 )}
                 {items.map((it, i) => (
-                  <ItemRow key={it.id} it={it} seq={i + 1} date={date} busy={busy} onRun={onRun} />
+                  <ItemRow key={it.id} conf={conf} it={it} seq={i + 1} date={date} busy={busy} onRun={onRun} />
                 ))}
               </tbody>
             </table>
@@ -285,8 +287,9 @@ function ClientRows({
 }
 
 function ItemRow({
-  it, seq, date, busy, onRun,
+  conf, it, seq, date, busy, onRun,
 }: {
+  conf: Confirmation;
   it: ConfirmItem;
   seq: number;
   date: string;
@@ -299,8 +302,10 @@ function ItemRow({
   const [sd, setSd] = useState(it.sentDate ?? date);
   const m = methodOf(it);
   const needsTracking = m === '우편';          // 등기번호는 우편일 때만 — FAX 는 등기가 없다
+  const fax = m === 'FAX' ? faxReady(it.faxChecks) : null;
 
   return (
+    <>
     <tr style={it.sent ? { background: '#F6FBF7' } : undefined}>
       <td style={{ textAlign: 'center', fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{seq}</td>
       <td style={{ fontSize: 'var(--fs-1)' }}>{it.kind}</td>
@@ -331,7 +336,7 @@ function ItemRow({
       </td>
       <td>
         {!needsTracking ? (
-          <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-1)' }}>{m === 'FAX' ? 'FAX — 등기 없음' : '해당 없음'}</span>
+          <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-1)' }}>{m === 'FAX' ? `FAX ${faxNumberOf(it.note) || '번호 없음'} · 하나팩스` : '해당 없음'}</span>
         ) : it.sent && it.trackingNo && !editing ? (
           <TrackingLink no={it.trackingNo} />
         ) : (
@@ -400,16 +405,123 @@ function ItemRow({
             className="btn-sm btn-p"
             style={{ fontSize: 'var(--fs-0)' }}
             disabled={busy || (needsTracking && !tn.trim())}
-            title={needsTracking && !tn.trim() ? '우편 발송은 등기번호를 먼저 입력하세요' : undefined}
-            onClick={() =>
+            title={needsTracking && !tn.trim() ? '우편 발송은 등기번호를 먼저 입력하세요' : fax ? '하나팩스로 보낸 뒤 누르세요' : undefined}
+            onClick={() => {
+              if (fax && !fax.ready && !confirm(`‘${it.institution}’ FAX 준비가 ${fax.done}/${fax.total} 단계입니다.\n빠진 단계: ${FAX_STEPS.filter((x) => !it.faxChecks[x.key]).map((x) => x.label).join(', ')}\n\n그래도 발송 처리할까요?`)) return;
               void onRun(
                 () => setSent(it.id, { sent: true, sentDate: date, trackingNo: needsTracking ? tn : '' }),
                 '📮 발송 처리',
-              )
-            }
+              );
+            }}
           >
             발송
           </button>
+        )}
+      </td>
+    </tr>
+    {fax && <FaxPrepRow conf={conf} it={it} busy={busy} onRun={onRun} />}
+    </>
+  );
+}
+
+// ── FAX 조회 준비 — 체크리스트 + FAX 표지(사용자 2026-12-01, 현대캐피탈) ─────────────
+const LS = {
+  sender: 'confirmFax.sender',
+  senderPhone: 'confirmFax.senderPhone',
+  contactPhone: (name: string) => `confirmFax.contactPhone.${name}`,
+};
+const lsGet = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* 저장 못 해도 표지는 만든다 */ } };
+
+function FaxPrepRow({
+  conf, it, busy, onRun,
+}: {
+  conf: Confirmation;
+  it: ConfirmItem;
+  busy: boolean;
+  onRun: (job: () => Promise<void>, done?: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState<FaxCoverFields | null>(null);
+  const r = faxReady(it.faxChecks);
+
+  function openCover() {
+    const base = defaultFaxCover(conf, it, todayYmd());
+    setF({
+      ...base,
+      보내는사람: lsGet(LS.sender) || '정우철 공인회계사',
+      보내는전화: lsGet(LS.senderPhone),
+      담당연락처: base.담당자 ? lsGet(LS.contactPhone(base.담당자)) : '',
+    });
+    setOpen(true);
+  }
+  async function make() {
+    if (!f) return;
+    if (!f.받는팩스) { alert('받는 곳 팩스번호가 없습니다. 조회처 명세의 비고에 「FAX 02-…」로 넣거나 여기에 적으세요.'); return; }
+    lsSet(LS.sender, f.보내는사람);
+    lsSet(LS.senderPhone, f.보내는전화);
+    if (f.담당자) lsSet(LS.contactPhone(f.담당자), f.담당연락처);
+    try {
+      await downloadFaxCover(f);
+      if (!it.faxChecks.cover) void onRun(() => setFaxCheck(it, 'cover', true), '📠 FAX 표지 — 체크했습니다');
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'FAX 표지를 만들지 못했습니다.');
+    }
+  }
+  const field = (k: keyof FaxCoverFields, label: string, w = 150) => (
+    <label style={{ display: 'flex', flexDirection: 'column', fontSize: 'var(--fs-0)', color: 'var(--ink-3)', gap: 2 }}>
+      {label}
+      <input value={f?.[k] ?? ''} onChange={(e) => setF((p) => (p ? { ...p, [k]: e.target.value } : p))}
+        style={{ width: w, fontSize: 'var(--fs-1)' }} />
+    </label>
+  );
+
+  return (
+    <tr style={{ background: '#FAF8FF' }}>
+      <td></td>
+      <td colSpan={7} style={{ fontSize: 'var(--fs-1)', paddingTop: 2 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ color: '#5B21B6', fontWeight: 700 }}>📠 FAX 준비 {r.done}/{r.total}</span>
+          {FAX_STEPS.map((st) => (
+            <label key={st.key} title={st.hint || undefined} style={{ display: 'flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
+              <input type="checkbox" checked={!!it.faxChecks[st.key]} disabled={busy || it.sent}
+                onChange={(e) => void onRun(() => setFaxCheck(it, st.key, e.target.checked))} />
+              <span style={{ color: it.faxChecks[st.key] ? '#065F46' : 'var(--ink-2)' }}>{st.label}</span>
+              {it.faxChecks[st.key] && <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-0)' }}>{it.faxChecks[st.key].slice(5).replace('-', '.')}</span>}
+            </label>
+          ))}
+          <button className="btn-sm" style={{ fontSize: 'var(--fs-0)', marginLeft: 'auto' }} disabled={busy}
+            onClick={() => (open ? setOpen(false) : openCover())}>
+            {open ? '닫기' : '📄 FAX 표지 만들기'}
+          </button>
+        </div>
+        {open && f && (
+          <div style={{ marginTop: 6, padding: 8, border: '1px solid #DDD6FE', borderRadius: 6, background: '#fff' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              {field('받는곳', '받는 곳', 130)}
+              {field('받는팩스', '받는 팩스', 120)}
+              {field('받는전화', '받는 전화', 120)}
+              {field('보내는사람', '보내는 사람(인덕회계법인 …)', 150)}
+              {field('보내는팩스', '보내는 팩스', 120)}
+              {field('보내는전화', '보내는 전화', 120)}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 6 }}>
+              {field('회사명', '회사명(정식 이름)', 170)}
+              {field('연도', '연도', 60)}
+              {field('날짜', '날짜', 100)}
+              {field('담당자', '담당 회계사', 90)}
+              {field('담당연락처', '담당 연락처', 120)}
+              {field('회신주소', '회신주소', 340)}
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 6 }}>
+              {field('첨부서류', '첨부서류', 600)}
+              <button className="btn-sm btn-p" style={{ fontSize: 'var(--fs-1)' }} onClick={() => void make()}>⬇ FAX 표지(docx)</button>
+            </div>
+            <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 4 }}>
+              보내는 사람·전화와 담당 연락처는 이 컴퓨터에 기억해 두었다가 다음에 채웁니다. 표지를 받으면 「FAX 표지」가 체크됩니다.
+              하나팩스로 보낸 뒤 위 줄의 <b>발송</b>을 누르세요.
+            </div>
+          </div>
         )}
       </td>
     </tr>

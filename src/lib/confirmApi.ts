@@ -50,6 +50,8 @@ export interface ConfirmItem {
   resentTrackingNo: string;
   firstReturnDate: string | null;
   firstReturnReason: string;
+  /** FAX 조회 준비 단계별 체크 날짜(0216) — confirmFax.FAX_STEPS 의 key → 'YYYY-MM-DD' */
+  faxChecks: Record<string, string>;
 }
 
 /** 회수 상태 — null 은 아직 처리 전 */
@@ -216,6 +218,7 @@ interface ItemRow {
   resent_tracking_no: string | null;
   first_return_date: string | null;
   first_return_reason: string | null;
+  fax_checks: Record<string, string> | null;
 }
 
 const toItem = (r: ItemRow): ConfirmItem => ({
@@ -244,6 +247,7 @@ const toItem = (r: ItemRow): ConfirmItem => ({
   resentTrackingNo: r.resent_tracking_no || '',
   firstReturnDate: r.first_return_date,
   firstReturnReason: r.first_return_reason || '',
+  faxChecks: r.fax_checks ?? {},
 });
 
 export async function listItems(confirmationId: string): Promise<ConfirmItem[]> {
@@ -260,7 +264,7 @@ export async function listItems(confirmationId: string): Promise<ConfirmItem[]> 
 export type ItemInput = Omit<
   ConfirmItem,
   'id' | 'confirmationId' | 'sent' | 'sentDate' | 'trackingNo' | 'collectStatus' | 'collectDate' | 'returnReason'
-  | 'resent' | 'resentDate' | 'resentTrackingNo' | 'firstReturnDate' | 'firstReturnReason'
+  | 'resent' | 'resentDate' | 'resentTrackingNo' | 'firstReturnDate' | 'firstReturnReason' | 'faxChecks'
 >;
 
 const toItemRow = (confirmationId: string, it: ItemInput) => ({
@@ -450,6 +454,15 @@ export async function resendItem(item: ConfirmItem, opts: { date: string; tracki
     first_return_date: item.collectDate, first_return_reason: item.returnReason || null,
     collect_status: null, collect_date: null, return_reason: null,
   }).eq('id', item.id).select('id');
+  if (error) throw new Error(friendly(error));
+  assertWrote(data, '저장');
+}
+
+/** FAX 준비 단계 체크/해제 — 체크하면 그날 날짜를 남긴다(0216). 다른 단계는 건드리지 않는다. */
+export async function setFaxCheck(item: ConfirmItem, key: string, on: boolean): Promise<void> {
+  const next = { ...item.faxChecks };
+  if (on) next[key] = localToday(); else delete next[key];
+  const { data, error } = await supabase.from('confirmation_items').update({ fax_checks: next }).eq('id', item.id).select('id');
   if (error) throw new Error(friendly(error));
   assertWrote(data, '저장');
 }
