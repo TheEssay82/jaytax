@@ -5,7 +5,7 @@ export const ITEM_KINDS = ['은행', '보험', '보증기관', '증권', '여신
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
 /** 거래처담당자 기본값 — 대부분의 조회서가 수신자를 특정하지 않는다 */
-export const DEFAULT_CONTACT = '금융기관조회서담당자';
+export const DEFAULT_CONTACT = '금융거래조회서 담당자'; // 인덕 금융거래조회서 xlsm 과 같은 글자(사용자 2026-12-01, 전에는 '금융기관조회서담당자')
 
 /**
  * 기본 회계연도 — 7~12월이면 올해, 1~6월이면 작년(감사 화면 공통 규칙, dsdNotes.defaultAuditFy 와 같음).

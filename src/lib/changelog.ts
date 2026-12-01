@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.97.3',
+    date: '2026-12-01',
+    title: '금융기관조회서 — 담당자명 기본값을 xlsm 과 같게',
+    highlights: [
+      '담당자명 기본값이 「금융거래조회서 담당자」로 바뀌었습니다(인덕 금융거래조회서 xlsm 과 같은 글자). 전에는 「금융기관조회서담당자」.',
+      '2026 회계연도에 아직 발송하지 않은 조회처 263곳도 새 기본값으로 바꿨습니다. 이미 발송한 2025 기록은 그대로 둡니다.',
+    ],
+  },
+  {
     version: '3.97.2',
     date: '2026-12-01',
     title: '금융기관조회서 — Control sheet 모양으로 내려받기',
