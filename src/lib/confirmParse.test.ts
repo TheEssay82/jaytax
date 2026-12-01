@@ -1,0 +1,37 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { pickItemsSheet, parseItemRows } from './confirmParse.ts';
+
+// 인덕 금융거래조회서 xlsm 의 「Control sheet」 꼴(인코어 FY26, 2026-12-01) — 「용도」 열 · 두 줄 머리 · 머리 없는 조회방식 열(M).
+const CONTROL: unknown[][] = [
+  ['Bank confirmation control sheet', '', '', '', '', '', '', '', '', '', 'WP:'],
+  ['㈜인코어', '', '', '', '', '', '', '', '', '', '담당 CPA:', '정 우 철'],
+  ['No.', '용도', '금융기관명', '지점명 (본점조회시 c열 기재말것)', '', '우편번호', '주소', '담당자', '', '', '', '회수여부'],
+  ['', '', '', '', '', '', '', '직책', '성명', '전화번호', '팩스번호'],
+  [1, '증권회사', 'KB증권', '용인', '', '', '', '', '', '', '', '', '전자조회'],
+  [12, '여신전문금융회사', '현대캐피탈', '', '', '07301', '서울특별시 영등포구 영등포로 188', '', '금융거래조회서 담당자', '02-2181-7170', '02-000-0000', '', 'FAX조회'],
+  [13, '보험회사', '하나생명', '', '', '04538', '서울특별시 중구 을지로 66', '과장', '백수미', '02-3709-7323', '', '', '서면조회'],
+];
+
+test('xlsm — 첫 시트(기본정보입력)가 아니라 Control sheet 를 고른다', () => {
+  const p = pickItemsSheet([{ name: '기본정보입력', rows: [['회사명', '㈜인코어']] }, { name: 'Control sheet', rows: CONTROL }]);
+  assert.equal(p?.name, 'Control sheet');
+});
+
+test('Control sheet — 용도=구분, 두 줄 머리(직책·성명·전화·팩스), 머리 없는 조회방식 열', () => {
+  const r = parseItemRows(CONTROL);
+  assert.equal(r.items.length, 3);
+  const [kb, hc, hn] = r.items;
+  assert.deepEqual([kb.kind, kb.institution, kb.isElectronic, kb.dept, kb.contactName], ['증권', 'KB증권', true, '용인', '금융기관조회서담당자']);
+  assert.deepEqual([hc.kind, hc.isElectronic, hc.postalCode, hc.phone, hc.contactName, hc.note],
+    ['여신전문', false, '07301', '02-2181-7170', '금융거래조회서 담당자', 'FAX조회 · FAX 02-000-0000']);
+  assert.deepEqual([hn.kind, hn.contactTitle, hn.contactName, hn.note], ['보험', '과장', '백수미', '서면조회']);
+});
+
+test('JAYTAX 빈 양식(구분·금융기관명·조회방식 한 줄 머리)도 그대로 읽는다', () => {
+  const r = parseItemRows([
+    ['No.', '구분', '금융기관명', '조회방식', '주소', '우편번호', '전화번호', '부서', '담당자명', '직책', '비고'],
+    [1, '은행', '국민은행', '전자조회', '', '', '', '', '', '', ''],
+  ]);
+  assert.deepEqual([r.items[0].kind, r.items[0].institution, r.items[0].isElectronic], ['은행', '국민은행', true]);
+});

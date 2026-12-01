@@ -7,7 +7,9 @@
 // 읽기(파싱)는 가벼운 SheetJS 로 충분해 그대로 쓴다.
 // xlsx 는 **함수 안에서 동적으로** 불러온다. 위에서 정적으로 물면 900KB 남짓이
 // 메인 번들에 실려 첫 화면이 그만큼 늦어진다 — 엑셀은 실제로 파일을 다룰 때만 필요하다.
-import { ITEM_KINDS, DEFAULT_CONTACT, type ItemInput, type ItemKind } from './confirmApi';
+import { ITEM_KINDS, DEFAULT_CONTACT, type ItemInput } from './confirmApi';
+import { pickItemsSheet, parseItemRows, type ParseResult } from './confirmParse';
+export type { ParseResult } from './confirmParse';
 import type { Confirmation, ConfirmItem, Progress } from './confirmApi';
 import { summarize, pct } from './confirmApi';
 import {
@@ -364,126 +366,18 @@ export async function exportYearSummary(
   await saveWorkbook(wb, `금융기관조회서_총괄_${year}.xlsx`);
 }
 
-// ── 업로드 파싱 (읽기는 SheetJS 로 충분) ────────────────────
-export interface ParseResult {
-  items: ItemInput[];
-  /** 무시했거나 고쳐 읽은 행 안내 — 사용자에게 그대로 보여준다 */
-  warnings: string[];
-}
-
-/** 헤더 행을 찾는다. '금융기관명' 열(옛 양식은 '거래처명' 칸에 금융기관을 적었으므로 이것도 허용)이 있으면 읽는다. */
-function findHeaderRow(rows: unknown[][]): number {
-  for (let i = 0; i < Math.min(rows.length, 15); i++) {
-    const cells = (rows[i] || []).map((c) => String(c ?? '').replace(/\s/g, ''));
-    if (cells.some((c) => c === '금융기관명' || c === '거래처명') && cells.some((c) => c === '구분')) return i;
-  }
-  return -1;
-}
-
-const norm = (v: unknown) => String(v ?? '').trim();
-
-/** 조서 꼬리말(1차/2차 회수율 확인란) — 여기서부터는 조회처 명세가 아니다. */
-const FOOTER = ['1차회수율', '2차회수율', '확인및조치', '합계', '일자', '담당', '서명', '발송', '회수'];
-function isFooterRow(first: string, kindRaw: string, institution: string): boolean {
-  const strip = (v: string) => v.replace(/\s/g, '');
-  // 합계·발송·회수 같은 꼬리말 라벨은 보통 첫 열에 있다.
-  return [first, kindRaw, institution].map(strip).some((v) => FOOTER.includes(v));
-}
-
-/** 구분 값 보정 — 2025 파일의 '증권회사·보험회사·여신전문금융회사·비은행금융회사' 표기를 흡수 */
-function normalizeKind(raw: string): ItemKind | null {
-  const s = raw.replace(/\s/g, '');
-  if (!s) return null;
-  if ((ITEM_KINDS as readonly string[]).includes(s)) return s as ItemKind;
-  if (s.startsWith('은행')) return '은행';
-  if (s.startsWith('증권')) return '증권';
-  if (s.startsWith('보증')) return '보증기관';
-  if (s.startsWith('여신')) return '여신전문';
-  if (s.startsWith('비은행')) return '비은행금융';
-  if (s.startsWith('보험')) return '보험';
-  return null;
-}
-
 /** 업로드 파일 → 조회처 명세. 첫 시트만 읽는다. */
 export async function parseItemsFile(file: File): Promise<ParseResult> {
   const XLSX = await import('xlsx');
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array' });
-  const ws = wb.Sheets[wb.SheetNames[0]];
-  if (!ws) throw new Error('시트를 읽을 수 없습니다.');
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: false });
-
-  const h = findHeaderRow(rows);
-  if (h < 0) {
-    throw new Error("양식을 알아볼 수 없습니다. '구분'과 '금융기관명' 열이 있는 양식을 올려 주세요.");
-  }
-  const head = (rows[h] || []).map((c) => String(c ?? '').replace(/\s/g, ''));
-  const col = (...names: string[]) => head.findIndex((c) => names.includes(c));
-
-  const cKind = col('구분');
-  // '금융기관명'을 최우선으로 찾는다. '거래처'는 이 시스템에서 '감사대상 회사'를 뜻하므로
-  // 금융기관 열로 오인하면 안 된다. 옛 control sheet 가 금융기관을 '거래처명' 칸에 적어둔 경우에만
-  // (금융기관명 열이 아예 없을 때) 그 열을 대신 읽는다.
-  const cInstitution = col('금융기관명');
-  const cLegacyName = col('거래처명');
-  const cName = cInstitution >= 0 ? cInstitution : cLegacyName;
-  const usedLegacyName = cInstitution < 0 && cLegacyName >= 0;
-  const cWay = col('조회방식');
-  const cAddr = col('주소');
-  const cPost = col('우편번호');
-  const cPhone = col('전화번호');
-  const cDept = col('부서');
-  const cPerson = col('담당자명', '담당자');
-  const cTitle = col('직책');
-  const cNote = col('비고', '특이사항');
-
-  const items: ItemInput[] = [];
-  const warnings: string[] = [];
-  // 표기 정리는 행마다 알리면 시끄러우므로 매핑별로 묶어서 한 줄로 알린다.
-  const fixed = new Map<string, number>();
-
-  for (let i = h + 1; i < rows.length; i++) {
-    const r = rows[i] || [];
-    const institution = norm(r[cName]);
-    if (!institution) continue; // 빈 행(양식의 여유 행)은 조용히 건너뛴다
-    if (institution.startsWith('（예시）') || institution.startsWith('(예시)')) continue; // 빈 양식의 예시행
-    const kindRaw = norm(r[cKind]);
-    if (isFooterRow(norm(r[0]), kindRaw, institution)) break; // 조서 꼬리말(회수율 확인란)부터는 명세가 아니다
-    const kind = normalizeKind(kindRaw);
-    if (!kind) {
-      warnings.push(`${i + 1}행 '${institution}' — 구분('${kindRaw}')을 알 수 없어 건너뜀`);
-      continue;
-    }
-    if (kindRaw.replace(/\s/g, '') !== kind) {
-      const key = `'${kindRaw}' → '${kind}'`;
-      fixed.set(key, (fixed.get(key) ?? 0) + 1);
-    }
-
-    const addr = cAddr >= 0 ? norm(r[cAddr]) : '';
-    const way = cWay >= 0 ? norm(r[cWay]) : '';
-    // 조회방식 열이 없던 2025 양식은 주소칸에 '전자조회'라고 적어 구분했다. 둘 다 인식한다.
-    const isElectronic = way.replace(/\s/g, '') === '전자조회' || addr.replace(/\s/g, '') === '전자조회';
-
-    items.push({
-      seq: items.length + 1,
-      kind,
-      institution,
-      isElectronic,
-      address: isElectronic ? '' : addr,
-      postalCode: isElectronic || cPost < 0 ? '' : norm(r[cPost]),
-      phone: cPhone >= 0 ? norm(r[cPhone]) : '',
-      dept: cDept >= 0 ? norm(r[cDept]) : '',
-      contactName: (cPerson >= 0 ? norm(r[cPerson]) : '') || DEFAULT_CONTACT,
-      contactTitle: cTitle >= 0 ? norm(r[cTitle]) : '',
-      note: cNote >= 0 ? norm(r[cNote]) : '',
-    });
-  }
-
-  if (!items.length) throw new Error('읽어들일 조회처가 없습니다. 금융기관명이 채워진 행이 있는지 확인해 주세요.');
-  // 표기 정리는 묶음 안내를 앞에 둔다(개별 문제 행보다 덜 급한 정보라서).
-  const summaryMsg = [...fixed.entries()].map(([k, n]) => `구분 표기 정리 ${k} ${n}건`);
-  const legacy = usedLegacyName
-    ? ['옛 양식의 ‘거래처명’ 칸을 금융기관명으로 읽었습니다(이 시스템에서 거래처는 감사대상 회사를 뜻합니다).']
-    : [];
-  return { items, warnings: [...legacy, ...summaryMsg, ...warnings] };
+  if (!wb.SheetNames.length) throw new Error('시트를 읽을 수 없습니다.');
+  // 첫 시트가 아니어도 — xlsm 조회서는 「기본정보입력」 다음 「Control sheet」에 명세가 있다(인코어 FY26).
+  const sheets = wb.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, blankrows: false }) }));
+  const picked = pickItemsSheet(sheets);
+  if (!picked) throw new Error("양식을 알아볼 수 없습니다. '구분'(또는 '용도')과 '금융기관명' 열이 있는 시트(Control sheet 등)가 있는 파일을 올려 주세요.");
+  const r = parseItemRows(picked.rows);
+  if (picked.name !== wb.SheetNames[0]) r.warnings.unshift(`「${picked.name}」 시트에서 읽었습니다.`);
+  return r;
 }
+

@@ -4,12 +4,8 @@
 import { supabase, assertWrote } from './supabase';
 import { todayYmd as localToday } from './format';
 
-/** 조회처 구분 — 2025년 실데이터 기준 6종 */
-export const ITEM_KINDS = ['은행', '보험', '보증기관', '증권', '여신전문', '비은행금융'] as const;
-export type ItemKind = (typeof ITEM_KINDS)[number];
-
-/** 거래처담당자 기본값 — 대부분의 조회서가 수신자를 특정하지 않는다 */
-export const DEFAULT_CONTACT = '금융기관조회서담당자';
+import type { ItemKind } from './confirmKinds';
+export { ITEM_KINDS, DEFAULT_CONTACT, type ItemKind } from './confirmKinds';
 
 export interface Confirmation {
   id: string;

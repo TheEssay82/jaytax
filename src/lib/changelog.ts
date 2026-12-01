@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.96.8',
+    date: '2026-12-01',
+    title: '조회서 — 당기 조회서 양식 업로드가 xlsm 의 Control sheet 를 읽음',
+    highlights: [
+      '「당기 조회서 양식 업로드」가 .xlsm 을 받고, 첫 시트가 아니어도 「Control sheet」(또는 명세 머리가 있는 시트)를 찾아 읽습니다(인코어 금융거래조회서 FY26).',
+      'Control sheet 꼴 — 「용도」 열을 구분으로, 「담당자」 아래 직책·성명·전화번호·팩스번호 두 줄 머리, 머리 없는 조회방식 열(전자조회·FAX조회·서면조회)을 읽습니다. 지점명은 부서, FAX조회·서면조회와 팩스번호는 비고에 남깁니다.',
+    ],
+  },
+  {
     version: '3.96.7',
     date: '2026-12-01',
     title: '조회서등록 — 「+ 등록」이 반응 없던 것',

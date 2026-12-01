@@ -167,7 +167,7 @@ export default function ConfirmItemsModal({
             <input
               ref={fileRef}
               type="file"
-              accept=".xlsx,.xls,.csv"
+              accept=".xlsx,.xlsm,.xls,.csv"
               style={{ display: 'none' }}
               onChange={(e) => {
                 const f = e.target.files?.[0];
