@@ -37,6 +37,7 @@ import NewEngagementModal from '../dsd/NewEngagementModal';
 import { safeName, download } from '../dsd/dsdUi';
 import GwpTemplatesCard from './GwpTemplatesCard';
 import GwpProcStdCard from './GwpProcStdCard';
+import GwpLobbyCard from './GwpLobbyCard';
 import GwpStageBoard from './GwpStageBoard';
 import GwpFolderCard from './GwpFolderCard';
 import { pickEngagementFor, takePickedEngagement } from './WtbTab';
@@ -1000,6 +1001,9 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         </table>
                       </div>
                     </div>
+                  )}
+                  {latest && picked && (
+                    <GwpLobbyCard key={latest.id} book={latest} company={picked.entityName} fy={picked.fy} setMsg={setMsg} setErr={setErr} />
                   )}
                 </div>
               )}
