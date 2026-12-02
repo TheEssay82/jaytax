@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Engagement } from '../../lib/dsdApi';
 import { fileBytes, downloadFile, fmtKb, listBooks, addBook, borrowedBooks, type GwpBook, type GwpTemplate } from '../../lib/gwpApi';
 import { readWorkbook } from '../../lib/xlsxRead';
+import { pickSheet } from '../../lib/gwpWeb';
 import { buildCatalog } from '../../lib/gwpCatalog';
 import { readBundle } from '../../lib/gwpTemplate';
 import { applyWebPapers } from '../../lib/gwpApply';
@@ -150,6 +151,18 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
       if (!base) throw new Error('조서 판이 없습니다.');
       if (closing.asIs) {
         // 엑셀 판 그대로 — 새 판을 만들지 않고 지금 판을 확정본으로 기록한다(웹 조서·조서목록·탭 손대지 않음).
+        // 다만 저장된 값이 이 판의 시트 모양과 맞지 않는 웹 조서(2301 소규모 값 ↔ 일반 시트, 태양빛 2026-12-02)는
+        // 그 판에서 다시 읽어 「확인 · v○」으로 둔다 — 아니면 확정했는데도 「할 차례」로 남는다. 맞는 것은 저장값 그대로.
+        const stale = mineAll.filter((w) => w.def && w.stage === no && !!papers.get(w.code)?.data && !fits(w));
+        if (stale.length) {
+          const sheets = readWorkbook(await fileBytes(base.storagePath));
+          for (const w of stale) {
+            const sh = pickSheet(w.def!, sheets);
+            if (!sh) continue;
+            const data = w.def!.readBook ? w.def!.readBook(sheets) : w.def!.read(sh);
+            await markApplied(eng.id, w.code, data, base.version);
+          }
+        }
         await addStageEvent(eng.id, no, '확정', base.version);
         setClosing(null);
         await load();
