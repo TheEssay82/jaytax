@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { zipSync } from 'fflate';
 import { fileBytes, type GwpBook } from '../../lib/gwpApi';
 import { LOBBY_SECTIONS, lobbyPart, lobbyPlan, type LobbyKey, type LobbyPart } from '../../lib/gwpLobby';
+import { recordLobbyDownload } from '../../lib/gwpQcApi';
 
 function save(bytes: Uint8Array, name: string, type: string) {
   const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
@@ -37,6 +38,9 @@ export default function GwpLobbyCard({ book, company, fy, setMsg, setErr }: {
       } else {
         save(parts[0].bytes, parts[0].fileName, XLSX);
       }
+      // 계획조서 진행 대시보드의 「내려받음」 — 1000·2000 = 1차(계획), 3000 = 2차, 8000 = 3차(사용자 2026-12-02).
+      const stage = keys.includes('8000') ? 3 : keys.includes('3000') ? 2 : 1;
+      void recordLobbyDownload(book.engagementId, stage, book.version).catch(() => undefined);
       const frozen = parts.reduce((n, p) => n + p.frozen, 0);
       setMsg(`v${book.version}에서 ${parts.map((p) => `${p.fileName}(${p.sheets.length}장)`).join(' · ')} 을 내려받았습니다.`
         + (frozen ? ` 다른 섹션(조서표지·조서목록)을 보던 머리 칸 ${frozen}곳은 값으로 굳혔습니다.` : ''));

@@ -1,0 +1,174 @@
+// ⑤ 계획조서 진행 — 담당이사 회사마다 2000번대까지의 필수 조서 작성과 Audit Lobby 업로드를 한 표로(사용자 2026-12-02).
+// 회사 목록 = 품질관리실 「감사필수절차수행및조서화확인_담당이사명.xlsx」의 그 담당이사 줄. 같은 양식에 결과를 채워 내려받는다.
+import { useEffect, useMemo, useState } from 'react';
+import { listProgress } from '../../lib/gwpStageApi';
+import {
+  uploadQcFile, listQcFiles, listQcRows, setQcRowEngagement, latestCatalogs, listBasis, listLobby, setLobbyUploaded, fillQcFile, listEngLite,
+  type QcFile, type QcRowRec, type LobbyRec, type EngLite,
+} from '../../lib/gwpQcApi';
+import { judge, exportText, codesIn, type Cell, type QcColumn } from '../../lib/gwpQc';
+import type { Catalog } from '../../lib/gwpCatalog';
+
+const COLUMNS: QcColumn[] = [
+  ['2110-2', '감사위험재평가'], ['2110-1', '감사전략계획서'], ['2100A', '사업·법규 이해'], ['2700A', '중요성'], ['2120A', '분석적절차'],
+  ['2301, 2302', '감사위험 평가'], ['2511,2512,2513,2530,2531,2531A', '통제환경'], ['2520, 2532, 2533', '정보시스템'], ['3150', '통제 운영효과성'],
+].map(([t, label], k) => ({ col: 7 + k, label, codes: codesIn(t), text: t }));
+
+const TONE: Record<Cell['mark'], { bg: string; ink: string; t: string }> = {
+  O: { bg: 'var(--good-bg)', ink: 'var(--good)', t: 'O' },
+  해당없음: { bg: '#EEF2FF', ink: '#3730A3', t: 'N/A' },
+  작성완료: { bg: '#FEF9C3', ink: '#854D0E', t: '작성' },
+  작성중: { bg: '#FFEDD5', ink: '#9A3412', t: '중' },
+  없음: { bg: 'var(--bad-bg)', ink: 'var(--bad)', t: '없음' },
+  '자료 없음': { bg: '#F3F4F6', ink: 'var(--ink-4)', t: '—' },
+};
+const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+
+export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
+  const [fy, setFy] = useState(2026);
+  const [files, setFiles] = useState<QcFile[]>([]);
+  const [partner, setPartner] = useState('조현규');
+  const [rows, setRows] = useState<QcRowRec[]>([]);
+  const [cats, setCats] = useState<Map<string, { version: number; catalog: Catalog; fileName: string }>>(new Map());
+  const [basis, setBasis] = useState<Map<string, string>>(new Map());
+  const [lobby, setLobby] = useState<LobbyRec[]>([]);
+  const [prog, setProg] = useState<Map<string, { confirmed: number[] }>>(new Map());
+  const [engs, setEngs] = useState<EngLite[]>([]);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const file = files.find((f) => f.partner === partner) ?? null;
+
+  async function load() {
+    setErr(null);
+    try {
+      const fs = await listQcFiles(fy);
+      setFiles(fs);
+      const f = fs.find((x) => x.partner === partner) ?? fs[0] ?? null;
+      if (f && f.partner !== partner) setPartner(f.partner);
+      const rs = f ? await listQcRows(f.id) : [];
+      setRows(rs);
+      const ids = rs.map((r) => r.engagementId).filter((x): x is string => !!x);
+      const [c, b, l, p, e] = await Promise.all([latestCatalogs(ids), listBasis(ids), listLobby(ids), listProgress(), listEngLite(fy)]);
+      setCats(c); setBasis(b); setLobby(l); setProg(p as Map<string, { confirmed: number[] }>); setEngs(e.filter((x) => x.scope === '별도'));
+    } catch (x) { setErr(x instanceof Error ? x.message : '불러오지 못했습니다.'); }
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [fy, partner]);
+
+  const lobbyOf = (id: string | null) => (id ? lobby.find((l) => l.engagementId === id && l.stage === 1) ?? null : null);
+  const table = useMemo(() => rows.map((r) => {
+    const c = r.engagementId ? cats.get(r.engagementId) ?? null : null;
+    const lb = lobbyOf(r.engagementId);
+    const cells = COLUMNS.map((col) => judge(col, c?.catalog ?? null, !!lb?.uploadedOn));
+    return { r, c, lb, cells, done: cells.every((x) => x.mark === 'O' || x.mark === '해당없음') };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [rows, cats, lobby]);
+  const doneN = table.filter((t) => t.done).length;
+
+  async function onUpload(f: File | undefined) {
+    if (!f) return;
+    setBusy('up'); setErr(null);
+    try { await uploadQcFile(fy, partner, f); await load(); setMsg(`${f.name} — 담당이사 ${partner} 회사 목록을 올렸습니다.`); }
+    catch (x) { setErr(x instanceof Error ? x.message : '올리지 못했습니다.'); } finally { setBusy(''); }
+  }
+  async function onExport() {
+    if (!file) return;
+    setBusy('ex'); setErr(null);
+    try {
+      const cells = new Map(table.map((t) => [t.r.rowNo, t.cells.map((c, k) => ({ col: COLUMNS[k].col, text: exportText(c) }))]));
+      const bytes = await fillQcFile(file, cells);
+      const name = file.fileName.replace(/담당이사명/, partner).replace(/\.xlsx$/i, '') + `_${today().replace(/-/g, '')}.xlsx`;
+      const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMsg(`${name} — 「O」(작성+Audit Lobby 업로드)·「해당없음」만 적었습니다. 나머지 칸과 비고는 확인해 채운 뒤 품질관리실에 내세요.`);
+    } catch (x) { setErr(x instanceof Error ? x.message : '내려받지 못했습니다.'); } finally { setBusy(''); }
+  }
+  async function toggleUp(id: string, on: boolean, date?: string) {
+    setBusy(`lb:${id}`); setErr(null);
+    try { await setLobbyUploaded(id, 1, on ? date ?? today() : null); setLobby(await listLobby(rows.map((r) => r.engagementId).filter((x): x is string => !!x))); }
+    catch (x) { setErr(x instanceof Error ? x.message : '저장하지 못했습니다.'); } finally { setBusy(''); }
+  }
+  async function match(rowId: string, id: string) {
+    try { await setQcRowEngagement(rowId, id || null); await load(); } catch (x) { setErr(x instanceof Error ? x.message : '저장하지 못했습니다.'); }
+  }
+
+  return (
+    <div className="card">
+      <div className="chdr">⑤ 계획조서 진행 <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>— 2000번대까지 필수 조서 작성 + Audit Lobby 업로드(품질관리실 확인, FY{fy} 기한 {fy + 1}-01-20)</span></div>
+      {err && <div className="alert-w">{err}</div>}
+      {msg && <div className="alert-s" style={{ fontSize: 'var(--fs-2)' }}>{msg}</div>}
+      <div className="sbar">
+        <select value={fy} onChange={(e) => setFy(Number(e.target.value))}>{[2026, 2027].map((y) => <option key={y} value={y}>FY{y}</option>)}</select>
+        <select value={partner} onChange={(e) => setPartner(e.target.value)}>
+          {[...new Set([partner, ...files.map((f) => f.partner)])].map((p) => <option key={p}>{p}</option>)}
+        </select>
+        {file && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{file.fileName} · {file.createdAt.slice(0, 10)}</span>}
+        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--navy)', fontWeight: 700 }}>완료 {doneN} / {rows.length}</span>
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+          {canWrite && (
+            <label className="btn-sm" style={{ cursor: 'pointer' }} title="품질관리실 메일의 「감사필수절차수행및조서화확인_담당이사명.xlsx」">
+              {busy === 'up' ? '올리는 중…' : '품질관리실 파일 올리기'}
+              <input type="file" accept=".xlsx" style={{ display: 'none' }} onChange={(e) => { void onUpload(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          )}
+          <button className="btn-sm btn-p" disabled={!file || !!busy} onClick={() => void onExport()}>{busy === 'ex' ? '채우는 중…' : '⬇ 결과 채워 내려받기'}</button>
+        </span>
+      </div>
+      {!file ? (
+        <div style={{ padding: 16, color: 'var(--ink-3)' }}>품질관리실 메일의 확인 파일을 「품질관리실 파일 올리기」로 올리면 담당이사 <b>{partner}</b>의 회사가 여기 줄로 나옵니다.</div>
+      ) : (
+        <div className="tbl-wide">
+          <table className="tbl" style={{ fontSize: 'var(--fs-1)' }}>
+            <thead><tr style={{ background: 'var(--surface-2)' }}>
+              <th>거래처</th><th style={{ width: 60 }}>책임</th><th style={{ width: 70 }}>조서 기준</th><th style={{ width: 70 }}>판 · 1차</th>
+              {COLUMNS.map((c) => <th key={c.col} style={{ width: 58, textAlign: 'center' }} title={c.text}>{c.codes[0]}<div style={{ fontWeight: 400, fontSize: 'var(--fs-0)', color: 'var(--ink-3)' }}>{c.label}</div></th>)}
+              <th style={{ width: 150 }}>Audit Lobby(계획)</th>
+            </tr></thead>
+            <tbody>
+              {table.map(({ r, c, lb, cells, done }) => (
+                <tr key={r.id} style={done ? { background: '#F0FDF4' } : undefined}>
+                  <td>
+                    <b>{r.clientName}</b> <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-0)' }}>{r.detail}</span>
+                    {!r.engagementId && canWrite && (
+                      <div><select style={{ fontSize: 'var(--fs-0)' }} value="" onChange={(e) => void match(r.id, e.target.value)}>
+                        <option value="">JAYTAX 작업 건 고르기…</option>
+                        {engs.map((e) => <option key={e.id} value={e.id}>{e.entityName}</option>)}
+                      </select></div>
+                    )}
+                  </td>
+                  <td>{r.cpa}</td>
+                  <td style={{ fontSize: 'var(--fs-0)' }}>{r.engagementId ? (basis.get(r.engagementId) ?? '세팅 전').replace('감사기준', '').replace('회계기준', '') : '—'}</td>
+                  <td style={{ fontSize: 'var(--fs-0)' }}>{c ? `v${c.version}` : '—'}{r.engagementId && prog.get(r.engagementId)?.confirmed.includes(1) ? ' · 1차✓' : ''}</td>
+                  {cells.map((x, k) => (
+                    <td key={k} style={{ textAlign: 'center' }} title={x.note || x.mark}>
+                      <span style={{ display: 'inline-block', minWidth: 34, padding: '1px 4px', borderRadius: 6, background: TONE[x.mark].bg, color: TONE[x.mark].ink, fontWeight: 700, fontSize: 'var(--fs-0)' }}>{TONE[x.mark].t}</span>
+                    </td>
+                  ))}
+                  <td style={{ fontSize: 'var(--fs-0)' }}>
+                    {lb?.downloadedVersion && <div style={{ color: 'var(--ink-3)' }}>내려받음 v{lb.downloadedVersion} · {lb.downloadedAt?.slice(5, 10)}</div>}
+                    {r.engagementId ? (
+                      <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <input type="checkbox" checked={!!lb?.uploadedOn} disabled={!canWrite || busy === `lb:${r.engagementId}`}
+                          onChange={(e) => void toggleUp(r.engagementId!, e.target.checked)} />
+                        {lb?.uploadedOn ? <input type="date" value={lb.uploadedOn} disabled={!canWrite} style={{ fontSize: 'var(--fs-0)' }}
+                          onChange={(e) => void toggleUp(r.engagementId!, true, e.target.value)} /> : '올림 완료'}
+                      </label>
+                    ) : <span style={{ color: 'var(--ink-4)' }}>JAYTAX 밖</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.7 }}>
+            <b style={{ color: 'var(--good)' }}>O</b> = 최신 판에 시트가 있고 조서목록 작성일이 찍혔으며 Audit Lobby 「올림 완료」 ·
+            <b style={{ color: '#854D0E' }}> 작성</b> = 작성은 됐으나 업로드 전 · <b style={{ color: '#9A3412' }}>중</b> = 시트는 있으나 작성일 없음 ·
+            <b style={{ color: 'var(--bad)' }}> 없음</b> = 시트 없음 · <b style={{ color: '#3730A3' }}>N/A</b> = 3150 통제 의존 안 함 · — = JAYTAX 판 없음.
+            칸에 마우스를 올리면 사유가 보입니다. 「내려받음」은 「📤 Audit Lobby 올리기」로 계획(1000·2000) 파일을 받으면 저절로 남습니다.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

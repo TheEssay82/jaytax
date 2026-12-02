@@ -38,6 +38,7 @@ import { safeName, download } from '../dsd/dsdUi';
 import GwpTemplatesCard from './GwpTemplatesCard';
 import GwpProcStdCard from './GwpProcStdCard';
 import GwpRulesCard from './GwpRulesCard';
+import GwpQcBoard from './GwpQcBoard';
 import GwpLobbyCard from './GwpLobbyCard';
 import GwpMarksCard from './GwpMarksCard';
 import { ruleFor, ruleLine, type PaperRule } from '../../lib/gwpRules';
@@ -106,7 +107,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [adding, setAdding] = useState(false);
-  const [sub, setSub] = useState<'work' | 'tpl' | 'proc' | 'rule'>('work');
+  const [sub, setSub] = useState<'work' | 'tpl' | 'proc' | 'rule' | 'qc'>('work');
   const [report, setReport] = useState<RollReport | null>(null);
   const [assembled, setAssembled] = useState<AssembleReport | null>(null);
   const [showLeft, setShowLeft] = useState(false);
@@ -526,6 +527,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             <button className={`btn-sm${sub === 'tpl' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('tpl')}>② 표준양식 ({templates.length})</button>
             <button className={`btn-sm${sub === 'proc' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('proc')} title="2120A 주요 감사절차(K열) 표준">③ 표준 절차</button>
             <button className={`btn-sm${sub === 'rule' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('rule')} title="조서마다 단계·갱신유형·적용조건·고정 문구">④ 조서 규칙</button>
+            <button className={`btn-sm${sub === 'qc' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('qc')} title="담당이사 회사별 계획조서(2000번대) 작성·Audit Lobby 업로드 — 품질관리실 확인">⑤ 계획조서 진행</button>
             {canWriteShared && <button className="btn-sm" onClick={() => setAdding(true)}>+ 새 건 만들기</button>}
           </span>
         </div>
@@ -546,6 +548,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       {sub === 'tpl' && <GwpTemplatesCard templates={templates} onChange={() => load(pickedId ?? undefined)} />}
       {sub === 'proc' && <GwpProcStdCard canWrite={canWriteShared} />}
       {sub === 'rule' && <GwpRulesCard canWrite={canWriteShared} />}
+      {sub === 'qc' && <GwpQcBoard canWrite={canWriteShared} />}
 
       {sub === 'work' && (
         <>
