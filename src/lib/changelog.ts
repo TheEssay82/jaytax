@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.103.3',
+    date: '2026-12-02',
+    title: '기말감사일정 — 달력을 12/21부터',
+    highlights: [
+      '📅 기말감사일정 달력이 감사 대상 연도 12/21부터 다음 해 3/31까지 보입니다(전에는 1/1부터). 연말 재고실사·중간 일정도 달력에 바로 배정합니다. 12/25 성탄절은 공휴일로 표시합니다.',
+    ],
+  },
+  {
     version: '3.103.2',
     date: '2026-12-02',
     title: '계획조서 진행 — 별도 파일(docx)로 갈음',

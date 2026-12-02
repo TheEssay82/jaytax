@@ -55,6 +55,7 @@ export const peopleOn = (it: ScheduleItem, date: string): string[] =>
 
 /** 공휴일 — 이름. 연도별로 적는다(없는 해는 주말만). 출처: 우주항공청 2027 월력요항. */
 const HOLIDAYS: Record<string, string> = {
+  '2025-12-25': '성탄절', '2026-12-25': '성탄절', '2027-12-25': '성탄절',
   '2026-01-01': '신정',
   '2026-02-16': '설 연휴', '2026-02-17': '설날', '2026-02-18': '설 연휴',
   '2026-03-01': '삼일절', '2026-03-02': '대체공휴일',
@@ -87,10 +88,14 @@ export interface CalDay {
   hard: string | null;  // 설 전날·다음날
 }
 
-/** 감사 대상 연도 fy → 다음 해 1/1 ~ 3/31. */
+/** 달력 범위 — 감사 대상 연도 12/21 ~ 다음 해 3/31(사용자 2026-12-02 「12/21부터 표시」, 전에는 1/1부터 — 연말 재고실사·중간이 안 보였다). */
+export const calStart = (fy: number) => `${fy}-12-21`;
+export const calEnd = (fy: number) => `${fy + 1}-03-31`;
+
+/** 감사 대상 연도 fy → 그해 12/21 ~ 다음 해 3/31. */
 export function calendarDays(fy: number): CalDay[] {
   const out: CalDay[] = [];
-  for (let d = parse(`${fy + 1}-01-01`); d <= parse(`${fy + 1}-03-31`); d = new Date(d.getTime() + 86400000)) {
+  for (let d = parse(calStart(fy)); d <= parse(calEnd(fy)); d = new Date(d.getTime() + 86400000)) {
     const date = ymd(d), wd = d.getUTCDay();
     out.push({ date, month: d.getUTCMonth() + 1, day: d.getUTCDate(), wd, weekend: wd === 0 || wd === 6, holiday: HOLIDAYS[date] ?? null, hard: HARD_DAYS[date] ?? null });
   }

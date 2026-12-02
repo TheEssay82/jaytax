@@ -10,10 +10,12 @@ const it = (p: Partial<ScheduleItem> & { days?: string[] }): ScheduleItem => ({
   ...p, days: new Map((p.days ?? []).map((d) => [d, ''])),
 });
 
-test('달력 — FY2026 → 2027-01-01~03-31, 설 2/6~9 공휴일, 2/5·2/10 곤란', () => {
+test('달력 — FY2026 → 2026-12-21~2027-03-31, 성탄절·설 2/6~9 공휴일, 2/5·2/10 곤란', () => {
   const c = calendarDays(2026);
-  assert.equal(c.length, 90);
-  assert.equal(c[0].date, '2027-01-01'); assert.equal(c[0].wd, 5);
+  assert.equal(c.length, 101);
+  assert.equal(c[0].date, '2026-12-21'); assert.equal(c[0].wd, 1); assert.equal(c[0].month, 12);
+  assert.equal(c.find((x) => x.date === '2026-12-25')!.holiday, '성탄절');
+  assert.equal(c.find((x) => x.date === '2027-01-01')!.wd, 5);
   assert.equal(c.at(-1)!.date, '2027-03-31');
   assert.equal(c.find((x) => x.date === '2027-02-09')!.holiday, '대체공휴일');
   assert.equal(c.find((x) => x.date === '2027-02-10')!.hard, '설 연휴 다음날');

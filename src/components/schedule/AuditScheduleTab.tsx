@@ -1,4 +1,4 @@
-// 감사업무관리 › 📅 기말감사일정 — 감사 대상 연도의 다음 해 1~3월 달력에 회사 × 업무를 배정한다(사용자 2026-11-15).
+// 감사업무관리 › 📅 기말감사일정 — 감사 대상 연도 12/21 ~ 다음 해 3/31 달력에 회사 × 업무를 배정한다(사용자 2026-11-15).
 //
 // 원본은 엑셀 「거래처관리등_FY26.xlsx」 [기말일정검토26](2026-11-04 v9) · [기말일정검토25](FY2025 실제, 마감). 사용자 원칙:
 //   배정=노랑 · 확정=녹색 · 같은 날 필드가 팀 수보다 많으면 분홍 · 날짜 머리칸도 그날 색(넘겨도 보이게).
@@ -10,7 +10,7 @@ import Loading from '../common/Loading';
 import { confirmDanger } from '../common/DangerConfirm';
 import { useAuth } from '../../context/AuthContext';
 import {
-  PEOPLE, SCHEDULE_KINDS, SCHEDULE_TASKS, WEEKDAYS, calendarDays, capacity, cellTone, checkItem, dayOrdinal, dayStats, dayTitle,
+  PEOPLE, SCHEDULE_KINDS, SCHEDULE_TASKS, WEEKDAYS, calendarDays, calStart, calEnd, capacity, cellTone, checkItem, dayOrdinal, dayStats, dayTitle,
   defaultStaff, fsDueDate, headTone, isInventory, nameKey, parseMark, personDays, sortItems,
   type CellTone, type ScheduleItem, type ScheduleKind, type ScheduleSetting, type SortMode,
 } from '../../lib/auditSchedule';
@@ -88,14 +88,14 @@ export default function AuditScheduleTab() {
     kinds.has(it.kind) && (!tasks.size || tasks.has(it.task)) && (!q.trim() || nameKey(it.company).includes(nameKey(q)))
     && (!who || it.staff.includes(who) || [...it.days.values()].some((m) => parseMark(m).includes(who)))), sortMode),
   [items, kinds, tasks, q, who, sortMode]);
-  const months = useMemo(() => [1, 2, 3].map((m) => ({ m, n: cal.filter((c) => c.month === m).length })), [cal]);
+  const months = useMemo(() => [12, 1, 2, 3].map((m) => ({ m, n: cal.filter((c) => c.month === m).length })), [cal]);
   // 상장사 — 주총일 · 제시재무제표 제출 기한(주총 6주 전)
   const listed = useMemo(() => [...new Set((items ?? []).filter((it) => it.kind === '상장').map((it) => it.company))], [items]);
   const dues = useMemo(() => new Map(listed.filter((c) => agm.get(c)).map((c) => [c, { agm: agm.get(c)!, due: fsDueDate(agm.get(c)!) }])), [listed, agm]);
   const dueDays = useMemo(() => new Map([...dues.entries()].flatMap(([c, d]) => [[d.due, `🚩 ${c} 제시재무제표 증선위 제출 기한(주총 ${md(d.agm)} − 6주)`], [d.agm, `🏛 ${c} 정기주총`]] as [string, string][])), [dues]);
   const badCount = [...checks.values()].filter((c) => c && !c.ok).length;
   const overDays = [...stats.entries()].filter(([d, s]) => s.over && d >= `${fy + 1}-01-01`).length;
-  const outside = (items ?? []).reduce((a, it) => a + [...it.days.keys()].filter((d) => d < `${fy + 1}-01-01` || d > `${fy + 1}-03-31`).length, 0);
+  const outside = (items ?? []).reduce((a, it) => a + [...it.days.keys()].filter((d) => d < calStart(fy) || d > calEnd(fy)).length, 0);
 
   const patch = (id: string, f: (it: ScheduleItem) => ScheduleItem) => setItems((xs) => (xs ? xs.map((x) => (x.id === id ? f(x) : x)) : xs));
   const fail = (e: unknown) => { setErr(e instanceof Error ? e.message : '저장하지 못했습니다.'); void reload(); };
@@ -152,7 +152,7 @@ export default function AuditScheduleTab() {
   }
   async function setClosed(v: boolean) {
     if (!setting) return;
-    if (v && !await confirmDanger({ title: `FY${fy} 기말감사일정을 마감합니다`, target: `FY${fy} 감사 → ${fy + 1}년 1~3월`, detail: '마감하면 줄 · 칸 · 사람을 고칠 수 없습니다. 최고관리자가 다시 풀 수 있습니다.' })) return;
+    if (v && !await confirmDanger({ title: `FY${fy} 기말감사일정을 마감합니다`, target: `FY${fy} 감사 → ${fy}.12.21~${fy + 1}.3.31`, detail: '마감하면 줄 · 칸 · 사람을 고칠 수 없습니다. 최고관리자가 다시 풀 수 있습니다.' })) return;
     await storeSetting({ ...setting, closed: v });
   }
   async function changeAgm(company: string, v: string) {
@@ -175,7 +175,7 @@ export default function AuditScheduleTab() {
       <div className="chdr" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
         📅 기말감사일정
         <select value={fy} onChange={(e) => setFy(Number(e.target.value))} style={{ fontSize: 'var(--fs-2)', width: 'auto' }}>
-          {[thisYear - 2, thisYear - 1, thisYear, thisYear + 1].map((y) => <option key={y} value={y}>FY{y} 감사 → {y + 1}년 1~3월</option>)}
+          {[thisYear - 2, thisYear - 1, thisYear, thisYear + 1].map((y) => <option key={y} value={y}>FY{y} 감사 → {y}.12.21~{y + 1}.3월</option>)}
         </select>
         {closed && <span className="bdg" style={{ background: '#E5E7EB', color: '#374151', fontWeight: 700 }}>🔒 마감</span>}
         <span style={{ display: 'inline-flex', gap: 12, alignItems: 'center', fontSize: 'var(--fs-1)', fontWeight: 400 }}>
@@ -232,7 +232,7 @@ export default function AuditScheduleTab() {
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>{PEOPLE.map((p) => <span key={p.k} style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}><Badge k={p.k} size={14} />{p.name}</span>)}</span>
           </div>
           {!closed && <div style={{ color: 'var(--ink-3)' }}>칸 누르기 = 배정/빼기 · 재고실사 칸은 나가는 사람(성) 묻기 · Shift+누르기 = 칸 글 고치기 · 맨 앞 체크 = 확정 · 인원 아이콘 누르기 = 넣기/빼기</div>}
-          {outside > 0 && <div style={{ color: 'var(--ink-3)' }}>1~3월 밖에 배정한 날 {outside}(전년 12월 재고실사·중간 등 — 달력엔 안 보임)</div>}
+          {outside > 0 && <div style={{ color: 'var(--ink-3)' }}>달력(12/21~3/31) 밖에 배정한 날 {outside}(그 전 재고실사·중간 등 — 달력엔 안 보임)</div>}
         </div>
       )}
 
@@ -386,7 +386,7 @@ export default function AuditScheduleTab() {
             {PEOPLE.map((p, pi) => (
               <tr key={p.k} style={{ background: '#fff' }}>
                 <td colSpan={COLS.length} style={{ position: 'sticky', left: 0, zIndex: 2, background: '#fff', borderRight: '2px solid #bbb', ...td, borderTop: pi === 0 ? '2px solid #bbb' : undefined }}>
-                  <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Badge k={p.k} /> {p.name} <span style={{ color: 'var(--ink-3)' }}>· {[...(pdays.get(p.k)?.entries() ?? [])].filter(([d]) => d >= `${fy + 1}-01-01`).length}일</span></span>
+                  <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Badge k={p.k} /> {p.name} <span style={{ color: 'var(--ink-3)' }}>· {[...(pdays.get(p.k)?.entries() ?? [])].filter(([d]) => d >= calStart(fy)).length}일</span></span>
                 </td>
                 {cal.map((c) => {
                   const v = pdays.get(p.k)?.get(c.date) ?? 0;
