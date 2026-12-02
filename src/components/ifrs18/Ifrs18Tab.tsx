@@ -393,7 +393,7 @@ export default function Ifrs18Tab({ fixedKey }: { fixedKey?: string } = {}) {
                   return (
                     <tr key={keyOf(w.docNo, w.gl)} style={{ background: w.decision === '미판단' ? '#FEF2F2' : undefined }}>
                       <td style={td}>{w.docNo}</td><td style={td}>{w.date}</td><td style={td}>{w.gl} {w.glName}</td><td style={num}>{won(w.amt)}</td>
-                      <td style={td}>{w.memo}</td><td style={td}>{w.cpName} [{w.cpAttr}]{w.via === '표시 계정' && <div style={{ fontSize: 'var(--fs-0)', color: '#7030A0' }}>표시 계정으로 잡힘</div>}</td>
+                      <td style={td}>{w.memo}</td><td style={td}>{w.cpName} [{w.cpAttr}]{w.via === '표시 계정' && <div style={{ fontSize: 'var(--fs-0)', color: '#7030A0' }}>표시 계정으로 잡힘</div>}{w.via === '적요' && <div style={{ fontSize: 'var(--fs-0)', color: '#7030A0' }}>적요로 잡힘 — 상대계정은 일반 계정</div>}</td>
                       <td style={{ ...td, whiteSpace: 'nowrap' }}>
                         {(['영업 유지', '조정'] as Decision[]).map((d) => (
                           <button key={d} className={`btn-sm${w.decision === d ? ' btn-sm-navy' : ''}`} disabled={busy || readonly || lk} title={lk ? '마감된 달의 전표 — 바꾸려면 그 달 마감 해제' : undefined} onClick={() => void decide(w, w.decision === d ? null : d)} style={{ marginRight: 4 }}>{d}</button>

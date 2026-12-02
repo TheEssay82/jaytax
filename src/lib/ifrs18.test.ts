@@ -264,3 +264,22 @@ test('크래프톤 소급재분류(CV, 2026-11-27 지침) — 원 전표번호�
   assert.ok(after.checks.every((c) => c.id !== 'actdirect' || c.ok), 'CV 줄은 직접 기표로 보지 않는다');
   for (const k of ['영업손익', '대여금 손상차손', '재무비용', '당기순손익']) assert.equal(after.pl1118[k], before.pl1118[k], k);
 });
+
+test('적요 — 상대계정이 일반 미수금 · 선급금이어도 같은 전표 적요에 유상증자 · 차입이 있으면 영업 범주 외환 · 지급수수료 줄을 올린다', async () => {
+  const { dealWord } = await import('./ifrs18');
+  assert.deepEqual(dealWord('KADP 유상증자에 따른 신주인수대급 납입시 잔액 환불분'), { attr: '투자', word: '유상증자' });
+  assert.equal(dealWord('우리은행 차입금 100억원 대출 상환')!.attr, '재무');
+  assert.equal(dealWord('반제-우리은행 이자입금 #611447'), null);
+  const c6: Ifrs18Config = { ...cfg, accounts: [...cfg.accounts, A('72010210', '외환차손-기타', '기타비용', '영업'), A('51120805', '지급수수료-기타-기타', '영업비용', '영업')],
+    bsAttr: { ...cfg.bsAttr, '11050501': '영업', '11060101': '영업' } };
+  const j = [...journal,
+    L('60', '11050501', 0, 29880, { memo: 'KADP 유상증자에 따른 신주인수대급 납입시 잔액 환불분-미수금 상계' }), L('60', '11060101', 28476, 0), L('60', '72010210', 1404, 0),
+    L('61', '51120805', 175, 0, { memo: '자동이체 - 우리은행 신규 대출 인지세 납부' }), L('61', '11100001', 0, 175),
+    L('62', '51020101', 50, 0, { memo: '유상증자 축하 회식' }), L('62', '11100001', 0, 50)];
+  const r = compute(j, c6, [], 2026, 6);
+  const w = r.watch.find((x) => x.docNo === '60')!;
+  assert.equal(w.via, '적요'); assert.equal(w.gl, '72010210'); assert.equal(w.cpAttr, '투자'); assert.equal(w.suggest, '기타투자비용');
+  const f = r.watch.find((x) => x.docNo === '61')!;
+  assert.equal(f.cpAttr, '재무'); assert.equal(f.suggest, '재무비용');
+  assert.ok(!r.watch.some((x) => x.docNo === '62'));   // 급여 등 영업비용은 올리지 않음
+});

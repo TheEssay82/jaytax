@@ -207,6 +207,20 @@ export function suggestTarget(a: AcctRule | undefined, attr: BsAttr): Line1118 |
 
 export const keyOf = (docNo: string, gl: string) => `${docNo}|${gl}`;
 
+/**
+ * 적요로 보는 투자 · 재무 거래 — 상대계정이 일반 미지급금 · 미수금 · 선급금이라 계정만으로는 안 보이는 거래
+ * (넵튠 2026-07 KADP 유상증자 대금 지급 · 환불의 외환차손익 · 송금수수료, 사용자 2026-12-02).
+ * 같은 전표 어느 줄의 라인텍스트 · 거래처에 낱말이 있으면 그 전표의 영업 범주 기타 · 금융 손익 줄과 지급수수료 줄을 주의 라인으로 올린다.
+ */
+export const DEAL_WORDS: { attr: '투자' | '재무'; re: RegExp }[] = [
+  { attr: '투자', re: /유상증자|신주인수|자본금\s*납입|출자|지분\s*(취득|인수|매각|처분)|주식\s*(취득|매각|처분)|종속기업\s*투자|종투|대여금\s*(지급|대여|회수|상환)|펀드\s*(출자|가입|환매)/ },
+  { attr: '재무', re: /차입|대출|사채\s*(발행|상환)|전환사채|배당금\s*지급|자기주식/ },
+];
+export function dealWord(text: string): { attr: '투자' | '재무'; word: string } | null {
+  for (const d of DEAL_WORDS) { const m = text.match(d.re); if (m) return { attr: d.attr, word: m[0] }; }
+  return null;
+}
+
 // ── 계산 ──────────────────────────────────────────────────────
 export interface TbRow {
   gl: string; name: string; amt: number; registered: boolean;
@@ -215,7 +229,7 @@ export interface TbRow {
 export interface WatchLine {
   docNo: string; date: string; gl: string; glName: string; amt: number; memo: string;
   cpName: string; cpAttr: BsAttr; suggest: Line1118 | null;
-  /** 어떻게 잡혔나 — 주의계정(판단표) / 표시 계정(상대계정이 크래프톤 신설 (투자)/(재무) 미지급금 등) */ via: '주의계정' | '표시 계정';
+  /** 어떻게 잡혔나 — 주의계정(판단표) / 표시 계정(상대계정이 크래프톤 신설 (투자)/(재무) 미지급금 등) / 적요(같은 전표 적요에 투자 · 재무 거래 낱말) */ via: '주의계정' | '표시 계정' | '적요';
   decision: Decision | '미판단';
 }
 export interface Move {
@@ -364,18 +378,35 @@ export function compute(lines: JLine[], cfg: Ifrs18Config, judgments: Judgment[]
   // 주의 라인 = ① 주의계정이고 같은 전표에 투자 · 재무 BS 계정이 있는 줄
   //          ② 같은 전표에 「표시 계정」(크래프톤 신설 미지급금 · 미지급비용 (투자)/(재무))이 있는 영업 범주 손익 줄 — 계정 무관.
   //             회사가 기표할 때 직접 투자 · 재무 목적이라고 표시한 거래라 놓치지 않는다(사용자 2026-11-09).
+  //          ③ 같은 전표 적요 · 거래처에 투자 · 재무 거래 낱말(DEAL_WORDS)이 있는 영업 범주 기타 · 금융 손익 줄 · 지급수수료 줄(사용자 2026-12-02).
+  const wordByDoc = new Map<string, { attr: '투자' | '재무'; word: string }>();
+  for (const l of live) {
+    if (wordByDoc.has(l.docNo) || isGroupReclass(l.memo)) continue;
+    const w = dealWord(`${l.memo} ${l.vendor ?? ''}`);
+    if (w) wordByDoc.set(l.docNo, w);
+  }
   for (const l of live) {
     const a = acc.get(l.gl);
     if (!a || !isPl(l.gl) || isGroupReclass(l.memo)) continue;
     const mk = markByDoc.get(l.docNo);
     const viaMark = !!mk && catOf(a) === '영업';
-    if (!(a.watch || viaMark)) continue;
-    const cp = viaMark ? mk : irByDoc.get(l.docNo);
-    if (!cp) continue;
-    const cpAttr = attrOf(cp.gl)!;
+    const cp = viaMark ? mk : a.watch ? irByDoc.get(l.docNo) : undefined;
+    if (cp) {
+      const cpAttr = attrOf(cp.gl)!;
+      watch.push({
+        docNo: l.docNo, date: l.date, gl: l.gl, glName: a.name, amt: r0(l.dr - l.cr), memo: l.memo,
+        cpName: cp.glName, cpAttr, suggest: suggestTarget(a, cpAttr), via: viaMark && !a.watch ? '표시 계정' : '주의계정',
+        decision: jmap.get(keyOf(l.docNo, l.gl))?.decision ?? '미판단',
+      });
+      continue;
+    }
+    const dw = wordByDoc.get(l.docNo);
+    const otherPl = a.l1001 === '기타수익' || a.l1001 === '기타비용' || a.l1001 === '금융수익' || a.l1001 === '금융비용';
+    const fee = /지급수수료/.test(a.name || l.glName);
+    if (!dw || catOf(a) !== '영업' || !(otherPl || fee)) continue;
     watch.push({
       docNo: l.docNo, date: l.date, gl: l.gl, glName: a.name, amt: r0(l.dr - l.cr), memo: l.memo,
-      cpName: cp.glName, cpAttr, suggest: suggestTarget(a, cpAttr), via: viaMark && !a.watch ? '표시 계정' : '주의계정',
+      cpName: `적요 「${dw.word}」`, cpAttr: dw.attr, suggest: suggestTarget(a, dw.attr), via: '적요',
       decision: jmap.get(keyOf(l.docNo, l.gl))?.decision ?? '미판단',
     });
   }
