@@ -42,3 +42,12 @@ test('판정 — 시트+작성일+올림 완료 = O, 부모 줄 작성일을 따
   assert.equal(judge(col('2110-1'), null, true).mark, '자료 없음');
   assert.equal(exportText({ mark: '작성완료', note: '' }), '');
 });
+
+test('갈음 — 2110-1 을 별도 파일(docx)로 올리는 회사는 시트가 없어도 작성으로(명진·주원)', () => {
+  const q = parseQc(rows);
+  const col = q.columns.find((c) => c.codes.includes('2110-1'))!;
+  const cat = { sheets: [], index: [] } as unknown as Catalog;
+  assert.equal(judge(col, cat, true).mark, '없음');
+  assert.deepEqual(judge(col, cat, true, { '2110-1': 'docx' }), { mark: 'O', note: '2110-1 별도 파일(docx)로 갈음' });
+  assert.equal(judge(col, cat, false, { '2110-1': 'docx' }).mark, '작성완료');
+});

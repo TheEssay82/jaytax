@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { listProgress } from '../../lib/gwpStageApi';
 import {
-  uploadQcFile, listQcFiles, listQcRows, setQcRowEngagement, latestCatalogs, listBasis, listLobby, setLobbyUploaded, fillQcFile, listEngLite,
+  uploadQcFile, listQcFiles, listQcRows, setQcRowEngagement, setQcRowOverride, latestCatalogs, listBasis, listLobby, setLobbyUploaded, fillQcFile, listEngLite,
   type QcFile, type QcRowRec, type LobbyRec, type EngLite,
 } from '../../lib/gwpQcApi';
 import { judge, exportText, codesIn, type Cell, type QcColumn } from '../../lib/gwpQc';
@@ -60,7 +60,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
   const table = useMemo(() => rows.map((r) => {
     const c = r.engagementId ? cats.get(r.engagementId) ?? null : null;
     const lb = lobbyOf(r.engagementId);
-    const cells = COLUMNS.map((col) => judge(col, c?.catalog ?? null, !!lb?.uploadedOn));
+    const cells = COLUMNS.map((col) => judge(col, c?.catalog ?? null, !!lb?.uploadedOn, r.overrides));
     return { r, c, lb, cells, done: cells.every((x) => x.mark === 'O' || x.mark === '해당없음') };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [rows, cats, lobby]);
@@ -89,6 +89,16 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
     setBusy(`lb:${id}`); setErr(null);
     try { await setLobbyUploaded(id, 1, on ? date ?? today() : null); setLobby(await listLobby(rows.map((r) => r.engagementId).filter((x): x is string => !!x))); }
     catch (x) { setErr(x instanceof Error ? x.message : '저장하지 못했습니다.'); } finally { setBusy(''); }
+  }
+  /** 「없음」 칸을 눌러 별도 파일(docx)로 갈음 — 다시 누르면 해제. */
+  async function toggleAlt(r: QcRowRec, col: QcColumn, cell: Cell) {
+    if (!canWrite || col.codes.length !== 1) return;
+    const code = col.codes[0];
+    const on = r.overrides[code] === 'docx';
+    if (!on && cell.mark !== '없음') return;
+    if (!confirm(on ? `${r.clientName} ${code} — 별도 파일(docx) 갈음을 해제할까요?` : `${r.clientName} ${code} 를 별도 파일(docx)로 Audit Lobby 에 올렸나요?
+워크북 시트 대신 별도 파일로 갈음한 것으로 봅니다.`)) return;
+    try { await setQcRowOverride(r, code, on ? null : 'docx'); await load(); } catch (x) { setErr(x instanceof Error ? x.message : '저장하지 못했습니다.'); }
   }
   async function match(rowId: string, id: string) {
     try { await setQcRowEngagement(rowId, id || null); await load(); } catch (x) { setErr(x instanceof Error ? x.message : '저장하지 못했습니다.'); }
@@ -142,7 +152,9 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
                   <td style={{ fontSize: 'var(--fs-0)' }}>{r.engagementId ? (basis.get(r.engagementId) ?? '세팅 전').replace('감사기준', '').replace('회계기준', '') : '—'}</td>
                   <td style={{ fontSize: 'var(--fs-0)' }}>{c ? `v${c.version}` : '—'}{r.engagementId && prog.get(r.engagementId)?.confirmed.includes(1) ? ' · 1차✓' : ''}</td>
                   {cells.map((x, k) => (
-                    <td key={k} style={{ textAlign: 'center' }} title={x.note || x.mark}>
+                    <td key={k} style={{ textAlign: 'center', cursor: canWrite && COLUMNS[k].codes.length === 1 && (x.mark === '없음' || r.overrides[COLUMNS[k].codes[0]]) ? 'pointer' : undefined }}
+                      title={(x.note || x.mark) + (canWrite && COLUMNS[k].codes.length === 1 && x.mark === '없음' ? ' — 눌러서 별도 파일(docx)로 갈음' : '')}
+                      onClick={() => void toggleAlt(r, COLUMNS[k], x)}>
                       <span style={{ display: 'inline-block', minWidth: 34, padding: '1px 4px', borderRadius: 6, background: TONE[x.mark].bg, color: TONE[x.mark].ink, fontWeight: 700, fontSize: 'var(--fs-0)' }}>{TONE[x.mark].t}</span>
                     </td>
                   ))}

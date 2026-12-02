@@ -10,7 +10,7 @@ import { setCells } from './xlsxCells';
 const BUCKET = 'gwp';
 
 export interface QcFile { id: string; fy: number; partner: string; storagePath: string; fileName: string; createdAt: string }
-export interface QcRowRec { id: string; fileId: string; rowNo: number; contractNo: string; clientName: string; detail: string; periodFrom: string; periodTo: string; partner: string; cpa: string; engagementId: string | null; note: string | null }
+export interface QcRowRec { id: string; fileId: string; rowNo: number; contractNo: string; clientName: string; detail: string; periodFrom: string; periodTo: string; partner: string; cpa: string; engagementId: string | null; note: string | null; overrides: Record<string, string> }
 export interface LobbyRec { engagementId: string; stage: StageNo; downloadedVersion: number | null; downloadedAt: string | null; downloadedEmail: string | null; uploadedOn: string | null; uploadedEmail: string | null }
 export interface EngLite { id: string; entityName: string; fy: number; scope: string }
 
@@ -71,7 +71,16 @@ export async function listQcRows(fileId: string): Promise<QcRowRec[]> {
     id: r.id as string, fileId: r.file_id as string, rowNo: r.row_no as number, contractNo: (r.contract_no as string) ?? '',
     clientName: r.client_name as string, detail: (r.detail as string) ?? '', periodFrom: (r.period_from as string) ?? '', periodTo: (r.period_to as string) ?? '',
     partner: (r.partner as string) ?? '', cpa: (r.cpa as string) ?? '', engagementId: (r.engagement_id as string) ?? null, note: (r.note as string) ?? null,
+    overrides: (r.overrides as Record<string, string>) ?? {},
   }));
+}
+
+/** 회사별 갈음 — code 를 별도 파일(docx)로 올림(value='docx'), null 이면 해제. */
+export async function setQcRowOverride(row: QcRowRec, code: string, value: string | null): Promise<void> {
+  const next = { ...row.overrides };
+  if (value) next[code] = value; else delete next[code];
+  const { error } = await supabase.from('gwp_qc_row').update({ overrides: next }).eq('id', row.id);
+  if (error) throw new Error(error.message);
 }
 
 export async function setQcRowEngagement(rowId: string, engagementId: string | null): Promise<void> {

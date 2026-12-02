@@ -65,7 +65,10 @@ function accepts(codes: string[]): string[] {
  *  · 3150 은 통제에 의존하지 않으면(시트가 없거나 작성일 없음) 「해당없음」
  *  · 「작성완료」이고 Audit Lobby 「올림 완료」면 「O」
  */
-export function judge(col: QcColumn, cat: Catalog | null, uploaded: boolean): Cell {
+export function judge(col: QcColumn, cat: Catalog | null, uploaded: boolean, overrides: Record<string, string> = {}): Cell {
+  // 갈음 — 이 조서는 워크북 시트 대신 별도 파일(docx)로 Audit Lobby 에 올린다(명진·주원 2110-1, 사용자 2026-12-02).
+  const alt = col.codes.find((c) => overrides[c] === 'docx');
+  if (alt) return { mark: uploaded ? 'O' : '작성완료', note: uploaded ? `${alt} 별도 파일(docx)로 갈음` : `${alt} 별도 파일(docx)로 갈음 / Audit Lobby 업로드 전` };
   if (!cat) return { mark: '자료 없음', note: 'JAYTAX 일반조서 판 없음' };
   const want = accepts(col.codes);
   const shown = cat.sheets.filter((x) => !x.hidden && x.kind === 'paper' && want.includes(base(x.code ?? '')));

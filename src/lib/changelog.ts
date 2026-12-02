@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.103.2',
+    date: '2026-12-02',
+    title: '계획조서 진행 — 별도 파일(docx)로 갈음',
+    highlights: [
+      '⑤ 계획조서 진행에서 「없음」 칸(한 조서짜리 열)을 누르면 「별도 파일(docx)로 갈음」 — 감사전략계획서(2110-1)를 워크북 시트 대신 docx 로 Audit Lobby 에 올리는 회사(명진·주원이노베이션)는 시트가 없어도 작성된 것으로 봅니다. 다시 누르면 해제(0221).',
+    ],
+  },
+  {
     version: '3.103.1',
     date: '2026-12-02',
     title: '일반조서 — 「엑셀 판 그대로 확정」 뒤 웹 조서 상태',
