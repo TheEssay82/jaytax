@@ -20,7 +20,7 @@ import { AUDIT_BASIS_LABEL, basisMismatch, rollBlockedBy } from '../../lib/gwpSe
 import { listYears, auditContractCpa, type GwpYear } from '../../lib/gwpYearApi';
 import GwpSetupCard from './GwpSetupCard';
 import {
-  listTemplates, listBooks, listPaperRules, addBook, setBookKind, pickBase, fileBytes, fileUrl, fmtKb,
+  listTemplates, listBooks, listPaperRules, addBook, setBookKind, pickBase, fileBytes, downloadFile, fmtKb,
   type GwpTemplate, type GwpBook, type BookKind,
 } from '../../lib/gwpApi';
 import { readBundle, templateCodes, findTemplateSheet } from '../../lib/gwpTemplate';
@@ -1000,7 +1000,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                                 <td style={{ color: 'var(--ink-3)' }}>{b.createdAt.slice(0, 10)}</td>
                                 <td style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-0)' }}>{b.uploadedEmail ?? ''}</td>
                                 <td style={{ whiteSpace: 'nowrap' }}>
-                                  <button className="btn-sm" onClick={() => void fileUrl(b.storagePath, b.fileName).then((u) => window.open(u, '_blank', 'noopener')).catch((e) => setErr(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>내려받기</button>{' '}
+                                  <button className="btn-sm" onClick={() => void downloadFile(b.storagePath, b.fileName).catch((e) => setErr(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>내려받기</button>{' '}
                                   {canWrite && b.kind !== '최종본' && <button className="btn-sm" onClick={() => void markFinal(b)}>최종본으로</button>}
                                 </td>
                               </tr>

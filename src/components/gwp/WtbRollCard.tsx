@@ -15,7 +15,7 @@ import { unzip, zip } from '../../lib/xlsxTransplant';
 import { CoachBubble, CoachSpot, useCoach } from '../common/CoachBubble';
 import { rollWtb, refreshWtb, tbFromSheet, fsFromSheet, suggestMcPairs, wtbOutline, wtbA500People, pairKey, type TbLine, type WtbPlace, type WtbRollReport, type WtbRow, type TableKind } from '../../lib/wtbRoll';
 import { listFiles, latestFile, uploadFile, type EngFile } from '../../lib/gwpStageApi';
-import { fileBytes, fileUrl } from '../../lib/gwpApi';
+import { fileBytes, downloadFile } from '../../lib/gwpApi';
 import { wtbChecks, type WtbCheckResult } from '../../lib/wtbCheck';
 import { listWtbMaps, saveWtbMaps, deleteWtbMap, mapsToPlaces, type WtbMap, type WtbMapInput } from '../../lib/wtbMapApi';
 import { safeName, download } from '../dsd/dsdUi';
@@ -271,7 +271,7 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
   }
 
   async function open(f: EngFile) {
-    window.open(await fileUrl(f.storagePath, f.fileName), '_blank');
+    await downloadFile(f.storagePath, f.fileName);
   }
 
   const rowsOf = (t: TbLine & { sheet: string }) => outline.rows.filter((r) => r.sheet === t.sheet && (r.kind !== 'BS' || r.section === t.section || t.section === '원가'));

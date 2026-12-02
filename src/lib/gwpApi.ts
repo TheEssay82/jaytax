@@ -229,3 +229,18 @@ export async function deletePaperRule(id: string): Promise<void> {
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error('지우지 못했습니다 — 권한이 없거나 쓰기 잠금 계정입니다.');
 }
+
+/**
+ * 파일을 받아 제 이름으로 저장한다 — 서명 주소(fileUrl)를 새 창으로 열면 브라우저가 한글 이름을 「%EC%9D%BC…」로
+ * 저장했다(사용자 2026-12-02 「다운로드시 엑셀파일이 첨부처럼 저장됩니다」).
+ */
+export async function downloadFile(storagePath: string, fileName: string): Promise<void> {
+  const bytes = await fileBytes(storagePath);
+  const type = /\.xlsx$/i.test(fileName) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    : /\.zip$/i.test(fileName) ? 'application/zip' : 'application/octet-stream';
+  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = fileName;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

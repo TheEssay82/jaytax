@@ -8,7 +8,7 @@
 //   · FY2026 건에 FY2025 정산표를 올린 실수 — 파일마다 몇 년 것인지 크게 보이고, 해가 다르면 막고 쓰지 않는다.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Engagement } from '../../lib/dsdApi';
-import { fileBytes, fileUrl, fmtKb, listBooks, addBook, borrowedBooks, type GwpBook, type GwpTemplate } from '../../lib/gwpApi';
+import { fileBytes, downloadFile, fmtKb, listBooks, addBook, borrowedBooks, type GwpBook, type GwpTemplate } from '../../lib/gwpApi';
 import { readWorkbook } from '../../lib/xlsxRead';
 import { buildCatalog } from '../../lib/gwpCatalog';
 import { readBundle } from '../../lib/gwpTemplate';
@@ -242,7 +242,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
           };
           const link = (f: EngFile) => (
             <button style={{ background: 'none', border: 'none', padding: 0, color: 'var(--navy)', cursor: 'pointer', textAlign: 'left' }}
-              onClick={() => void fileUrl(f.storagePath, f.fileName).then((u) => window.open(u, '_blank', 'noopener')).catch((e) => setErr(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>
+              onClick={() => void downloadFile(f.storagePath, f.fileName).catch((e) => setErr(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>
               {f.fileName}
             </button>
           );

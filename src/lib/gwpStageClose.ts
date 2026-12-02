@@ -9,9 +9,9 @@ import { strFromU8, strToU8 } from 'fflate';
 import { readWorkbook } from './xlsxRead';
 import { setCells, excelSerial, type CellEdit } from './xlsxCells';
 import { sheetEntries, unzip, zip } from './xlsxTransplant';
-import { setTabColor, highlightCells, tabColorOf, tabStateOf, TAB } from './xlsxMark';
+import { setTabColor, highlightCells, tabColorOf, tabStateOf, TAB, dateFormatCells } from './xlsxMark';
 import { buildCatalog, kindOf, indexColsOf, type Catalog, type CatalogSheet } from './gwpCatalog';
-import { indexRowResolver } from './gwpRoll';
+import { indexRowResolver, headRefs } from './gwpRoll';
 import type { StageNo } from './gwpStage';
 
 /** 단계마다 함께 마감할 조서 묶음(첫 자리). 1차 = 계획(1000·2000번대). 2·3차는 정해지면 더한다. */
@@ -21,7 +21,9 @@ export const STAGE_SERIES: Partial<Record<StageNo, string[]>> = { 1: ['1', '2'] 
 export function stagePapers(cat: Catalog, no: StageNo, exclude: string[] = []): CatalogSheet[] {
   const series = STAGE_SERIES[no] ?? [];
   const ex = new Set(exclude);
-  return cat.sheets.filter((s) => s.kind === 'paper' && !s.hidden && !!s.code && series.includes(s.code[0]) && !ex.has(s.code.replace(/\(.*$/, '')));
+  // 적용지침·참고 시트는 작성 대상이 아니다(조서 규칙 「참고」) — 작성일을 넣지 않는다.
+  return cat.sheets.filter((s) => s.kind === 'paper' && !s.hidden && !!s.code && series.includes(s.code[0]) && !ex.has(s.code.replace(/\(.*$/, ''))
+    && !/적용지침|^참고/.test(s.name));
 }
 
 export interface CloseOptions {
@@ -67,6 +69,19 @@ export function closeStage(bytes: Uint8Array, no: StageNo, o: CloseOptions): Clo
       files[e.part] = strToU8(setCells(strFromU8(files[e.part]), edits));
       highlightCells(files, e.part, edits.map((x) => x.ref));
     }
+  }
+  // 날짜 서식 — 조서목록 작성일 칸과 각 조서 머리 「일자」 칸(숫자 46356 이 아니라 2026-11-30 으로, 태양빛 2026-12-02).
+  if (index) {
+    const cols = indexColsOf(cat);
+    const e = sheetEntries(files).find((x) => x.name === index.name);
+    const rows = [...new Set([...cat.index.map((r) => r.row), ...papers.map((p) => rowFor(p.code!)).filter((r): r is number => !!r)])];
+    if (e) dateFormatCells(files, e.part, rows.map((r) => `${cols.date}${r}`));
+  }
+  for (const s of sheets) {
+    if (s.hidden || kindOf(s.name) !== 'paper') continue;
+    const d = headRefs(s).dates;
+    const e = d.length ? sheetEntries(files).find((x) => x.name === s.name) : null;
+    if (e) dateFormatCells(files, e.part, d);
   }
   // 탭 — 빨강·색 없음이면 노랑.
   for (const p of papers) {

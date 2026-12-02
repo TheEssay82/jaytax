@@ -206,7 +206,8 @@ export function migrateInputs(prior: SheetData, tpl: SheetData, skipRows = 6): M
 
 // ── 머리 링크 ───────────────────────────────────────────────────
 const HEAD_LABELS: Record<string, RegExp> = {
-  company: /^회사명[:：]?$/, closing: /^결산일[:：]?$/, author: /^작성자[:：]?$/, reviewer: /^검토자[:：]?$/, date: /^일자[:：]?$/,
+  // 「재무제표일:」(2110-1 감사전략계획서)도 결산일 칸이다(태양빛 2026-12-02 「재무제표일이 다 빠져」).
+  company: /^회사명[:：]?$/, closing: /^(결산일|재무제표일)[:：]?$/, author: /^작성자[:：]?$/, reviewer: /^검토자[:：]?$/, date: /^(작성|검토)?일자[:：]?$/,
 };
 
 /** 머리 라벨마다 값 칸의 주소(바로 오른쪽 칸). 「일자」는 작성자 줄·검토자 줄 둘 다. */
@@ -351,7 +352,8 @@ export function indexRowResolver(cat: Catalog): (code: string) => number | null 
   return (code: string) => {
     const base = code.replace(/\(.*$/, '');
     const four = base.slice(0, 4);
-    for (const c of [base, four, `${four.slice(0, 3)}0`, `${four.slice(0, 3)}1`, `${four.slice(0, 2)}00`]) {
+    // 번호 그대로 먼저 — 「2700A-2(감사계획단계)」는 조서목록에 제 줄이 있다(꼬리를 떼면 2700 줄로 갔다, 태양빛 2026-12-02).
+    for (const c of [code, base, four, `${four.slice(0, 3)}0`, `${four.slice(0, 3)}1`, `${four.slice(0, 2)}00`]) {
       const r = indexRowOf.get(c);
       if (r) return r;
     }

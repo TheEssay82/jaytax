@@ -286,3 +286,75 @@ export function unscaleThousands(files: Record<string, Uint8Array>, sheetPart: s
   files[sheetPart] = strToU8(sheet);
   return n;
 }
+
+// ── 날짜 서식 ─────────────────────────────────────────────
+// 사용자 2026-12-02 태양빛: 「각 조서시트의 [일자] 옆의 날짜가 숫자로(46356) 기재 — 형식은 DATE 로」.
+// 1차 확정이 조서목록 작성일을 날짜 일련번호로 넣고, 조서 머리 「일자」는 그 칸을 수식으로 가져오는데 둘 다 일반 서식이었다.
+// 그 칸들의 서식만 복제해 숫자 서식을 「yyyy-mm-dd」로 바꾼다(바탕색·글꼴·테두리는 그대로).
+export const DATE_FORMAT = 'yyyy\-mm\-dd';
+
+export function dateFormatCells(files: Record<string, Uint8Array>, sheetPart: string, refs: string[]): number {
+  const path = 'xl/styles.xml';
+  if (!refs.length || !files[path] || !files[sheetPart]) return 0;
+  let styles = strFromU8(files[path]);
+  const fmtRe = /<numFmt\b[^>]*\bnumFmtId="(\d+)"[^>]*\bformatCode="([^"]*)"[^>]*\/>/g;
+  const fmts = new Map([...styles.matchAll(fmtRe)].map((m) => [Number(m[1]), m[2]]));
+  let fid = [...fmts].find(([, c]) => c === DATE_FORMAT)?.[0];
+  if (fid == null) {
+    fid = Math.max(163, ...fmts.keys()) + 1;
+    const add = `<numFmt numFmtId="${fid}" formatCode="${DATE_FORMAT}"/>`;
+    const nf = /<numFmts\b[^>]*>([\s\S]*?)<\/numFmts>/.exec(styles);
+    styles = nf
+      ? styles.replace(nf[0], () => `<numFmts count="${fmts.size + 1}">${nf[1]}${add}</numFmts>`)
+      : styles.replace(/<styleSheet\b[^>]*>/, (m) => `${m}<numFmts count="1">${add}</numFmts>`);
+  }
+  const cx = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles);
+  if (!cx) return 0;
+  const xfs = [...cx[1].matchAll(XF_RE)].map((m) => m[0]);
+  const added: string[] = [];
+  const memo = new Map<number, number>();
+  const toDate = (k: number): number => {
+    if (memo.has(k)) return memo.get(k)!;
+    const base = xfs[k] ?? xfs[0];
+    // 이미 날짜 서식(내장 14~22·45~47, 또는 y·m·d 가 든 사용자 서식 — 「yyyy년 m월 d일」)이면 그대로 둔다.
+    const cur = Number(/\bnumFmtId="(\d+)"/.exec(base)?.[1] ?? '0');
+    const code = (fmts.get(cur) ?? '').replace(/&quot;[^&]*&quot;|"[^"]*"/g, '');
+    const isDate = cur === fid || (cur >= 14 && cur <= 22) || (cur >= 45 && cur <= 47) || /[yY].*[mM]|[mM].*[dD]/.test(code);
+    // 날짜 서식이고 이미 셀에 맞춤이면 그대로. 날짜 서식인데 좁아 「########」인 칸(양식의 「yyyy년 m월 d일」)은 서식은 두고 셀에 맞춤만.
+    if (isDate && /\bshrinkToFit="1"/.test(base)) { memo.set(k, k); return k; }
+    const open = /^<xf\b([^>]*?)(\/?)>/.exec(base)!;
+    let attrs = isDate ? open[1]
+      : open[1].replace(/\s*\bnumFmtId="[^"]*"/, '').replace(/\s*\bapplyNumberFormat="[^"]*"/, '') + ` numFmtId="${fid}" applyNumberFormat="1"`;
+    // 머리 「일자」 칸은 좁다(숫자 46356 은 들어갔지만 2026-11-30 은 「########」) — 셀에 맞춤.
+    let x = base;
+    if (/<alignment\b/.test(x)) x = x.replace(/<alignment\b([^>]*?)(\/?)>/, (_m, a: string, sl: string) => `<alignment${a.replace(/\s*\bshrinkToFit="[^"]*"/, '')} shrinkToFit="1"${sl}>`);
+    else if (open[2] === '/') { x = `<xf${open[1]}><alignment shrinkToFit="1"/></xf>`; }
+    else x = x.replace(open[0], `${open[0]}<alignment shrinkToFit="1"/>`);
+    if (!/\bapplyAlignment=/.test(attrs)) attrs += ' applyAlignment="1"';
+    const o2 = /^<xf\b([^>]*?)(\/?)>/.exec(x)!;
+    const id = xfs.length + added.length;
+    added.push(x.replace(o2[0], `<xf${attrs}${o2[2]}>`));
+    memo.set(k, id);
+    return id;
+  };
+  let xml = strFromU8(files[sheetPart]);
+  let n = 0;
+  for (const ref of new Set(refs)) {
+    const cellRe = new RegExp(`<c\\b([^>]*?)\\br="${ref}"([^>]*?)(\\/>|>)`);
+    let m = cellRe.exec(xml);
+    if (!m) { xml = insertEmptyCell(xml, ref); m = cellRe.exec(xml); if (!m) continue; }
+    const whole = m[0];
+    const s = Number(/\bs="(\d+)"/.exec(whole)?.[1] ?? '0');
+    const ns = toDate(s);
+    if (ns === s) continue;
+    xml = xml.replace(whole, /\bs="\d+"/.test(whole) ? whole.replace(/\bs="\d+"/, `s="${ns}"`) : whole.replace(/^<c\b/, `<c s="${ns}"`));
+    n++;
+  }
+  if (added.length) {
+    const cx2 = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles)!;
+    styles = styles.replace(cx2[0], () => `<cellXfs count="${xfs.length + added.length}">${cx2[1]}${added.join('')}</cellXfs>`);
+  }
+  files[path] = strToU8(styles);
+  files[sheetPart] = strToU8(xml);
+  return n;
+}

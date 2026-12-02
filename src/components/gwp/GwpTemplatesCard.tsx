@@ -4,7 +4,7 @@
 // 저장한다. 4000(계정별)·JE Test·참고 파일은 목록에서 빼되 왜 뺐는지 보여 준다.
 import { useState } from 'react';
 import { readBundle } from '../../lib/gwpTemplate';
-import { saveTemplate, deleteTemplate, fileUrl, fmtKb, type GwpTemplate } from '../../lib/gwpApi';
+import { saveTemplate, deleteTemplate, downloadFile, fmtKb, type GwpTemplate } from '../../lib/gwpApi';
 import { defaultAuditFy } from '../../lib/dsdNotes';
 import { AUDIT_BASES, type AuditBasis } from '../../lib/gwpSetup';
 import { confirmDanger } from '../common/DangerConfirm';
@@ -108,7 +108,7 @@ export default function GwpTemplatesCard(
                   <td style={{ color: 'var(--ink-3)' }}>{t.updatedAt.slice(0, 10)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn-sm" onClick={() => setOpen(open === t.id ? null : t.id)}>{open === t.id ? '접기' : '내용'}</button>{' '}
-                    <button className="btn-sm" onClick={() => void fileUrl(t.storagePath, t.fileName).then((u) => window.open(u, '_blank', 'noopener')).catch((e) => setSay(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>내려받기</button>{' '}
+                    <button className="btn-sm" onClick={() => void downloadFile(t.storagePath, t.fileName).catch((e) => setSay(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>내려받기</button>{' '}
                     <button className="btn-sm btn-sm-del" onClick={() => void remove(t)}>지우기</button>
                   </td>
                 </tr>
