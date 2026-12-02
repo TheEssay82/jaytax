@@ -50,7 +50,8 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
   const [busy, setBusy] = useState('');
   const [reopen, setReopen] = useState<{ stage: StageNo; reason: string } | null>(null);
   /** 확정 창 — 1차는 계획조서(1000·2000번대) 마감을 함께 보여 준다 */
-  const [closing, setClosing] = useState<{ no: StageNo; date: string; author: string } | null>(null);
+  // asIs — 엑셀 판 그대로 확정(웹 조서를 다시 반영하지 않는다, 사용자 2026-12-02 태양빛: 1차 확정 v2 뒤 엑셀에서 고친 v4 를 확정본으로).
+  const [closing, setClosing] = useState<{ no: StageNo; date: string; author: string; asIs?: boolean } | null>(null);
   /** 확정 실패 문구 — 확인 창 안에(탭 위 오류 칸은 창에 가려 안 보인다) */
   const [closeErr, setCloseErr] = useState<string | null>(null);
 
@@ -131,10 +132,10 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
   const otherStageCodes = (no: StageNo) => WEB_PAPERS.filter((w) => w.stage !== no).map((w) => w.code);
 
   /** [N차 확정] — 확인 창을 연다. 기본 작성일은 2110 의 감사계획일, 없으면 오늘. */
-  function openConfirm(no: StageNo) {
+  function openConfirm(no: StageNo, asIs = false) {
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     setCloseErr(null);
-    setClosing({ no, date: (no === 1 ? planDate(when('감사계획')) : null) ?? today, author: author ?? '' });
+    setClosing({ no, date: (no === 1 ? planDate(when('감사계획')) : null) ?? today, author: author ?? '', asIs });
   }
 
   async function confirmStage(no: StageNo) {
@@ -147,6 +148,15 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
     try {
       const base = (await listBooks(eng.id))[0];
       if (!base) throw new Error('조서 판이 없습니다.');
+      if (closing.asIs) {
+        // 엑셀 판 그대로 — 새 판을 만들지 않고 지금 판을 확정본으로 기록한다(웹 조서·조서목록·탭 손대지 않음).
+        await addStageEvent(eng.id, no, '확정', base.version);
+        setClosing(null);
+        await load();
+        await onBooks();
+        setMsg(`${st.label} — v${base.version}(엑셀 판 그대로)을 ${st.when} 확정본으로 기록했습니다. 웹 조서는 다시 반영하지 않았습니다.`);
+        return;
+      }
       let version = base.version;
       let changed = 0;
       let closed = { dated: [] as string[], tabbed: [] as string[] };
@@ -327,6 +337,13 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                         {blockers.map((b) => <div key={b}>· {b.replace('아직 엑셀에 반영하지 않았습니다', '아직 확인하지 않았습니다')}</div>)}
                       </div>
                     )}
+                    {/* 엑셀에서 직접 고친 판을 그대로 확정본으로 — 웹 조서를 다시 반영하면 엑셀에서 고친 칸이 되돌아갈 수 있다. */}
+                    {isNow && canWrite && latest && (st.no === 1 || states[st.no - 2]?.confirmed) && (
+                      <button className="btn-sm" style={{ width: '100%', marginTop: 6 }} disabled={!!busy} onClick={() => openConfirm(st.no, true)}
+                        title="웹 조서를 다시 반영하지 않고 지금 판을 그대로 확정본으로 기록합니다">
+                        엑셀 판 그대로 확정(v{latest.version})…
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -352,6 +369,16 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               <div className="chdr">{st.label}
                 <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>{st.when} — 지금 판 v{latest.version}에 아래를 반영해 새 판 하나를 만들고 확정본으로 고정합니다</span>
               </div>
+              {closing.asIs ? (
+                <div>
+                  <b>엑셀 판 그대로 확정</b> — 지금 판 <b>v{latest.version}</b>({latest.fileName})을 새 판 없이 {st.label}본으로 기록합니다.
+                  <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+                    <li>웹 조서를 다시 반영하지 않습니다 — 엑셀에서 고친 내용(예: 2700A-2 근거 문장)이 그대로 남습니다.</li>
+                    <li>조서목록 작성일·탭 색도 손대지 않습니다 — 엑셀에서 이미 정리한 판일 때 쓰세요.</li>
+                    <li>웹 조서 화면의 값은 판과 다를 수 있습니다. 다음 단계에서 웹 조서를 쓰면 그때 다시 맞춥니다.</li>
+                  </ul>
+                </div>
+              ) : <>
               <div><b>① 웹 조서 {items.length}개</b> {items.length ? `— ${items.map((w) => w.code).join(' · ')} (바뀐 칸 노랑)` : '— 없음'}</div>
               {STAGE_SERIES[closing.no] && (
                 <div style={{ marginTop: 8 }}>
@@ -373,12 +400,13 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                   )}
                 </div>
               )}
+              </>}
               {/* 확정이 실패하면 문구를 창 안에도 — 전에는 창 뒤 카드에만 떠서 「눌러도 넘어가지 않는다」로 보였다(주원이노베이션 2026-10-01). */}
               {closeErr && <div style={{ color: 'var(--bad)', marginTop: 10, padding: '6px 10px', borderRadius: 8, background: 'var(--bad-bg)', whiteSpace: 'pre-wrap' }}>확정하지 못했습니다 — {closeErr}</div>}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
                 <button className="btn-s" disabled={!!busy} onClick={() => setClosing(null)}>닫기</button>
-                <button className="btn-p" disabled={!!busy || (!!STAGE_SERIES[closing.no] && !closing.date)} onClick={() => void confirmStage(closing.no)}>
-                  {busy ? '반영하고 확정하는 중…' : `${st.label} — v${latest.version + 1} 만들고 고정`}
+                <button className="btn-p" disabled={!!busy || (!closing.asIs && !!STAGE_SERIES[closing.no] && !closing.date)} onClick={() => void confirmStage(closing.no)}>
+                  {busy ? '확정하는 중…' : closing.asIs ? `${st.label} — v${latest.version} 그대로 고정` : `${st.label} — v${latest.version + 1} 만들고 고정`}
                 </button>
               </div>
             </div>
