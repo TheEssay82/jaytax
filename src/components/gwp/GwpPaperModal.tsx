@@ -43,6 +43,7 @@ import { borrowText, BORROW_TEXT_CODES } from '../../lib/gwpBorrowText';
 import { guessIndustry, missingProcs, type ProcStd } from '../../lib/gwpProcStd';
 import { listProcStd, saveProcStd } from '../../lib/gwpProcStdApi';
 import { listYears, saveYearIndustry } from '../../lib/gwpYearApi';
+import { versionedName } from '../../lib/gwpStamp';
 import Form2700A from './Form2700A';
 import Form2700A1 from './Form2700A1';
 
@@ -223,7 +224,7 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
         buildCatalog(readWorkbook(r.bytes)), `📎 엑셀로 넘김: ${def.code} ${def.title} — 별도조서를 붙여 올릴 판`);
       await markApplied(eng.id, def.code, data, book.version);
       await setPaperStatus(eng.id, def.code, '엑셀로 넘김');
-      download(r.bytes, book.fileName, XLSX);
+      download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       await onChanged(`${def.code} ${def.title}을 엑셀로 넘겼습니다 — v${book.version}을 내려받았습니다. 별도조서를 붙여 「채운 파일 올리기」로 올리세요.`);
       onClose();
     } catch (e) { setErr(e instanceof Error ? e.message : '넘기지 못했습니다.'); } finally { setBusy(''); }

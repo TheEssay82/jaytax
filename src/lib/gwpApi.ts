@@ -6,6 +6,7 @@ import { supabase } from './supabase';
 import type { Catalog } from './gwpCatalog';
 import type { TemplateCatalog } from './gwpTemplate';
 import type { AuditBasis } from './gwpSetup';
+import { stampBook } from './gwpStamp';
 
 const BUCKET = 'gwp';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -134,21 +135,23 @@ export function pickBase(books: GwpBook[]): GwpBook | null {
 /** 새 판을 올린다. 판 번호는 그 건의 마지막 + 1. */
 export async function addBook(
   engagementId: string, kind: BookKind, file: { name: string; bytes: Uint8Array }, catalog: Catalog, memo?: string,
-): Promise<GwpBook> {
+): Promise<GwpBook & { bytes: Uint8Array }> {
   const { data: u } = await supabase.auth.getUser();
   const had = await listBooks(engagementId);
   const version = (had[0]?.version ?? 0) + 1;
+  // 판 도장 — 내려받아 고친 파일을 다시 올릴 때 「몇 판에서 받았는지」 알아본다(gwpStamp, 2026-12-05).
+  const bytes = stampBook(file.bytes, { engagementId, version });
   const path = `books/${engagementId}/v${version}-${crypto.randomUUID()}.xlsx`;
-  const blob = new Blob([file.bytes as BlobPart], { type: XLSX });
+  const blob = new Blob([bytes as BlobPart], { type: XLSX });
   const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, blob, { upsert: false });
   if (upErr) throw new Error(upErr.message);
   const { data, error } = await supabase.from('gwp_book').insert({
     engagement_id: engagementId, version, kind, storage_path: path, file_name: file.name,
-    file_size: file.bytes.length, catalog, memo: memo ?? null,
+    file_size: bytes.length, catalog, memo: memo ?? null,
     uploaded_by: u.user?.id ?? null, uploaded_email: u.user?.email ?? null,
   }).select(BOOK_SEL).single();
   if (error) throw new Error(error.message);
-  return toBook(data as unknown as BookRow);
+  return { ...toBook(data as unknown as BookRow), bytes };
 }
 
 /** 고칠 수 있는 것은 판의 종류(최종본 표시)와 메모뿐 — 나머지는 서버 트리거가 막는다. */

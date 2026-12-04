@@ -1,11 +1,12 @@
 // Audit Lobby 올리기 — 지금 판을 섹션 묶음 파일로 나눠 내려받는다(사용자 2026-12-01).
 // 섹션 하나씩 / 계획단계(1000·2000) 묶음 ZIP / 전체 ZIP. 별도 파일(감사전략계획서 docx·8900 아카이브 체크리스트 등)은
 // 이 워크북에 없으니 전기 Audit Lobby 폴더를 보고 따로 챙긴다.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { zipSync } from 'fflate';
 import { fileBytes, type GwpBook } from '../../lib/gwpApi';
 import { LOBBY_SECTIONS, lobbyPart, lobbyPlan, type LobbyKey, type LobbyPart } from '../../lib/gwpLobby';
-import { recordLobbyDownload } from '../../lib/gwpQcApi';
+import { recordLobbyDownload, listLobby, setLobbyUploaded } from '../../lib/gwpQcApi';
+import type { StageNo } from '../../lib/gwpStage';
 
 function save(bytes: Uint8Array, name: string, type: string) {
   const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
@@ -15,16 +16,36 @@ function save(bytes: Uint8Array, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
-export default function GwpLobbyCard({ book, company, fy, setMsg, setErr }: {
+export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUploaded, setMsg, setErr }: {
   book: GwpBook;
   company: string;
   fy: number;
+  /** 어느 단계 화면인가 — 「올림 완료」를 이 단계에 적는다 */ stage: StageNo;
+  canWrite: boolean;
+  /** 올림 완료를 적거나 지웠다 — 위 진행줄을 바로 바꾼다 */ onUploaded: (stage: StageNo, on: string | null) => void;
   setMsg: (s: string) => void;
   setErr: (s: string) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const plan = lobbyPlan(book.catalog.sheets.map((s) => s.name));
+  // 「올림 완료」 — 전에는 품질관리실 진행 탭에만 있어 회사 화면이 계속 「올림 전」으로 남았다(팀원 UI 점검 ③, 2026-12-05).
+  const [upOn, setUpOn] = useState<string | null>(null);
+  useEffect(() => {
+    let off = false;
+    void listLobby([book.engagementId]).then((rs) => { if (!off) setUpOn(rs.find((r) => r.stage === stage)?.uploadedOn ?? null); }).catch(() => undefined);
+    return () => { off = true; };
+  }, [book.engagementId, stage]);
+  async function markUp(on: string | null) {
+    setBusy('up');
+    try {
+      await setLobbyUploaded(book.engagementId, stage, on);
+      setUpOn(on);
+      onUploaded(stage, on);
+      setMsg(on ? `Audit Lobby 올림 완료(${on})로 적었습니다 — ${stage < 3 ? '다음 단계로 넘어가도 됩니다.' : '감사가 끝나면 최종본을 표시하세요.'}` : 'Audit Lobby 올림 완료를 지웠습니다.');
+    } catch (e) { setErr(e instanceof Error ? e.message : '저장하지 못했습니다.'); } finally { setBusy(null); }
+  }
 
   async function run(keys: LobbyKey[], zipName?: string) {
     setBusy(zipName ?? keys[0]);
@@ -73,6 +94,16 @@ export default function GwpLobbyCard({ book, company, fy, setMsg, setErr }: {
         <button className="btn-sm" disabled={!!busy} onClick={() => void run(LOBBY_SECTIONS.map((s) => s.key), `AuditLobby_${fy}_${company}.zip`)}>
           {busy === `AuditLobby_${fy}_${company}.zip` ? '묶는 중…' : '⬇ 전체 묶음 ZIP'}
         </button>
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8, padding: '6px 8px', borderRadius: 6,
+        background: upOn ? 'var(--good-bg)' : '#fff', border: `1px solid ${upOn ? 'var(--good)' : 'var(--line)'}`, fontSize: 'var(--fs-1)' }}>
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: canWrite ? 'pointer' : 'default', fontWeight: 700, color: upOn ? 'var(--good)' : 'var(--ink-2)' }}>
+          <input type="checkbox" checked={!!upOn} disabled={!canWrite || !!busy} onChange={(e) => void markUp(e.target.checked ? today() : null)} />
+          {upOn ? '✓ Audit Lobby 올림 완료' : 'Audit Lobby 에 올렸으면 체크하세요'}
+        </label>
+        {upOn && <input type="date" value={upOn} disabled={!canWrite || !!busy} style={{ fontSize: 'var(--fs-0)', width: 'auto' }}
+          onChange={(e) => e.target.value && void markUp(e.target.value)} />}
+        <span style={{ color: 'var(--ink-3)' }}>— 체크해야 이 단계가 끝난 것으로 보고, 다음에 열 때 다음 단계부터 보입니다(품질관리실 진행 표에도 반영).</span>
       </div>
       <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.6 }}>
         번호 없는 시트는 바로 앞 조서의 섹션에 듭니다(조서표지·조서목록 → 1000). 다른 섹션을 보던 머리 칸(회사명·결산일·작성자·일자)은 값으로 굳힙니다.

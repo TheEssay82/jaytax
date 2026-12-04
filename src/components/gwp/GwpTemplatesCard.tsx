@@ -10,7 +10,7 @@ import { AUDIT_BASES, type AuditBasis } from '../../lib/gwpSetup';
 import { confirmDanger } from '../common/DangerConfirm';
 
 export default function GwpTemplatesCard(
-  { templates, onChange }: { templates: GwpTemplate[]; onChange: () => void | Promise<void> },
+  { templates, canWrite, onChange }: { templates: GwpTemplate[]; /** 등록·지우기 — 최고관리자만 */ canWrite: boolean; onChange: () => void | Promise<void> },
 ) {
   const [fy, setFy] = useState(defaultAuditFy());
   const [basis, setBasis] = useState<AuditBasis>('K-IFRS');
@@ -58,7 +58,7 @@ export default function GwpTemplatesCard(
         <b> 4000(계정별)·JE Test·참고 파일은 뺍니다.</b> 같은 연도·기준을 다시 올리면 바뀝니다.
       </div>
 
-      <div className="frow"><span className="fl">등록</span>
+      {canWrite ? (<div className="frow"><span className="fl">등록</span>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <input className="btn-sm" style={{ width: 78 }} type="number" value={fy} onChange={(e) => setFy(Number(e.target.value))} title="양식 연도(배포 연도)" />
           <select className="btn-sm" value={basis} onChange={(e) => setBasis(e.target.value as AuditBasis)}>
@@ -70,7 +70,7 @@ export default function GwpTemplatesCard(
               onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
         </div>
-      </div>
+      </div>) : <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>표준양식 등록·지우기는 최고관리자만 합니다 — 전 회사가 함께 쓰는 기준입니다.</div>}
       {say && <div style={{ marginTop: 6, fontSize: 'var(--fs-2)', color: 'var(--bad)' }}>{say}</div>}
       {done && <div style={{ marginTop: 6, fontSize: 'var(--fs-2)', color: 'var(--good)' }}>{done}</div>}
 
@@ -109,7 +109,7 @@ export default function GwpTemplatesCard(
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn-sm" onClick={() => setOpen(open === t.id ? null : t.id)}>{open === t.id ? '접기' : '내용'}</button>{' '}
                     <button className="btn-sm" onClick={() => void downloadFile(t.storagePath, t.fileName).catch((e) => setSay(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>내려받기</button>{' '}
-                    <button className="btn-sm btn-sm-del" onClick={() => void remove(t)}>지우기</button>
+                    {canWrite && <button className="btn-sm btn-sm-del" onClick={() => void remove(t)}>지우기</button>}
                   </td>
                 </tr>
               ))}

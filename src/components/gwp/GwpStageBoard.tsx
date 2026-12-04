@@ -23,6 +23,7 @@ import {
 } from '../../lib/gwpStageApi';
 import { inspectFile, expectedFy, fitsEngagement, checkForKind } from '../../lib/gwpFiles';
 import { tabStateOf } from '../../lib/xlsxMark';
+import { versionedName } from '../../lib/gwpStamp';
 import { safeName, download } from '../dsd/dsdUi';
 import GwpPaperModal from './GwpPaperModal';
 import { STAGE_SERIES, stagePapers, closeStage, planDate, closeStageOf } from '../../lib/gwpStageClose';
@@ -200,7 +201,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
           `${st.label}본(${st.when})${items.length ? ` — 웹 조서 반영 ${codes} · 바뀐 칸 ${changed}개(노랑)` : ''}${close ? ` · 조서목록 작성일 ${closing.date} ${closed.dated.length}줄 · 빨간 탭 → 노랑 ${closed.tabbed.length}개` : ''}`);
         version = book.version;
         for (const w of items) await markApplied(eng.id, w.code, papers.get(w.code)!.data, version);
-        download(bytes, name, XLSX);
+        download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       }
       await addStageEvent(eng.id, no, '확정', version);
       setClosing(null);

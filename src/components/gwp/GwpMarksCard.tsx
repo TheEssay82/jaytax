@@ -14,6 +14,7 @@ import { unzip, zip, sheetEntries, forceRecalc } from '../../lib/xlsxTransplant'
 import { setCells } from '../../lib/xlsxCells';
 import { highlightCells, dateFormatCells, setTabColor, tabColorOf, TAB } from '../../lib/xlsxMark';
 import { planRefresh, reportDateFromDsd } from '../../lib/gwpPlanRefresh';
+import { versionedName } from '../../lib/gwpStamp';
 import { listPapers, listFiles, latestFile, updateFileMeta, type EngFile } from '../../lib/gwpStageApi';
 import type { SheetData } from '../../lib/xlsxRead';
 
@@ -139,8 +140,8 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
       const bytes = zip(files);
       const book = await addBook(latest.engagementId, '작업중', { name: latest.fileName, bytes }, buildCatalog(readWorkbook(bytes)),
         `${byPlan ? '계획단계 맞추기(날짜·연도·팀·2120B)' : byRules ? '조서 규칙 고정 문구 넣음' : '다른 회사 조서에서 체크·문구 가져옴'} — ${srcLabel}, ${chosen.length}칸(${[...by.keys()].join(', ')}) · 노랑`);
-      const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: XLSX }));
-      const a = document.createElement('a'); a.href = url; a.download = book.fileName; document.body.appendChild(a); a.click(); a.remove();
+      const url = URL.createObjectURL(new Blob([book.bytes as Uint8Array<ArrayBuffer>], { type: XLSX }));
+      const a = document.createElement('a'); a.href = url; a.download = versionedName(book.fileName, book.version); document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       await onBooks();
       setCands(null);

@@ -33,6 +33,7 @@ import { buildCatalog, sectionOf, type Catalog, type CatalogSheet } from '../../
 import { rollWorkbook, type RollReport } from '../../lib/gwpRoll';
 import { assembleWorkbook, type AssembleReport } from '../../lib/gwpAssemble';
 import { tabStateOf } from '../../lib/xlsxMark';
+import { readStamp, staleWarning, versionedName } from '../../lib/gwpStamp';
 import NewEngagementModal from '../dsd/NewEngagementModal';
 import { safeName, download } from '../dsd/dsdUi';
 import GwpTemplatesCard from './GwpTemplatesCard';
@@ -175,6 +176,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   // 체험 계정은 시연용 건에서만 저장(서버 0168 과 같은 선). 표준양식·절차·새 건은 못 고친다.
   const canWrite = canWriteBase && (!sandbox || !!picked?.isDemo);
   const canWriteShared = canWriteBase && !sandbox;
+  // ⚙ 기준표(표준양식·표준 절차·조서 규칙)는 전 회사가 함께 쓰는 기준 — 고치기는 최고관리자만(팀원 UI 점검 ⑥, 2026-12-05, 마이그 0223).
+  const canEditStd = canWriteShared && role === 'superuser';
   const years = useMemo(() => [...new Set(engs.map((e) => e.fy))].sort((a, b) => b - a), [engs]);
   const fy = fyAt ?? years[0] ?? defaultAuditFy();
   // 가나다 순(사용자 2026-10-01).
@@ -354,7 +357,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const name = `일반조서_${safeName(picked.entityName)}_FY${picked.fy}_이월본.xlsx`;
       const book = await addBook(picked.id, '이월본', { name, bytes: outBytes }, outCat,
         `${source} + ${tpl.fy} ${tpl.basis} 양식${pick.replace?.length ? ` · 갈아끼움 ${pick.replace.join(',')}` : ''}${pick.addCodes?.length ? ` · 넣음 ${pick.addCodes.join(',')}` : ''}${smallNote}`);
-      download(outBytes, name, XLSX);
+      download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setReport(r.report);
       setPickReplace(new Set()); setPickAdd(new Set());
@@ -402,7 +405,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const bytes = zip(uf);
       const book = await addBook(picked.id, '작업중', { name: latest.fileName, bytes }, buildCatalog(readWorkbook(bytes)),
         `소규모 짝 정리 — ${sr.done.map((d) => `${d.small} 보임·${d.plain} 숨김(작년 값 ${d.moved}칸 옮김)`).join(' · ')}${sr.hidden.length ? ` · 숨김 ${sr.hidden.join(',')}` : ''}`);
-      download(bytes, book.fileName, XLSX);
+      download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setMsg(`소규모 짝을 정리해 v${book.version}을 만들고 내려받았습니다 — ${sr.done.map((d) => d.small).join(', ')} 을 쓰고 일반 양식 ${[...sr.done.map((d) => d.plain), ...sr.hidden].join(', ')} 은 숨겼습니다(지우지 않음).`);
     } catch (e) { setErr(e instanceof Error ? e.message : '정리하지 못했습니다.'); } finally { setBusy(''); }
@@ -419,7 +422,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const bytes = zip(uf);
       const book = await addBook(picked.id, '작업중', { name: latest.fileName, bytes }, buildCatalog(readWorkbook(bytes)),
         `일반 → 소규모 정리 — ${tr.done.map((d) => `${d.to}(←${d.plain}, 작년 값 ${d.moved}칸)`).join(' · ')}${tr.hidden.length ? ` · 숨김 ${tr.hidden.join(',')}` : ''}`);
-      download(bytes, book.fileName, XLSX);
+      download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setMsg(`v${book.version}을 만들고 내려받았습니다 — 일반 시트 ${tr.done.length}장을 소규모 양식 시트로 바꾸고 일반 시트는 숨겼습니다(지우지 않음). 1차 확정을 하면 웹 조서 값이 소규모 시트에 들어갑니다.`);
     } catch (e) { setErr(e instanceof Error ? e.message : '정리하지 못했습니다.'); } finally { setBusy(''); }
@@ -436,7 +439,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const bytes = zip(uf);
       const book = await addBook(picked.id, '작업중', { name: latest.fileName, bytes }, buildCatalog(readWorkbook(bytes)),
         `소규모 → ${year.auditBasis} 정리 — ${lr.done.map((d) => `${d.to}${d.small ? `(←${d.small}, 작년 값 ${d.moved}칸)` : '(새로)'}`).join(' · ')}`);
-      download(bytes, book.fileName, XLSX);
+      download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setMsg(`v${book.version}을 만들고 내려받았습니다 — 소규모 시트 ${lr.done.filter((d) => d.small).length}장을 ${year.auditBasis} 양식 시트로 바꾸고 소규모 시트는 숨겼습니다(지우지 않음). 1차 확정을 다시 하면 웹 조서 값이 새 시트에 들어갑니다.`);
     } catch (e) { setErr(e instanceof Error ? e.message : '정리하지 못했습니다.'); } finally { setBusy(''); }
@@ -453,7 +456,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const r = addPapers(await fileBytes(latest.storagePath), pick, t.files, year.partner);
       const book = await addBook(picked.id, '작업중', { name: latest.fileName, bytes: r.bytes }, buildCatalog(readWorkbook(r.bytes)),
         `올해 양식에서 조서 넣음 — ${r.added.join(', ')}`);
-      download(r.bytes, book.fileName, XLSX);
+      download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setMsg(`v${book.version}을 만들고 내려받았습니다 — ${r.added.length}개 조서(${r.added.join(', ')})를 올해 양식에서 넣었습니다(빨간 탭, 조서 번호 순서 자리).`);
     } catch (e) { setErr(e instanceof Error ? e.message : '넣지 못했습니다.'); } finally { setBusy(''); }
@@ -468,7 +471,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       if (!sortSheetsByCode(uf)) { setMsg('이미 조서 번호 순서입니다.'); return; }
       const bytes = zip(uf);
       const book = await addBook(picked.id, '작업중', { name: latest.fileName, bytes }, buildCatalog(readWorkbook(bytes)), '시트 차례를 조서 번호 순서로');
-      download(bytes, book.fileName, XLSX);
+      download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setMsg(`v${book.version}을 만들고 내려받았습니다 — 시트를 조서 번호 순서로 늘어놓았습니다(내용은 그대로).`);
     } catch (e) { setErr(e instanceof Error ? e.message : '정리하지 못했습니다.'); } finally { setBusy(''); }
@@ -487,7 +490,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const name = `일반조서_${safeName(picked.entityName)}_FY${picked.fy}_초도.xlsx`;
       const cat = buildCatalog(readWorkbook(r.bytes));
       const book = await addBook(picked.id, '이월본', { name, bytes: r.bytes }, cat, `${tpl.fy} ${tpl.basis} 양식으로 새로 지음(초도)`);
-      download(r.bytes, name, XLSX);
+      download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setAssembled(r.report);
       setMsg(`양식으로 새 워크북 v${book.version}을 지어 올리고 내려받았습니다 — 조서 시트 ${r.report.added.length}장.`);
@@ -511,6 +514,9 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
         && !picked.entityName.replace(/\s|주식회사|㈜|\(주\)/g, '').includes(cat.company.replace(/\s|주식회사|㈜|\(주\)/g, ''))) {
         throw new Error(`표지의 회사명이 「${cat.company}」입니다 — 고른 작업 건(${picked.entityName})과 다릅니다.`);
       }
+      // 옛 판에서 받은 파일인가 — 그 뒤 판에서 바뀐 것이 빠진다(팀원 UI 점검 ①, 2026-12-05).
+      const stale = staleWarning(readStamp(bytes), picked.id, latest, books);
+      if (stale && !confirm(stale)) { setMsg('올리지 않았습니다 — 판 기록에서 지금 판을 내려받아 거기에 고친 뒤 올리세요.'); return; }
       const book = await addBook(picked.id, asFinal ? '최종본' : '작업중', { name: f.name, bytes }, cat);
       setBooks(await listBooks(picked.id));
       // 📎 엑셀로 넘긴 조서에 붙인 별도조서 — 앞 판에 없던 시트를 알려 준다.
@@ -582,9 +588,9 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
         </div>
       )}
 
-      {sub === 'tpl' && <GwpTemplatesCard templates={templates} onChange={() => load(pickedId ?? undefined)} />}
-      {sub === 'proc' && <GwpProcStdCard canWrite={canWriteShared} />}
-      {sub === 'rule' && <GwpRulesCard canWrite={canWriteShared} />}
+      {sub === 'tpl' && <GwpTemplatesCard templates={templates} canWrite={canEditStd} onChange={() => load(pickedId ?? undefined)} />}
+      {sub === 'proc' && <GwpProcStdCard canWrite={canEditStd} />}
+      {sub === 'rule' && <GwpRulesCard canWrite={canEditStd} />}
       {sub === 'qc' && <GwpQcBoard canWrite={canWriteShared} />}
 
       {sub === 'work' && (
@@ -1024,7 +1030,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     partner={year.partner} author={year.authorDefault} onBooks={onBooks} setMsg={setMsg} setErr={setErr}
                     tools={<GwpMarksCard key={`m-${latest.id}:${no}`} stage={no} engagementId={picked.id} latest={latest} basis={year.auditBasis} fy={picked.fy} partner={year.partner} canWrite={canWrite}
                       onBooks={onBooks} setMsg={setMsg} setErr={setErr} />}
-                    after={<GwpLobbyCard key={`l-${latest.id}`} book={latest} company={picked.entityName} fy={picked.fy} setMsg={setMsg} setErr={setErr} />} />
+                    after={<GwpLobbyCard key={`l-${latest.id}:${no}`} book={latest} company={picked.entityName} fy={picked.fy} stage={no} canWrite={canWrite}
+                      onUploaded={(n, on) => setLobbyUp((p) => (on ? [...new Set([...p, n])] : p.filter((x) => x !== n)))} setMsg={setMsg} setErr={setErr} />} />
                 );
               })()}
 
@@ -1054,7 +1061,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                                 <td style={{ color: 'var(--ink-3)' }}>{b.createdAt.slice(0, 10)}</td>
                                 <td style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-0)' }}>{b.uploadedEmail ?? ''}</td>
                                 <td style={{ whiteSpace: 'nowrap' }}>
-                                  <button className="btn-sm" onClick={() => void downloadFile(b.storagePath, b.fileName).catch((e) => setErr(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>내려받기</button>{' '}
+                                  <button className="btn-sm" onClick={() => void downloadFile(b.storagePath, versionedName(b.fileName, b.version)).catch((e) => setErr(e instanceof Error ? e.message : '내려받지 못했습니다.'))}>내려받기</button>{' '}
                                   {canWrite && b.kind !== '최종본' && <button className="btn-sm" onClick={() => void markFinal(b)}>최종본으로</button>}
                                 </td>
                               </tr>
