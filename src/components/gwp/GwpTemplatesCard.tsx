@@ -50,7 +50,7 @@ export default function GwpTemplatesCard(
   return (
     <div className="card">
       <div className="chdr">
-        ② 표준양식
+        표준양식
         <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>한공회 배포 묶음 — 연도·기준마다 한 벌</span>
       </div>
       <div style={{ fontSize: 'var(--fs-2)', color: 'var(--ink-2)', lineHeight: 1.7, marginBottom: 10 }}>

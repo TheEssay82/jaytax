@@ -6,7 +6,7 @@
 //     [N차 확정]이 그 단계 조서를 한 번에 엑셀에 써 넣어 **판을 하나만** 만든다. 그 판이 확정본이다.
 //   · 「엑셀과 다름이 계속 뜹니다」 — 없앴다(웹에서 고치면 옛 판과 다른 게 당연하다).
 //   · FY2026 건에 FY2025 정산표를 올린 실수 — 파일마다 몇 년 것인지 크게 보이고, 해가 다르면 막고 쓰지 않는다.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Engagement } from '../../lib/dsdApi';
 import { fileBytes, downloadFile, fmtKb, listBooks, addBook, borrowedBooks, type GwpBook, type GwpTemplate } from '../../lib/gwpApi';
 import { readWorkbook } from '../../lib/xlsxRead';
@@ -29,6 +29,8 @@ import { STAGE_SERIES, stagePapers, closeStage, planDate } from '../../lib/gwpSt
 import type { Paper2110 } from '../../lib/gwpPaper2110';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const STEP_H = { fontWeight: 700, color: 'var(--navy)', fontSize: 'var(--fs-2)', margin: '12px 0 6px', paddingTop: 8, borderTop: '1px solid var(--rule)' } as const;
+const STEP_D = { fontWeight: 400, color: 'var(--ink-3)', fontSize: 'var(--fs-1)' } as const;
 
 type Props = {
   eng: Engagement;
@@ -41,9 +43,13 @@ type Props = {
   /** 판이 늘었을 수 있다 — 부모가 판 목록을 다시 읽는다 */ onBooks: () => Promise<void>;
   setMsg: (m: string | null) => void;
   setErr: (m: string | null) => void;
+  /** 한 단계만 — 일반조서 화면이 단계별 탭이 됐다(사용자 2026-12-04 「메뉴를 직관적으로」). 없으면 세 단계 모두. */
+  only?: StageNo;
+  /** ② 엑셀 손보기 — 웹 조서 목록과 확정 사이에 끼운다(only 일 때) */ tools?: ReactNode;
+  /** ③ 확정 뒤 — Audit Lobby 올리기 등(only 일 때) */ after?: ReactNode;
 };
 
-export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partner, author, onBooks, setMsg, setErr }: Props) {
+export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partner, author, onBooks, setMsg, setErr, only, tools, after }: Props) {
   const [papers, setPapers] = useState<Map<string, PaperRow>>(new Map());
   const [events, setEvents] = useState<StageEvent[]>([]);
   const [files, setFiles] = useState<EngFile[]>([]);
@@ -228,9 +234,9 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
   return (
     <div className="card">
       <div className="chdr">
-        단계 진행
+        {only ? `${STAGES[only - 1].label}` : '단계 진행'}
         <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>
-          {now ? `지금은 ${STAGES[now - 1].label} · ${STAGES[now - 1].when}` : '3차 확정까지 마쳤습니다'}
+          {only ? STAGES[only - 1].when : now ? `지금은 ${STAGES[now - 1].label} · ${STAGES[now - 1].when}` : '3차 확정까지 마쳤습니다'}
         </span>
         <span style={{ marginLeft: 'auto', fontSize: 'var(--fs-1)', color: 'var(--ink-2)', display: 'flex', gap: 10, alignItems: 'center' }}
           title="최신 판의 조서 시트 탭 색 — 빨강 손 안 댐 · 노랑 수정함 · 초록 확인·새로 넣을 것 없음">
@@ -240,9 +246,9 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
       </div>
 
       {/* 자료함 — 단계 순서대로 */}
-      <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginBottom: 4 }}>📁 자료함 — 파일마다 몇 년 것인지 보입니다. 이 작업 건(FY{eng.fy})과 맞지 않는 파일은 쓰지 않습니다.</div>
+      <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginBottom: 4 }}>📁 {only ? '이 단계 자료' : '자료함'} — 파일마다 몇 년 것인지 보입니다. 이 작업 건(FY{eng.fy})과 맞지 않는 파일은 쓰지 않습니다.</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8, marginBottom: 12 }}>
-        {FILE_KINDS.filter((k) => k.kind !== '당기DSD').map((k) => {
+        {FILE_KINDS.filter((k) => k.kind !== '당기DSD' && (!only || k.stage === only)).map((k) => {
           const use = latestFile(files, k.kind, eng.fy);
           // 전기 재무제표(회사 제시)는 재무상태표·손익계산서가 따로 온다 — 해가 맞는 것을 모두 쓴다(priorFsFiles). 한 번에 여럿 고른다.
           const many = k.kind === '전기FS';
@@ -299,7 +305,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
 
       {/* 세 단계 */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
-        {STAGES.map((st) => {
+        {STAGES.filter((st) => !only || st.no === only).map((st) => {
           const s = states[st.no - 1];
           const mine = rows.filter((w) => w.stage === st.no);
           const blockers = confirmBlockers(st.no, states, rows.filter((w) => w.def));
@@ -317,6 +323,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               </div>
               {due[st.no] && !s.confirmed && <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginBottom: 4 }}>📅 {due[st.no]} 전까지</div>}
               {s.reopenReason && !s.confirmed && <div style={{ fontSize: 'var(--fs-0)', color: 'var(--warn)', marginBottom: 4 }}>확정 취소됨 — {s.reopenReason}</div>}
+              {only && <div style={STEP_H}>① 웹 조서 확인 <span style={STEP_D}>— [열기] → 고치고 「확인」</span></div>}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
                 {mine.map((w) => (
                   <div key={w.code} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-1)', opacity: w.def ? 1 : 0.55 }} title={w.note}>
@@ -327,6 +334,8 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                   </div>
                 ))}
               </div>
+              {only && tools && <><div style={STEP_H}>② 엑셀 손보기 <span style={STEP_D}>— 작년 날짜·연도·숫자 맞추기, 체크·문구 넣기(새 판이 생깁니다)</span></div>{tools}</>}
+              {only && <div style={STEP_H}>{after ? '③ 확정·올리기' : '③ 확정'} <span style={STEP_D}>— 웹 조서를 엑셀에 반영해 고정하거나, 엑셀에서 고친 판을 그대로 확정</span></div>}
               <div style={{ marginTop: 8 }}>
                 {s.confirmed ? (
                   canWrite && (reopen?.stage === st.no ? (
@@ -360,6 +369,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                   </>
                 )}
               </div>
+              {only && after}
             </div>
           );
         })}

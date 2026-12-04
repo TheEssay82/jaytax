@@ -26,11 +26,12 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const RULES = '__rules__';
 const PLAN = '__plan__';
 
-export default function GwpMarksCard({ engagementId, latest, basis, fy, partner, canWrite, onBooks, setMsg, setErr }: {
+export default function GwpMarksCard({ engagementId, latest, basis, fy, partner, stage, canWrite, onBooks, setMsg, setErr }: {
   engagementId: string;
   /** 조서 양식 기준(gwp_year) — 규칙을 고른다 */ basis: string | null;
   fy: number;
   /** 당기 업무수행이사(gwp_year.partner) — TPE 토의참여자 */ partner: string | null;
+  /** 어느 단계 화면에 놓였나 — 기본 출처·묶음을 그 단계에 맞춘다(1차 = 계획단계 맞추기 · 1000·2000) */ stage?: 1 | 2 | 3;
   latest: GwpBook;
   canWrite: boolean;
   onBooks: () => Promise<void>;
@@ -40,7 +41,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
   const [open, setOpen] = useState(false);
   const [sources, setSources] = useState<BookSource[] | null>(null);
   const [pick, setPick] = useState('');
-  const [secs, setSecs] = useState<Set<string>>(new Set(['1', '2']));
+  const [secs, setSecs] = useState<Set<string>>(new Set(stage === 2 ? ['3'] : stage === 3 ? ['3', '8'] : ['1', '2']));
   const [cands, setCands] = useState<MarkCandidate[] | null>(null);
   const [on, setOn] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
@@ -50,8 +51,8 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
 
   useEffect(() => {
     if (!open || sources) return;
-    void bookSources(engagementId).then((s) => { setSources(s); setPick(RULES); }).catch((e) => setErr(e instanceof Error ? e.message : '다른 회사 판을 읽지 못했습니다.'));
-  }, [open, sources, engagementId, setErr]);
+    void bookSources(engagementId).then((s) => { setSources(s); setPick(stage === 1 ? PLAN : RULES); }).catch((e) => setErr(e instanceof Error ? e.message : '다른 회사 판을 읽지 못했습니다.'));
+  }, [open, sources, engagementId, setErr, stage]);
 
   const byRules = pick === RULES;
   const byPlan = pick === PLAN;
@@ -155,8 +156,8 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
   return (
     <div style={{ marginTop: 14, padding: 10, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface-2)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <b style={{ fontSize: 'var(--fs-2)' }}>☑ 체크·문구 가져오기 — 조서 규칙 · 다른 회사 조서</b>
-        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>— 같은 양식 문장의 「[ V ]」·괄호 속·덧붙인 글을, 아직 손대지 않은 칸에만</span>
+        <b style={{ fontSize: 'var(--fs-2)' }}>{stage === 1 ? '📅 계획단계 맞추기 · ☑ 체크·문구 가져오기' : '☑ 체크·문구 가져오기 — 조서 규칙 · 다른 회사 조서'}</b>
+        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>— 후보를 보고 고른 칸만 넣습니다</span>
         <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setOpen((v) => !v)}>{open ? '접기' : '열기'}</button>
       </div>
       {open && (

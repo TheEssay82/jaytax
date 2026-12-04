@@ -64,7 +64,7 @@ function readQA(sheet: SheetData): PaperQA {
 
 function writeQA(sheet: SheetData, d: PaperQA): CellEdit[] {
   const L = layoutQA(sheet);
-  if (!L.items.length) throw new Error('「-상기 파악한 내용의 기재 …」 줄을 찾지 못했습니다 — 소규모 양식 시트가 맞는지 보세요(① 올해 파일의 소규모 짝 정리).');
+  if (!L.items.length) throw new Error('「-상기 파악한 내용의 기재 …」 줄을 찾지 못했습니다 — 소규모 양식 시트가 맞는지 보세요(「준비」의 소규모 짝 정리).');
   const was = readQA(sheet);
   const e: CellEdit[] = [];
   L.items.forEach(({ q, detail }, i) => {

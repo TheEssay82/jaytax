@@ -47,7 +47,7 @@ export default function GwpRulesCard({ canWrite }: { canWrite: boolean }) {
     } catch (e) { setErr(e instanceof Error ? e.message : '저장하지 못했습니다.'); } finally { setBusy(false); }
   }
   async function remove(r: PaperRule) {
-    if (!r.id || !confirm(`${r.code} ${r.title ?? ''} 규칙을 지울까요?\n③ 엑셀 조서 현황의 규칙 표시와 고정 문구가 사라집니다.`)) return;
+    if (!r.id || !confirm(`${r.code} ${r.title ?? ''} 규칙을 지울까요?\n조서 현황의 규칙 표시와 고정 문구가 사라집니다.`)) return;
     setBusy(true); setErr(null);
     try { await deletePaperRule(r.id); await load(); setMsg(`${r.code} 규칙을 지웠습니다.`); setEdit(null); }
     catch (e) { setErr(e instanceof Error ? e.message : '지우지 못했습니다.'); } finally { setBusy(false); }
@@ -65,7 +65,7 @@ export default function GwpRulesCard({ canWrite }: { canWrite: boolean }) {
 
   return (
     <div className="card">
-      <div className="chdr">④ 조서 규칙 <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>— 조서마다 단계·갱신유형·적용조건·고정 문구. ③ 엑셀 조서 현황과 「📌 JAYTAX 조서 규칙」이 씁니다.</span></div>
+      <div className="chdr">조서 규칙 <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>— 조서마다 단계·갱신유형·적용조건·고정 문구. 조서 현황과 「📌 JAYTAX 조서 규칙」이 씁니다.</span></div>
       {err && <div className="alert-w">{err}</div>}
       {msg && <div className="alert-s" style={{ fontSize: 'var(--fs-2)' }}>{msg}</div>}
       <div className="sbar">

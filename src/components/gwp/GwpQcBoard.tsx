@@ -106,7 +106,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
 
   return (
     <div className="card">
-      <div className="chdr">⑤ 계획조서 진행 <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>— 2000번대까지 필수 조서 작성 + Audit Lobby 업로드(품질관리실 확인, FY{fy} 기한 {fy + 1}-01-20)</span></div>
+      <div className="chdr">품질관리실 진행 — 계획조서 <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>— 2000번대까지 필수 조서 작성 + Audit Lobby 업로드(품질관리실 확인, FY{fy} 기한 {fy + 1}-01-20)</span></div>
       {err && <div className="alert-w">{err}</div>}
       {msg && <div className="alert-s" style={{ fontSize: 'var(--fs-2)' }}>{msg}</div>}
       <div className="sbar">

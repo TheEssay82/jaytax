@@ -81,7 +81,7 @@ export default function GwpProcStdCard({ canWrite }: { canWrite: boolean }) {
 
   return (
     <div className="card">
-      <div style={{ fontWeight: 700, marginBottom: 4 }}>③ 표준 절차 <span style={{ fontWeight: 400, color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>— 2120A 주요 감사절차(K열)</span></div>
+      <div style={{ fontWeight: 700, marginBottom: 4 }}>표준 절차 <span style={{ fontWeight: 400, color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>— 2120A 주요 감사절차(K열)</span></div>
       <div style={{ fontSize: 'var(--fs-2)', color: 'var(--ink-2)', lineHeight: 1.7, marginBottom: 8 }}>
         2120A 에서 <b>Material</b>(잔액 {'>'} 2700A-2 중요성) · <b>Unexpected</b>(증감 {'>'} 중요성×90%)가 뜬 줄은 주요 감사절차를 적어야 합니다.
         [표준 절차 넣기]는 이 표에서 <b>공통 + 그 회사 업종</b> 줄만 골라 ①②③ 으로 잇습니다 — 업종 줄은 그 업종 회사에만 붙습니다.

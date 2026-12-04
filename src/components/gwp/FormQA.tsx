@@ -11,7 +11,7 @@ export default function FormQA({ value, onChange, readOnly, draft, fs, author }:
   author: string | null;
 }) {
   if (!value.items.length) {
-    return <div style={{ color: 'var(--warn)' }}>이 시트에서 「-상기 파악한 내용의 기재 …」 줄을 찾지 못했습니다 — ① 올해 파일의 「소규모 짝 정리」를 먼저 하세요.</div>;
+    return <div style={{ color: 'var(--warn)' }}>이 시트에서 「-상기 파악한 내용의 기재 …」 줄을 찾지 못했습니다 — 「준비」의 「소규모 짝 정리」를 먼저 하세요.</div>;
   }
   const set = (i: number, p: Partial<QaItem>) => onChange({ ...value, items: value.items.map((x, j) => (j === i ? { ...x, ...p, draft: false } : x)) });
   const keeper = value.keeper ?? null;

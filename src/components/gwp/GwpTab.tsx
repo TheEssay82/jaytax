@@ -49,6 +49,8 @@ import { listProgress } from '../../lib/gwpStageApi';
 import { progressOf, PROGRESS, type StageNo } from '../../lib/gwpStage';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+type View = 'prep' | 's1' | 's2' | 's3' | 'final' | 'status';
+const STAGE_VIEW: Record<StageNo, View> = { 1: 's1', 2: 's2', 3: 's3' };
 
 // 상태는 **시트 탭 색**으로 읽는다 — 사무소 관행(사용자 2026-09-27): 빨강 = 올해 아직 손 안 댐 · 노랑 = 수정함 ·
 // 초록 = 확인했고 새로 넣을 것 없음. 탭 색이 없는 옛 파일만 머리의 작성자·일자로 짐작한다.
@@ -126,8 +128,11 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [pickAdd, setPickAdd] = useState<Set<string>>(new Set());
   /** 이월 결과에서 「다른 문구」를 펼친 시트 */
   const [openDiff, setOpenDiff] = useState<string | null>(null);
-  // 화면 순서 — ① 올해 파일 → ② 단계 진행 → ③ 엑셀 조서 현황(사용자 2026-09-27 「순서와 UI 를 직관적으로」).
-  const [view, setView] = useState<'file' | 'stage' | 'status'>('file');
+  // 화면 순서 — 감사 진행 순서대로: 준비 → 계획단계(1차) → 중간(2차) → 기말(3차) → 최종본(사용자 2026-12-04 「메뉴를 직관적으로」).
+  // 판 기록(final)·조서 현황(status)은 단계가 아니라 언제든 보는 자료 — 오른쪽 위 버튼.
+  const [view, setView] = useState<View>('prep');
+  const [gearOpen, setGearOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [rollDetail, setRollDetail] = useState(false);
   const [statusFilter, setStatusFilter] = useState<Status | 'all'>('all');
   // 거래처 목록 — 진행 정도(세팅·판·확정 단계)와 접기(사용자 2026-10-01 「선택하면 나머지는 사라지고 접히게」).
@@ -175,6 +180,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const inYear = useMemo(() => engs.filter((e) => e.fy === fy).sort((a, b) => a.entityName.localeCompare(b.entityName, 'ko')), [engs, fy]);
   const progOf = (id: string) => { const p = progressBy.get(id); return progressOf(yearsBy.has(id), p?.books ?? 0, p?.confirmed ?? []); };
   const year = picked ? yearsBy.get(picked.id) ?? null : null;
+  const confirmedHere: StageNo[] = picked ? progressBy.get(picked.id)?.confirmed ?? [] : [];
   // 표준양식은 **조서 양식 기준**으로 고른다(재무제표 회계기준이 아니다).
   const tpl = useMemo(() => (picked && year ? templates.find((t) => t.fy === picked.fy && t.basis === year.auditBasis) ?? null : null), [templates, picked, year]);
   const latest = books[0] ?? null;
@@ -213,8 +219,12 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   // 방금 이월·새로 만들었으면(report·assembled) ① 에 머물러 요약을 보인다.
   const justMade = !!report || !!assembled;
   useEffect(() => {
-    if (justMade) { setView('file'); return; }
-    setView(hasBook ? 'stage' : 'file'); setRollDetail(false); setStatusFilter('all');
+    if (justMade) { setView('prep'); return; }
+    // 판이 있으면 아직 확정하지 않은 첫 단계부터(셋 다 확정이면 최종본)
+    const done = (pickedId && progressBy.get(pickedId)?.confirmed) || [];
+    const next = ([1, 2, 3] as StageNo[]).find((n) => !done.includes(n));
+    setView(hasBook ? (next ? STAGE_VIEW[next] : 'final') : 'prep'); setRollDetail(false); setStatusFilter('all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedId, hasBook, justMade]);
 
   /** 세팅 대화에 쓸 것 — 전기 건의 세팅과 감사계약의 담당회계사. */
@@ -523,19 +533,29 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             {picked ? `${picked.entityName} · FY${picked.fy} ${picked.scope} · 조서 ${year ? AUDIT_BASIS_LABEL[year.auditBasis] : '세팅 전'}` : '작업 건을 고르세요'}
           </span>
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-            <button className={`btn-sm${sub === 'work' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('work')}>① 작업 건·조서</button>
-            <button className={`btn-sm${sub === 'tpl' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('tpl')}>② 표준양식 ({templates.length})</button>
-            <button className={`btn-sm${sub === 'proc' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('proc')} title="2120A 주요 감사절차(K열) 표준">③ 표준 절차</button>
-            <button className={`btn-sm${sub === 'rule' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('rule')} title="조서마다 단계·갱신유형·적용조건·고정 문구">④ 조서 규칙</button>
-            <button className={`btn-sm${sub === 'qc' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('qc')} title="담당이사 회사별 계획조서(2000번대) 작성·Audit Lobby 업로드 — 품질관리실 확인">⑤ 계획조서 진행</button>
+            <button className={`btn-sm${sub === 'work' ? ' btn-sm-navy' : ''}`} onClick={() => { setSub('work'); setGearOpen(false); }}>회사별 조서</button>
+            <button className={`btn-sm${sub === 'qc' ? ' btn-sm-navy' : ''}`} onClick={() => { setSub('qc'); setGearOpen(false); }} title="담당이사 회사별 계획조서(2000번대) 작성·Audit Lobby 업로드 — 품질관리실 확인">품질관리실 진행</button>
+            <button className={`btn-sm${['tpl', 'proc', 'rule'].includes(sub) ? ' btn-sm-navy' : ''}`} onClick={() => setGearOpen((v) => !v)} title="표준양식 · 표준 절차 · 조서 규칙 — 1년에 몇 번 고치는 기준표">⚙ 기준표 {gearOpen ? '▴' : '▾'}</button>
+            <button className="btn-sm" onClick={() => setHelpOpen((v) => !v)} title="이 화면 쓰는 법">?</button>
             {canWriteShared && <button className="btn-sm" onClick={() => setAdding(true)}>+ 새 건 만들기</button>}
           </span>
         </div>
-        <div style={{ fontSize: 'var(--fs-2)', color: 'var(--ink-2)', lineHeight: 1.7 }}>
-          <b>① 올해 파일</b>(작년 조서를 이어 이월본) → <b>② 단계 진행</b>(1차 중간감사 전 · 2차 중간감사 후 · 3차 기말감사 완료 후 — 웹 조서를 확인하고 확정)
-          → <b>③ 엑셀 조서 현황</b>(탭 색으로 진행 보기) → <b>④ 최종본</b>. 회사를 고르면 순서가 위에 보입니다.
-          <span style={{ color: 'var(--ink-3)' }}> 조서 파일은 판이 쌓일 뿐 지우지 않습니다(외부감사법 제19조). 감사팀만 봅니다.</span>
-        </div>
+        {gearOpen && (
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 'var(--fs-1)', marginBottom: 6 }}>
+            <span style={{ color: 'var(--ink-3)' }}>⚙ 기준표 —</span>
+            <button className={`btn-sm${sub === 'tpl' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('tpl')}>표준양식 ({templates.length})</button>
+            <button className={`btn-sm${sub === 'proc' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('proc')} title="2120A 주요 감사절차(K열) 표준">표준 절차</button>
+            <button className={`btn-sm${sub === 'rule' ? ' btn-sm-navy' : ''}`} onClick={() => setSub('rule')} title="조서마다 단계·갱신유형·적용조건·고정 문구">조서 규칙</button>
+          </div>
+        )}
+        {helpOpen && (
+          <div style={{ fontSize: 'var(--fs-2)', color: 'var(--ink-2)', lineHeight: 1.7 }}>
+            회사를 고르면 감사 순서대로 <b>준비</b>(세팅·이월본) → <b>계획단계(1차)</b> → <b>중간(2차)</b> → <b>기말(3차)</b> → <b>최종본</b>이 보입니다.
+            단계마다 같은 세 칸 — <b>① 웹 조서 확인</b> · <b>② 엑셀 손보기</b>(계획단계 맞추기·체크·문구) · <b>③ 확정·올리기</b>(N차 확정 또는 엑셀 판 그대로 확정 → Audit Lobby).
+            엑셀에서 고친 파일은 오른쪽 위 <b>「채운 파일 올리기」</b>로 올리면 새 판이 됩니다. <b>판 기록</b>·<b>조서 현황</b>(시트 탭 색)은 언제든 오른쪽 위에서.
+            <span style={{ color: 'var(--ink-3)' }}> 조서 파일은 판이 쌓일 뿐 지우지 않습니다(외부감사법 제19조). 감사팀만 봅니다.</span>
+          </div>
+        )}
       </div>
 
       {err && <div className="card" style={{ color: 'var(--bad)', background: 'var(--bad-bg)' }}>{err}</div>}
@@ -650,74 +670,66 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     조서는 「{AUDIT_BASIS_LABEL[year.auditBasis]}」인데 주석·DSD 의 재무제표 회계기준은 「{picked.basis}」입니다 — 둘 중 하나를 확인하세요.
                   </div>
                 )}
-                {/* 진행 순서 — 눌러서 그 칸으로 */}
+                {/* 진행 순서 — 감사 순서대로, 눌러서 그 화면으로(사용자 2026-12-04) */}
                 <div style={{ display: 'flex', gap: 6, alignItems: 'stretch', flexWrap: 'wrap' }}>
                   {([
-                    { k: 'file' as const, n: '①', t: '올해 파일', d: latest ? `v${latest.version} ${latest.kind} · 판 ${books.length}개` : '이월본을 만드세요', done: !!latest },
-                    { k: 'stage' as const, n: '②', t: '단계 진행', d: latest ? '1차 → 2차 → 3차 확정' : '올해 파일부터', done: false },
-                    { k: 'status' as const, n: '③', t: '엑셀 조서 현황', d: latest ? `🔴 ${(counts['손 안 댐'] ?? 0)} · 🟡 ${(counts['수정함'] ?? 0)} · 🟢 ${(counts['변경 없음'] ?? 0)}` : '-', done: false },
+                    { k: 'prep' as const, t: '준비', d: latest ? `v${latest.version} · 세팅·이월본` : '세팅 → 이월본', done: !!latest, off: false },
+                    ...([1, 2, 3] as StageNo[]).map((n) => ({
+                      k: STAGE_VIEW[n], t: ['계획단계(1차)', '중간(2차)', '기말(3차)'][n - 1],
+                      d: confirmedHere.includes(n) ? '확정함' : ['1000·2000번대 · 중간감사 전', '중간감사 후', '기말감사 완료 후'][n - 1],
+                      done: confirmedHere.includes(n), off: !latest || !year,
+                    })),
+                    { k: 'final' as const, t: '최종본', d: final ? `v${final.version} · 내년 이월은 이 판에서` : '감사 끝나면 마지막 판을', done: !!final, off: !latest },
                   ]).map((s, i) => (
                     <Fragment key={s.k}>
                       {i > 0 && <span style={{ alignSelf: 'center', color: 'var(--ink-4)' }}>→</span>}
-                      <button onClick={() => setView(s.k)} disabled={s.k !== 'file' && !latest} style={{
-                        flex: '1 1 180px', textAlign: 'left', cursor: s.k !== 'file' && !latest ? 'default' : 'pointer', fontFamily: 'inherit',
-                        border: `1.5px solid ${view === s.k ? 'var(--navy)' : 'var(--rule)'}`, background: view === s.k ? 'var(--navy-bg)' : '#fff',
-                        borderRadius: 10, padding: '8px 12px', opacity: s.k !== 'file' && !latest ? 0.5 : 1,
+                      <button onClick={() => setView(s.k)} disabled={s.off} style={{
+                        flex: '1 1 120px', textAlign: 'left', cursor: s.off ? 'default' : 'pointer', fontFamily: 'inherit',
+                        border: `1.5px solid ${view === s.k ? 'var(--navy)' : 'var(--rule)'}`, background: view === s.k ? 'var(--navy-bg)' : s.done ? 'var(--good-bg)' : '#fff',
+                        borderRadius: 10, padding: '7px 10px', opacity: s.off ? 0.5 : 1,
                       }}>
-                        <div style={{ fontWeight: 700, color: 'var(--navy)' }}>{s.n} {s.t}{s.done ? ' ✓' : ''}</div>
-                        <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 2 }}>{s.d}</div>
+                        <div style={{ fontWeight: 700, color: 'var(--navy)' }}>{s.t}{s.done ? ' ✓' : ''}</div>
+                        <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 2 }}>{s.d}</div>
                       </button>
                     </Fragment>
                   ))}
-                  <span style={{ alignSelf: 'center', color: 'var(--ink-4)' }}>→</span>
-                  <div style={{ flex: '0 1 170px', border: '1px dashed var(--rule)', borderRadius: 10, padding: '8px 12px', fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>
-                    <div style={{ fontWeight: 700, color: final ? 'var(--good)' : 'var(--ink-3)' }}>④ 최종본{final ? ` ✓ v${final.version}` : ''}</div>
-                    <div style={{ marginTop: 2 }}>{final ? '내년 이월은 이 판에서' : '감사 끝나면 ①의 판 목록에서'}</div>
-                  </div>
-                  {/* 정산표 — 📒 정산표 관리로 옮겼다(사용자 2026-10-05). 여기는 그 회사를 골라 둔 채 가는 바로가기. */}
-                  <button onClick={() => { pickEngagementFor(picked.id); onNavigate?.('wtb'); }} title="📒 정산표 관리에서 중간 이월 · 기말 갱신" style={{
-                    flex: '0 1 170px', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', marginLeft: 8,
-                    border: '1.5px solid var(--rule)', background: '#fff',
-                    borderRadius: 10, padding: '8px 12px',
-                  }}>
-                    <div style={{ fontWeight: 700, color: 'var(--navy)' }}>📒 정산표 ›</div>
-                    <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 2 }}>중간 이월 · 기말 갱신</div>
-                  </button>
                 </div>
-                {/* 판이 없어도 보인다 — 초도처럼 바깥에서 지은 파일을 첫 판으로 올린다(태양빛 2026-11-29 「채운 파일 올리기가 안 보인다」). */}
-                {(
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontSize: 'var(--fs-1)', flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--ink-3)' }}>
-                      {latest
-                        ? '엑셀에서 조서를 쓴 뒤에는 여기로 올리세요 — 새 판이 됩니다(별도조서를 붙였으면 새로 붙은 시트를 알려 드립니다).'
-                        : '올해 조서 파일을 바깥에서 만들었으면(초도 등) 여기로 올리세요 — 첫 판이 됩니다. 표지 회사명이 이 건과 같아야 합니다.'}
-                    </span>
-                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <label style={{ color: 'var(--ink-3)' }}>
-                        <input type="checkbox" checked={asFinal} onChange={(e) => setAsFinal(e.target.checked)} /> 최종본으로
-                      </label>
-                      <label className="btn-sm btn-sm-navy" style={{ cursor: canWrite && !busy ? 'pointer' : 'default', opacity: canWrite ? 1 : 0.5 }}>
-                        {busy === 'up' ? '올리는 중…' : '채운 파일 올리기'}
-                        <input type="file" accept=".xlsx" style={{ display: 'none' }} disabled={!canWrite || !!busy}
-                          onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
-                      </label>
-                    </span>
-                  </div>
-                )}
+                {/* 언제든 쓰는 것 — 채운 파일 올리기 · 판 기록 · 조서 현황 · 정산표 */}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontSize: 'var(--fs-1)', flexWrap: 'wrap' }}>
+                  <label className="btn-sm btn-sm-navy" style={{ cursor: canWrite && !busy ? 'pointer' : 'default', opacity: canWrite ? 1 : 0.5 }}
+                    title={latest
+                      ? '엑셀에서 조서를 쓴 뒤 여기로 올리세요 — 새 판이 됩니다(별도조서를 붙였으면 새로 붙은 시트를 알려 드립니다).'
+                      : '올해 조서 파일을 바깥에서 만들었으면(초도 등) 여기로 올리세요 — 첫 판이 됩니다. 표지 회사명이 이 건과 같아야 합니다.'}>
+                    {busy === 'up' ? '올리는 중…' : '⬆ 채운 파일 올리기'}
+                    <input type="file" accept=".xlsx" style={{ display: 'none' }} disabled={!canWrite || !!busy}
+                      onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
+                  </label>
+                  <label style={{ color: 'var(--ink-3)' }} title="올리는 파일을 바로 최종본으로">
+                    <input type="checkbox" checked={asFinal} onChange={(e) => setAsFinal(e.target.checked)} /> 최종본으로
+                  </label>
+                  <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                    <button className={`btn-sm${view === 'final' ? ' btn-sm-navy' : ''}`} disabled={!books.length} onClick={() => setView('final')}>🗂 판 기록 ({books.length})</button>
+                    <button className={`btn-sm${view === 'status' ? ' btn-sm-navy' : ''}`} disabled={!latest} onClick={() => setView('status')}
+                      title="지금 판의 시트 탭 색 — 빨강 손 안 댐 · 노랑 수정함 · 초록 변경 없음">
+                      조서 현황 🔴{counts['손 안 댐'] ?? 0} 🟡{counts['수정함'] ?? 0} 🟢{counts['변경 없음'] ?? 0}
+                    </button>
+                    <button className="btn-sm" onClick={() => { pickEngagementFor(picked.id); onNavigate?.('wtb'); }} title="📒 정산표 관리에서 중간 이월 · 기말 갱신">📒 정산표 ›</button>
+                  </span>
+                </div>
               </div>
 
               {/* 업무 폴더에서 가져오기 — 내가 담당회계사인 건만(사용자 2026-09-28). 다른 건은 직접 올리기. */}
               {/* 내 건 = 감사계약 담당회계사가 나, 또는 당기 세팅 작성자가 나(지정감사는 담당이 「법인(지정)」 — 윤성, 사용자 2026-09-28). */}
               {/* 세팅 전에도 보인다 — 폴더 연결·찾기는 세팅과 상관없다(사용자 2026-09-28 「어디인지 모르겠다」). 이월본만 세팅 뒤. */}
-              {(view === 'file' || view === 'stage') && !!profileName && (contractCpa === profileName || year?.authorDefault === profileName) && (
+              {view === 'prep' && !!profileName && (contractCpa === profileName || year?.authorDefault === profileName) && (
                 <GwpFolderCard key={`folder:${picked.id}`} eng={picked} canWrite={canWrite} canRoll={!!year && !!tpl && canWrite} hasBook={!!latest}
                   onRoll={(bytes, label) => rollFromBytes(bytes, label)} onMsg={(m) => setMsg(m)} />
               )}
 
-              {/* ① 올해 파일 ─────────────────────────────── */}
-              {view === 'file' && (
+              {/* 준비 — 세팅·이월본·정리 ─────────────────────── */}
+              {view === 'prep' && (
                 <div className="card">
-                  <div className="chdr">① 올해 파일
+                  <div className="chdr">준비 — 올해 조서 파일
                     <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>작년 조서를 이어 올해 조서 파일을 만듭니다 — 한 번이면 됩니다</span>
                   </div>
                   <div style={{ fontSize: 'var(--fs-2)', lineHeight: 1.7, marginBottom: 10 }}>
@@ -739,7 +751,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       title="전기 파일이 없는 초도 외감 — 양식만으로 표지·목록·조서 시트를 짓습니다.">
                       {busy === 'new' ? '만드는 중…' : '양식으로 새로 만들기 (초도)'}
                     </button>
-                    {latest && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>이미 올해 파일이 있습니다 — 다시 만들 일은 거의 없습니다. 다음은 <button className="btn-sm" onClick={() => setView('stage')}>② 단계 진행 →</button></span>}
+                    {latest && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>이미 올해 파일이 있습니다 — 다시 만들 일은 거의 없습니다. 다음은 <button className="btn-sm" onClick={() => setView('s1')}>계획단계(1차) →</button></span>}
                   </div>
 
                   {askPrior && (
@@ -769,7 +781,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       </ul>
                       {report.warnings.map((w) => <div key={w} style={{ color: 'var(--warn)' }}>{w}</div>)}
                       <div style={{ marginTop: 6 }}>
-                        다음은 <button className="btn-sm btn-sm-navy" onClick={() => setView('stage')}>② 단계 진행 →</button>
+                        다음은 <button className="btn-sm btn-sm-navy" onClick={() => setView('s1')}>계획단계(1차) →</button>
                         <button className="btn-sm" style={{ marginLeft: 6 }} onClick={() => setRollDetail(!rollDetail)}>{rollDetail ? '자세히 접기' : '자세히(조서별 처리·올해 양식과 다른 곳)'}</button>
                       </div>
                     </div>
@@ -983,9 +995,31 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     </div>
                   )}
 
+                </div>
+              )}
+
+              {/* 단계 화면 — ① 웹 조서 확인 · ② 엑셀 손보기 · ③ 확정·올리기 ───── */}
+              {(view === 's1' || view === 's2' || view === 's3') && year && latest && (() => {
+                const no = Number(view[1]) as StageNo;
+                const onBooks = async () => { setBooks(await listBooks(picked.id)); void refreshProgress(); };
+                return (
+                  <GwpStageBoard key={`${picked.id}:${no}`} only={no} eng={picked} latest={latest} tpl={tpl} basis={year.auditBasis} canWrite={canWrite}
+                    partner={year.partner} author={year.authorDefault} onBooks={onBooks} setMsg={setMsg} setErr={setErr}
+                    tools={<GwpMarksCard key={`m-${latest.id}:${no}`} stage={no} engagementId={picked.id} latest={latest} basis={year.auditBasis} fy={picked.fy} partner={year.partner} canWrite={canWrite}
+                      onBooks={onBooks} setMsg={setMsg} setErr={setErr} />}
+                    after={<GwpLobbyCard key={`l-${latest.id}`} book={latest} company={picked.entityName} fy={picked.fy} setMsg={setMsg} setErr={setErr} />} />
+                );
+              })()}
+
+              {/* 최종본 · 판 기록 ─────────────────────────── */}
+              {view === 'final' && (
+                <div className="card">
+                  <div className="chdr">🗂 판 기록 · 최종본
+                    <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>{final ? `최종본 v${final.version}` : '아직 최종본 없음'}</span>
+                  </div>
                   {books.length > 0 && (
-                    <div style={{ marginTop: 14 }}>
-                      <div style={{ fontWeight: 700, fontSize: 'var(--fs-2)', marginBottom: 4 }}>판 목록 <span style={{ fontWeight: 400, color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>— 조서 파일은 판이 쌓일 뿐 지우지 않습니다(외부감사법 제19조). 맨 위가 지금 판입니다.</span></div>
+                    <div>
+                      <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginBottom: 6 }}>조서 파일은 판이 쌓일 뿐 지우지 않습니다(외부감사법 제19조). 맨 위가 지금 판입니다. 감사가 끝나면 마지막 판을 <b>「최종본으로」</b> — 내년 이월은 그 판에서 합니다.</div>
                       <div className="tbl-wide">
                         <table className="tbl">
                           <thead>
@@ -1013,29 +1047,15 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       </div>
                     </div>
                   )}
-                  {latest && picked && (
-                    <>
-                      <GwpMarksCard key={`m-${latest.id}`} engagementId={picked.id} latest={latest} basis={year?.auditBasis ?? null} fy={picked.fy} partner={year?.partner ?? null} canWrite={canWrite}
-                        onBooks={async () => { setBooks(await listBooks(picked.id)); void refreshProgress(); }} setMsg={setMsg} setErr={setErr} />
-                      <GwpLobbyCard key={latest.id} book={latest} company={picked.entityName} fy={picked.fy} setMsg={setMsg} setErr={setErr} />
-                    </>
-                  )}
+                  {!books.length && <Empty text="아직 판이 없습니다 — 준비에서 이월본을 만들거나 채운 파일을 올리세요." />}
                 </div>
               )}
 
-              {/* ② 단계 진행 ─────────────────────────────── */}
-              {view === 'stage' && year && latest && (
-                <GwpStageBoard key={picked.id} eng={picked} latest={latest} tpl={tpl} basis={year.auditBasis} canWrite={canWrite}
-                  partner={year.partner} author={year.authorDefault}
-                  onBooks={async () => { setBooks(await listBooks(picked.id)); void refreshProgress(); }}
-                  setMsg={setMsg} setErr={setErr} />
-              )}
-
-              {/* ③ 엑셀 조서 현황 ─────────────────────────── */}
+              {/* 조서 현황 ─────────────────────────── */}
               {view === 'status' && (
                 <div className="card">
                   <div className="chdr">
-                    ③ 엑셀 조서 현황
+                    조서 현황(시트 탭 색)
                     <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>
                       {latest ? `지금 판 v${latest.version} 의 시트 탭 색으로 봅니다` : '올린 파일이 없습니다'}
                     </span>
