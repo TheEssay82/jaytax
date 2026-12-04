@@ -51,11 +51,13 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
 
   useEffect(() => {
     if (!open || sources) return;
-    void bookSources(engagementId).then((s) => { setSources(s); setPick(stage === 1 ? PLAN : RULES); }).catch((e) => setErr(e instanceof Error ? e.message : '다른 회사 판을 읽지 못했습니다.'));
+    void bookSources(engagementId).then((s) => { setSources(s); setPick(stage === 1 || stage === 2 ? PLAN : RULES); }).catch((e) => setErr(e instanceof Error ? e.message : '다른 회사 판을 읽지 못했습니다.'));
   }, [open, sources, engagementId, setErr, stage]);
 
   const byRules = pick === RULES;
   const byPlan = pick === PLAN;
+  // 2110-2 는 기말감사 시작 전(2차)에 쓴다(사용자 2026-12-05) — 1차 화면은 나머지, 2차 화면은 2110-2 만.
+  const planWant = (c: string) => (stage === 2 ? c === '2110-2' : stage === 1 ? c !== '2110-2' : true);
   const src = sources?.find((s) => s.engagementId === pick) ?? null;
   const srcLabel = byPlan ? '계획단계 맞추기' : byRules ? 'JAYTAX 조서 규칙(고정 문구)' : src ? `${src.entity} FY${src.fy} v${src.book.version}` : '';
   const key = (c: MarkCandidate) => `${c.sheet}!${c.ref}`;
@@ -87,7 +89,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
         };
         setPlan({ sheets, ctx, dsd, readDate: saved ?? readDate, saved: !!saved });
         setReportDate(date);
-        r = planRefresh(sheets, ctx);
+        r = planRefresh(sheets, ctx, planWant);
         if (!d2110?.schedule?.length) setMsg('2110 웹 조서의 감사일정이 비어 있어 날짜 후보가 없습니다 — 2110 을 먼저 채우세요.');
       } else if (byRules) {
         const [mine, rules] = await Promise.all([fileBytes(latest.storagePath), listPaperRules()]);
@@ -105,7 +107,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
   function changeReportDate(v: string) {
     setReportDate(v);
     if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
-    const r = planRefresh(plan.sheets, { ...plan.ctx, priorReportDate: v });
+    const r = planRefresh(plan.sheets, { ...plan.ctx, priorReportDate: v }, planWant);
     setCands(r);
     setOn((p) => new Set([...p, ...r.filter((c) => c.ref && /감사보고서일/.test(c.what[0])).map(key)]));
   }
@@ -156,7 +158,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
   return (
     <div style={{ marginTop: 14, padding: 10, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface-2)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <b style={{ fontSize: 'var(--fs-2)' }}>{stage === 1 ? '📅 계획단계 맞추기 · ☑ 체크·문구 가져오기' : '☑ 체크·문구 가져오기 — 조서 규칙 · 다른 회사 조서'}</b>
+        <b style={{ fontSize: 'var(--fs-2)' }}>{stage === 2 ? '📅 2110-2 맞추기 · ☑ 체크·문구 가져오기' : stage === 1 ? '📅 계획단계 맞추기 · ☑ 체크·문구 가져오기' : '☑ 체크·문구 가져오기 — 조서 규칙 · 다른 회사 조서'}</b>
         <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>— 후보를 보고 고른 칸만 넣습니다</span>
         <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setOpen((v) => !v)}>{open ? '접기' : '열기'}</button>
       </div>
@@ -165,7 +167,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <select value={pick} onChange={(e) => { setPick(e.target.value); setCands(null); setPlan(null); }} disabled={!sources}>
               {!sources && <option>불러오는 중…</option>}
-              {sources && <option value={PLAN}>📅 계획단계 맞추기 — 2110-1 TPE · kick-off 회의록 · 2110-2 · 2120B(재무비율)</option>}
+              {sources && <option value={PLAN}>{stage === 2 ? '📅 2110-2 맞추기 — 감사유형 · 전기 감사보고서일 · 뉴스 확인 시점' : stage === 1 ? '📅 계획단계 맞추기 — 2110-1 TPE · kick-off 회의록 · 2120B(재무비율)' : '📅 계획단계 맞추기 — 2110-1 TPE · kick-off 회의록 · 2110-2 · 2120B(재무비율)'}</option>}
               {sources && <option value={RULES}>📌 JAYTAX 조서 규칙 — 고정 문구(ERP · 조서번호 연결 · 해당없음)</option>}
               {sources?.map((s) => (
                 <option key={s.engagementId} value={s.engagementId}>

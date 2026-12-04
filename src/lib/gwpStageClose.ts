@@ -15,14 +15,28 @@ import { indexRowResolver, headRefs } from './gwpRoll';
 import type { StageNo } from './gwpStage';
 
 /** 단계마다 함께 마감할 조서 묶음(첫 자리). 1차 = 계획(1000·2000번대). 2·3차는 정해지면 더한다. */
-export const STAGE_SERIES: Partial<Record<StageNo, string[]>> = { 1: ['1', '2'] };
+export const STAGE_SERIES: Partial<Record<StageNo, string[]>> = { 1: ['1', '2'], 2: [] };
+/**
+ * 묶음과 다른 단계에서 마감하는 조서(사용자 2026-12-05) — 2110-2 계약후 감사위험 재평가는 2000번대지만
+ * 기말감사 시작 전(2차)에 작성해 올린다. 1차에서는 빼고 2차에 넣는다.
+ */
+export const STAGE_MOVED: Record<string, StageNo> = { '2110-2': 2 };
+const baseCode = (c: string) => c.replace(/\(.*$/, '');
+/** 이 조서를 어느 단계에서 마감하나 — 옮긴 것이 아니면 묶음 첫 자리로. */
+export function closeStageOf(code: string): StageNo | null {
+  const b = baseCode(code);
+  if (STAGE_MOVED[b]) return STAGE_MOVED[b];
+  for (const [no, series] of Object.entries(STAGE_SERIES)) if (series?.includes(b[0])) return Number(no) as StageNo;
+  return null;
+}
 
 /** 이 단계에 마감할 엑셀 조서 — 보이는 조서 가운데 묶음 첫 자리가 맞는 것. */
 export function stagePapers(cat: Catalog, no: StageNo, exclude: string[] = []): CatalogSheet[] {
   const series = STAGE_SERIES[no] ?? [];
   const ex = new Set(exclude);
   // 적용지침·참고 시트는 작성 대상이 아니다(조서 규칙 「참고」) — 작성일을 넣지 않는다.
-  return cat.sheets.filter((s) => s.kind === 'paper' && !s.hidden && !!s.code && series.includes(s.code[0]) && !ex.has(s.code.replace(/\(.*$/, ''))
+  return cat.sheets.filter((s) => s.kind === 'paper' && !s.hidden && !!s.code && !ex.has(baseCode(s.code))
+    && (STAGE_MOVED[baseCode(s.code)] ? STAGE_MOVED[baseCode(s.code)] === no : series.includes(s.code[0]))
     && !/적용지침|^참고/.test(s.name));
 }
 

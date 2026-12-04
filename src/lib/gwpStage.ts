@@ -11,7 +11,8 @@ export type StageNo = 1 | 2 | 3;
 
 export const STAGES: { no: StageNo; label: string; when: string }[] = [
   { no: 1, label: '1차 확정', when: '중간감사 전(계획)' },
-  { no: 2, label: '2차 확정', when: '중간감사 후' },
+  // 2차 = 기말감사 시작 전(사용자 2026-12-05 「중간감사 후는 모호 — 정확하게는 기말감사 시작」). 2110-2 계약후 감사위험 재평가가 여기.
+  { no: 2, label: '2차 확정', when: '기말감사 시작 전' },
   { no: 3, label: '3차 확정', when: '기말감사 완료 후' },
 ];
 

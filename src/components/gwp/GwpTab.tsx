@@ -550,7 +550,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
         )}
         {helpOpen && (
           <div style={{ fontSize: 'var(--fs-2)', color: 'var(--ink-2)', lineHeight: 1.7 }}>
-            회사를 고르면 감사 순서대로 <b>준비</b>(세팅·이월본) → <b>계획단계(1차)</b> → <b>중간(2차)</b> → <b>기말(3차)</b> → <b>최종본</b>이 보입니다.
+            회사를 고르면 감사 순서대로 <b>준비</b>(세팅·이월본) → <b>계획단계(1차)</b> → <b>기말 착수(2차, 기말감사 시작 전 — 2110-2)</b> → <b>기말 완료(3차)</b> → <b>최종본</b>이 보입니다.
             단계마다 같은 세 칸 — <b>① 웹 조서 확인</b> · <b>② 엑셀 손보기</b>(계획단계 맞추기·체크·문구) · <b>③ 확정·올리기</b>(N차 확정 또는 엑셀 판 그대로 확정 → Audit Lobby).
             엑셀에서 고친 파일은 오른쪽 위 <b>「채운 파일 올리기」</b>로 올리면 새 판이 됩니다. <b>판 기록</b>·<b>조서 현황</b>(시트 탭 색)은 언제든 오른쪽 위에서.
             <span style={{ color: 'var(--ink-3)' }}> 조서 파일은 판이 쌓일 뿐 지우지 않습니다(외부감사법 제19조). 감사팀만 봅니다.</span>
@@ -675,8 +675,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   {([
                     { k: 'prep' as const, t: '준비', d: latest ? `v${latest.version} · 세팅·이월본` : '세팅 → 이월본', done: !!latest, off: false },
                     ...([1, 2, 3] as StageNo[]).map((n) => ({
-                      k: STAGE_VIEW[n], t: ['계획단계(1차)', '중간(2차)', '기말(3차)'][n - 1],
-                      d: confirmedHere.includes(n) ? '확정함' : ['1000·2000번대 · 중간감사 전', '중간감사 후', '기말감사 완료 후'][n - 1],
+                      k: STAGE_VIEW[n], t: ['계획단계(1차)', '기말 착수(2차)', '기말 완료(3차)'][n - 1],
+                      d: confirmedHere.includes(n) ? '확정함' : ['1000·2000번대 · 중간감사 전', '2110-2 · 기말감사 시작 전', '기말감사 완료 후'][n - 1],
                       done: confirmedHere.includes(n), off: !latest || !year,
                     })),
                     { k: 'final' as const, t: '최종본', d: final ? `v${final.version} · 내년 이월은 이 판에서` : '감사 끝나면 마지막 판을', done: !!final, off: !latest },

@@ -50,3 +50,15 @@ test('2120A — 자산 = 부채 + 자본(차감 계정은 음수), 구분이 없
   assert.equal(balance([r('자산', 100), r('부채', 60)], 'cur')!.diff, 40);
   assert.equal(balance([{ ...r(undefined, 1), sec: undefined }], 'cur'), null);
 });
+
+test('2110-2 는 1차에서 빠지고 2차에서 마감(기말감사 시작 전, 사용자 2026-12-05)', () => {
+  const b = injectSheets(emptyWorkbook(), [
+    { name: '조서목록', cells: [c(9, 2, '조서'), c(9, 4, '작성자'), c(9, 5, '작성일'), c(13, 2, '2110 감사계획'), c(14, 2, '2110-2 계약후 감사위험 재평가')], lastRow: 14 },
+    { name: '2110', cells: [c(2, 1, '2110')], lastRow: 2 },
+    { name: '2110-2', cells: [c(2, 1, '2110-2')], lastRow: 2 },
+  ]);
+  const cat = buildCatalog(readWorkbook(b));
+  assert.deepEqual(stagePapers(cat, 1).map((s) => s.code), ['2110']);
+  assert.deepEqual(stagePapers(cat, 2).map((s) => s.code), ['2110-2']);
+  assert.deepEqual(closeStage(b, 2, { date: '2027-02-20', author: '정우철' }).tabbed, ['2110-2']);
+});

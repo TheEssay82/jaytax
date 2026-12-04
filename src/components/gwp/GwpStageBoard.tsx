@@ -25,7 +25,7 @@ import { inspectFile, expectedFy, fitsEngagement, checkForKind } from '../../lib
 import { tabStateOf } from '../../lib/xlsxMark';
 import { safeName, download } from '../dsd/dsdUi';
 import GwpPaperModal from './GwpPaperModal';
-import { STAGE_SERIES, stagePapers, closeStage, planDate } from '../../lib/gwpStageClose';
+import { STAGE_SERIES, stagePapers, closeStage, planDate, closeStageOf } from '../../lib/gwpStageClose';
 import type { Paper2110 } from '../../lib/gwpPaper2110';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -369,7 +369,9 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                   </>
                 )}
               </div>
-              {only && after}
+              {only && after && (s.confirmed ? after : (
+                <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 8 }}>📤 Audit Lobby 올리기는 {st.label} 뒤에 여기 나타납니다 — 확정한 판을 올립니다.</div>
+              ))}
             </div>
           );
         })}
@@ -385,7 +387,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
         const items = mineAll.filter((w) => w.def && w.stage === closing.no && fits(w) && papers.get(w.code)?.status === '확인');
         const excel = STAGE_SERIES[closing.no] ? stagePapers(latest.catalog, closing.no, otherStageCodes(closing.no)) : [];
         const red = excel.filter((s) => { const t = tabStateOf(s.tab); return t !== 'yellow' && t !== 'green'; });
-        const emptyIdx = latest.catalog.index.filter((r) => /^[12]/.test(r.code) && !r.date).length;
+        const emptyIdx = latest.catalog.index.filter((r) => closeStageOf(r.code) === closing.no && !r.date).length;
         return (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.35)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
             <div className="card" style={{ maxWidth: 660, width: '100%', maxHeight: '88vh', overflowY: 'auto', marginBottom: 0, fontSize: 'var(--fs-2)', lineHeight: 1.7 }}>
@@ -405,7 +407,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               <div><b>① 웹 조서 {items.length}개</b> {items.length ? `— ${items.map((w) => w.code).join(' · ')} (바뀐 칸 노랑)` : '— 없음'}</div>
               {STAGE_SERIES[closing.no] && (
                 <div style={{ marginTop: 8 }}>
-                  <b>② 엑셀 계획조서 {excel.length}개</b>(1000·2000번대) — 🔴 손 안 댐 {red.length} · 🟡🟢 {excel.length - red.length}
+                  <b>② 엑셀 조서 {excel.length}개</b>({closing.no === 1 ? '1000·2000번대 — 2110-2 는 2차' : excel.map((s) => s.code).join(' · ') || '없음'}) — 🔴 손 안 댐 {red.length} · 🟡🟢 {excel.length - red.length}
                   <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
                     <li>조서목록 작성자·작성일이 빈 줄({emptyIdx}개)을 아래 값으로 채웁니다(노랑) — 각 조서 머리에 따라 들어갑니다. 이미 적힌 것은 둡니다.</li>
                     <li>빨간 탭 {red.length}개를 노랑으로 바꿉니다 — 이번 단계에 확인했다는 표시입니다.
@@ -414,7 +416,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
                     작성일 <input type="date" className="btn-sm" value={closing.date} onChange={(e) => setClosing({ ...closing, date: e.target.value })} />
                     작성자 <input className="btn-sm" style={{ width: 110 }} value={closing.author} onChange={(e) => setClosing({ ...closing, author: e.target.value })} />
-                    <span style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>기본 작성일은 2110 의 감사계획일(없으면 오늘)</span>
+                    <span style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>{closing.no === 1 ? '기본 작성일은 2110 의 감사계획일(없으면 오늘)' : '기본 작성일은 오늘'}</span>
                   </div>
                   {red.length > 0 && (
                     <div style={{ color: 'var(--warn)', marginTop: 6 }}>
