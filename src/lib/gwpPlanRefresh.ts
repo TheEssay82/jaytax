@@ -166,7 +166,7 @@ export function ratioInputs(rows: FsRow[], which: 'cur' | 'prev'): Record<string
   const nonOpOut = plg(/영업외비용|기타비용|금융비용|금융원가/);
   const tax = sum(pl.filter((r) => /법인세비용|법인세등/.test(lab(r))));
   const interest = by(pl, /^이자비용/);
-  const fin = interest ?? plg(/금융비용|금융원가/);   // 전년 조서도 금융비용 = 이자비용(더그림 FY2025)
+  const fin = plg(FIN) ?? interest;   // 금융비용 = 2120A 금융비용 묶음의 계정 합(구성은 옆 칸에 계정명으로, 사용자 2026-12-04)
   const op = sales != null ? sales - (cogs ?? 0) - (sga ?? 0) : null;
   const pretax = op != null ? op + (nonOpIn ?? 0) - (nonOpOut ?? 0) : null;
   const net = pretax != null ? pretax - (tax ?? 0) : null;
@@ -179,6 +179,14 @@ export function ratioInputs(rows: FsRow[], which: 'cur' | 'prev'): Record<string
     매출액: sales, 매출총이익: sales != null ? sales - (cogs ?? 0) : null, 영업손익: op, 이자비용: interest, 금융비용: fin,
     법인세차감전순이익: pretax, 당기순이익: net,
   };
+}
+
+const FIN = /금융비용|금융원가/;
+/** 2120A 금융비용 묶음의 계정들 — 2120B 금융비용 옆에 이름·금액으로 적는다. */
+export function financeParts(rows: FsRow[], which: 'cur' | 'prev'): string {
+  const parts = rows.filter((r) => r.pl && FIN.test(norm(r.group ?? '')) && r[which]);
+  const list = parts.length ? parts : rows.filter((r) => r.pl && /^이자비용/.test(norm(r.label)) && r[which]);
+  return list.map((r) => `${norm(r.label)} ${r[which]!.toLocaleString('ko-KR')}`).join(' + ') || '없음';
 }
 
 export function refresh2120B(sheet: SheetData, ctx: PlanContext): MarkCandidate[] {
@@ -200,6 +208,10 @@ export function refresh2120B(sheet: SheetData, ctx: PlanContext): MarkCandidate[
     // 전기 열 항목 이름이 비어 있는 줄(I 만 있는 줄)은 L 에도 전기 값
     if (col === 'I' && !sheet.cells.get(right(ref, 2))?.text && prev[key] != null) {
       out.push(cand(sheet, right(ref, 3), prev[key]!.toLocaleString('ko-KR'), `전기 ${key}(2120A)`, { num: Math.round(prev[key]!) }));
+    }
+    // 금융비용 줄 — 무엇을 더했는지 옆 칸(M)에 계정명으로
+    if (col === 'I' && key === '금융비용') {
+      out.push(cand(sheet, right(ref, 4), `금융비용 구성 — 당기: ${financeParts(ctx.fsRows, 'cur')} / 전기: ${financeParts(ctx.fsRows, 'prev')}`, '금융비용 구성 계정'));
     }
   }
   return out.filter((x): x is MarkCandidate => !!x);

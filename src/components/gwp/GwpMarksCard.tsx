@@ -14,7 +14,8 @@ import { unzip, zip, sheetEntries, forceRecalc } from '../../lib/xlsxTransplant'
 import { setCells } from '../../lib/xlsxCells';
 import { highlightCells, dateFormatCells, setTabColor, tabColorOf, TAB } from '../../lib/xlsxMark';
 import { planRefresh, reportDateFromDsd } from '../../lib/gwpPlanRefresh';
-import { listPapers, listFiles, latestFile } from '../../lib/gwpStageApi';
+import { listPapers, listFiles, latestFile, updateFileMeta, type EngFile } from '../../lib/gwpStageApi';
+import type { SheetData } from '../../lib/xlsxRead';
 
 const SECTIONS = [
   { key: '1', label: '1000 감사계약' }, { key: '2', label: '2000 위험평가' },
@@ -43,6 +44,9 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
   const [cands, setCands] = useState<MarkCandidate[] | null>(null);
   const [on, setOn] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
+  // 계획단계 — 읽은 판·값을 들고 있다가 전기 감사보고서일을 고치면 후보를 다시 낸다(사용자 2026-12-04 「확인해서 수정반영」).
+  const [plan, setPlan] = useState<{ sheets: SheetData[]; ctx: Parameters<typeof planRefresh>[1]; dsd: EngFile | null; readDate: string | null; saved: boolean } | null>(null);
+  const [reportDate, setReportDate] = useState('');
 
   useEffect(() => {
     if (!open || sources) return;
@@ -67,16 +71,22 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
         const d2110 = papers.get('2110')?.data as { schedule?: { label: string; value: string }[] } | undefined;
         const d2120 = papers.get('2120A')?.data as { rows?: NonNullable<Parameters<typeof planRefresh>[1]['fsRows']> } | undefined;
         const dsd = latestFile(files, '전기DSD', fy);
-        let priorReportDate: string | null = null;
+        // 전기 감사보고서일 — 사람이 확인해 둔 값(전기DSD meta.reportDate)이 먼저, 없으면 본문에서 읽는다.
+        let readDate: string | null = null;
         if (dsd) {
           const body = unzipSync(await fileBytes(dsd.storagePath))['contents.xml'];
-          if (body) priorReportDate = reportDateFromDsd(strFromU8(body), fy - 1);
+          if (body) readDate = reportDateFromDsd(strFromU8(body), fy - 1);
         }
-        r = planRefresh(sheets, {
+        const saved = typeof dsd?.meta.reportDate === 'string' ? dsd.meta.reportDate : null;
+        const date = saved ?? readDate ?? '';
+        const ctx = {
           fy, partner, firstYear: isFirstYear(sheets),
           schedule: Object.fromEntries((d2110?.schedule ?? []).map((x) => [x.label, x.value])),
-          priorReportDate, fsRows: d2120?.rows,
-        });
+          priorReportDate: date || null, fsRows: d2120?.rows,
+        };
+        setPlan({ sheets, ctx, dsd, readDate: saved ?? readDate, saved: !!saved });
+        setReportDate(date);
+        r = planRefresh(sheets, ctx);
         if (!d2110?.schedule?.length) setMsg('2110 웹 조서의 감사일정이 비어 있어 날짜 후보가 없습니다 — 2110 을 먼저 채우세요.');
       } else if (byRules) {
         const [mine, rules] = await Promise.all([fileBytes(latest.storagePath), listPaperRules()]);
@@ -89,6 +99,14 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
       setCands(r);
       setOn(new Set(r.filter((c) => !c.warn).map(key)));
     } catch (e) { setErr(e instanceof Error ? e.message : '후보를 찾지 못했습니다.'); } finally { setBusy(''); }
+  }
+
+  function changeReportDate(v: string) {
+    setReportDate(v);
+    if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    const r = planRefresh(plan.sheets, { ...plan.ctx, priorReportDate: v });
+    setCands(r);
+    setOn((p) => new Set([...p, ...r.filter((c) => c.ref && /감사보고서일/.test(c.what[0])).map(key)]));
   }
 
   async function apply() {
@@ -109,6 +127,10 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
         highlightCells(files, e.part, list.filter((c) => c.to !== '').map((c) => c.ref));
         const dates = list.filter((c) => c.date).map((c) => c.ref);
         if (dates.length) dateFormatCells(files, e.part, dates);
+      }
+      // 고친 전기 감사보고서일은 전기 DSD 에 적어 둔다 — 다음에 열면 그 날짜로
+      if (byPlan && plan?.dsd && reportDate && reportDate !== plan.readDate) {
+        await updateFileMeta(plan.dsd.id, { ...plan.dsd.meta, reportDate });
       }
       forceRecalc(files);                                            // 지운 예시 금액 → 합계 줄도 열 때 다시 계산
       const bytes = zip(files);
@@ -140,7 +162,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
       {open && (
         <div style={{ marginTop: 8, fontSize: 'var(--fs-1)' }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <select value={pick} onChange={(e) => { setPick(e.target.value); setCands(null); }} disabled={!sources}>
+            <select value={pick} onChange={(e) => { setPick(e.target.value); setCands(null); setPlan(null); }} disabled={!sources}>
               {!sources && <option>불러오는 중…</option>}
               {sources && <option value={PLAN}>📅 계획단계 맞추기 — 2110-1 TPE · kick-off 회의록 · 2110-2 · 2120B(재무비율)</option>}
               {sources && <option value={RULES}>📌 JAYTAX 조서 규칙 — 고정 문구(ERP · 조서번호 연결 · 해당없음)</option>}
@@ -159,6 +181,15 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, partner,
           </div>
           <div style={{ color: 'var(--ink-3)', marginTop: 4 }}>📅 계획단계 = 토의일·kick-off 일시는 2110 감사계획일, 토의참여자 「업무수행이사 + 다른 회계사 둘」, 중간감사는 당해·재고실사·기말은 다음 해(없으면 n/a), 2110-2 감사유형·전기 감사보고서일(전기 DSD)·뉴스 확인 시점, 2120B 당기·전기는 2120A 금액. 📌 조서 규칙 = 1100·1100A·1200 「ERP 에서 수행함」, 초도면 1100A·계속이면 1101A 체크(표지 수임구분), 2100→2100A·2120→2120A 연결, 2131 해당없음, 왜곡표시 집계표(8100B) 해당사항 없음 — 8000 감사종결을 켜세요. ★ = 같은 조서 기준. 지금 판 v{latest.version}에서 찾습니다. 다른 회사 이름·금액·날짜가 든 것과 「계속감사」에 체크한 것은 기본으로 빼 둡니다.</div>
 
+          {byPlan && plan && (
+            <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>전기 감사보고서일</span>
+              <input type="date" value={reportDate} onChange={(e) => changeReportDate(e.target.value)} />
+              <span style={{ color: 'var(--ink-3)' }}>
+                {plan.dsd ? (plan.readDate ? (reportDate === plan.readDate ? (plan.saved ? '전에 확인해 둔 날짜입니다' : '전기 DSD 본문에서 읽음 — 맞는지 보고 다르면 고치세요') : `고침(읽은 값 ${plan.readDate}) — 넣을 때 기억합니다`) : '전기 DSD 에서 찾지 못했습니다 — 직접 넣으세요') : '전기 DSD 가 없습니다 — 직접 넣으세요'}
+              </span>
+            </div>
+          )}
           {cands && (cands.length === 0 ? (
             <div style={{ marginTop: 8, color: 'var(--ink-3)' }}>가져올 것이 없습니다 — 같은 양식 문장이 없거나 우리 칸이 이미 채워져 있습니다.</div>
           ) : (

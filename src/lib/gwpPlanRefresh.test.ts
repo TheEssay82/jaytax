@@ -68,6 +68,9 @@ test('2120B — 2120A 줄을 묶어 당기·전기 칸으로', () => {
   assert.equal(r.유동자산, 130); assert.equal(r.당좌자산, 100); assert.equal(r.총자산, 200);
   assert.equal(r.유동부채, 40); assert.equal(r.매출총이익, 200); assert.equal(r.영업손익, 100);
   assert.equal(r.법인세차감전순이익, 90); assert.equal(r.당기순이익, 70); assert.equal(r.금융비용, 10);
+  const s2 = sheet('2120B(재무비율분석)', { I25: '금융비용', J25: 1 });
+  const note = planRefresh([s2], { ...ctx, fsRows: rows }).find((c) => c.ref === 'M25')!;
+  assert.equal(note.to, '금융비용 구성 — 당기: 이자비용 10 / 전기: 이자비용 5');
   const s = sheet('2120B(재무비율분석)', { I5: '유동자산', J5: 1, K5: '유동자산', L5: 2, I10: '장기매출채권', J10: 9 });
   const m = new Map(planRefresh([s], { ...ctx, fsRows: rows }).map((c) => [c.ref, c.num]));
   assert.equal(m.get('J5'), 130); assert.equal(m.get('L5'), 70);
