@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.105.2',
+    date: '2026-12-05',
+    title: '일반조서 — 회사를 고르면 아직 끝나지 않은 단계부터',
+    highlights: [
+      '확정했어도 Audit Lobby 「올림 완료」 전이면 그 단계 화면이 먼저 열립니다(1차 확정만 한 회사는 계획단계(1차) 화면). 확정과 올림을 다 마친 단계만 초록 ✓, 단계 칸에 「확정함 · Audit Lobby 올림 전」을 보입니다.',
+    ],
+  },
+  {
     version: '3.105.1',
     date: '2026-12-05',
     title: '일반조서 — 2차는 「기말감사 시작 전」, 2110-2 는 2차로',

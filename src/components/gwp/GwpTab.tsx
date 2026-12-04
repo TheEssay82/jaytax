@@ -41,6 +41,7 @@ import GwpRulesCard from './GwpRulesCard';
 import GwpQcBoard from './GwpQcBoard';
 import GwpLobbyCard from './GwpLobbyCard';
 import GwpMarksCard from './GwpMarksCard';
+import { listLobby } from '../../lib/gwpQcApi';
 import { ruleFor, ruleLine, type PaperRule } from '../../lib/gwpRules';
 import GwpStageBoard from './GwpStageBoard';
 import GwpFolderCard from './GwpFolderCard';
@@ -181,6 +182,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const progOf = (id: string) => { const p = progressBy.get(id); return progressOf(yearsBy.has(id), p?.books ?? 0, p?.confirmed ?? []); };
   const year = picked ? yearsBy.get(picked.id) ?? null : null;
   const confirmedHere: StageNo[] = picked ? progressBy.get(picked.id)?.confirmed ?? [] : [];
+  /** 이 회사에서 Audit Lobby 「올림 완료」한 단계 */
+  const [lobbyUp, setLobbyUp] = useState<StageNo[]>([]);
   // 표준양식은 **조서 양식 기준**으로 고른다(재무제표 회계기준이 아니다).
   const tpl = useMemo(() => (picked && year ? templates.find((t) => t.fy === picked.fy && t.basis === year.auditBasis) ?? null : null), [templates, picked, year]);
   const latest = books[0] ?? null;
@@ -219,11 +222,25 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   // 방금 이월·새로 만들었으면(report·assembled) ① 에 머물러 요약을 보인다.
   const justMade = !!report || !!assembled;
   useEffect(() => {
+    setLobbyUp([]);
     if (justMade) { setView('prep'); return; }
-    // 판이 있으면 아직 확정하지 않은 첫 단계부터(셋 다 확정이면 최종본)
-    const done = (pickedId && progressBy.get(pickedId)?.confirmed) || [];
-    const next = ([1, 2, 3] as StageNo[]).find((n) => !done.includes(n));
-    setView(hasBook ? (next ? STAGE_VIEW[next] : 'final') : 'prep'); setRollDetail(false); setStatusFilter('all');
+    setRollDetail(false); setStatusFilter('all');
+    if (!hasBook || !pickedId) { setView('prep'); return; }
+    // 판이 있으면 아직 끝나지 않은 첫 단계부터 — 확정하지 않았거나, 확정했어도 Audit Lobby 올림 완료 전이면 그 단계
+    // (사용자 2026-12-05 휴식: 1차 확정만 하고 Lobby 전인데 2차 화면이 먼저 열려 헷갈림). 셋 다 끝났으면 최종본.
+    const done = progressBy.get(pickedId)?.confirmed ?? [];
+    const pick = (up: StageNo[]) => {
+      const next = ([1, 2, 3] as StageNo[]).find((n) => !done.includes(n) || !up.includes(n));
+      setView(next ? STAGE_VIEW[next] : 'final');
+    };
+    pick([]);                                                   // Lobby 기록을 읽기 전 — 확정했어도 올림 전으로 보고 고른다(곧 아래에서 다시)
+    let off = false;
+    void listLobby([pickedId]).then((rs) => {
+      if (off) return;
+      const up = rs.filter((r) => r.uploadedOn).map((r) => r.stage);
+      setLobbyUp(up); pick(up);
+    }).catch(() => undefined);
+    return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedId, hasBook, justMade]);
 
@@ -676,8 +693,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     { k: 'prep' as const, t: '준비', d: latest ? `v${latest.version} · 세팅·이월본` : '세팅 → 이월본', done: !!latest, off: false },
                     ...([1, 2, 3] as StageNo[]).map((n) => ({
                       k: STAGE_VIEW[n], t: ['계획단계(1차)', '기말 착수(2차)', '기말 완료(3차)'][n - 1],
-                      d: confirmedHere.includes(n) ? '확정함' : ['1000·2000번대 · 중간감사 전', '2110-2 · 기말감사 시작 전', '기말감사 완료 후'][n - 1],
-                      done: confirmedHere.includes(n), off: !latest || !year,
+                      d: confirmedHere.includes(n) ? (lobbyUp.includes(n) ? '확정 · Audit Lobby 올림' : '확정함 · Audit Lobby 올림 전') : ['1000·2000번대 · 중간감사 전', '2110-2 · 기말감사 시작 전', '기말감사 완료 후'][n - 1],
+                      done: confirmedHere.includes(n) && lobbyUp.includes(n), off: !latest || !year,
                     })),
                     { k: 'final' as const, t: '최종본', d: final ? `v${final.version} · 내년 이월은 이 판에서` : '감사 끝나면 마지막 판을', done: !!final, off: !latest },
                   ]).map((s, i) => (
