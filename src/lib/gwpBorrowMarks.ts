@@ -20,6 +20,8 @@ export interface MarkCandidate {
   /** 체크 · 괄호 · 덧붙임 */ what: string[];
   /** 다른 회사 이름·숫자 등 — 있으면 기본으로 빼 둔다 */ warn?: string;
   /** 가져온 쪽 시트 */ source: string;
+  /** 글 대신 숫자로 쓸 때(날짜 일련번호·금액) — to 는 화면에 보일 글 */ num?: number;
+  /** 날짜 서식을 줄 칸 */ date?: boolean;
 }
 
 const MARK = /\[\s*[vV√✔○●]\s*\]/;

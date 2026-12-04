@@ -1015,7 +1015,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   )}
                   {latest && picked && (
                     <>
-                      <GwpMarksCard key={`m-${latest.id}`} engagementId={picked.id} latest={latest} basis={year?.auditBasis ?? null} fy={picked.fy} canWrite={canWrite}
+                      <GwpMarksCard key={`m-${latest.id}`} engagementId={picked.id} latest={latest} basis={year?.auditBasis ?? null} fy={picked.fy} partner={year?.partner ?? null} canWrite={canWrite}
                         onBooks={async () => { setBooks(await listBooks(picked.id)); void refreshProgress(); }} setMsg={setMsg} setErr={setErr} />
                       <GwpLobbyCard key={latest.id} book={latest} company={picked.entityName} fy={picked.fy} setMsg={setMsg} setErr={setErr} />
                     </>

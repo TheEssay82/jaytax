@@ -1,8 +1,10 @@
 // 다른 회사 엑셀 조서에서 체크 표시·덧붙인 글 가져오기(사용자 2026-12-01, gwpBorrowMarks).
 // 다른 회사 판을 골라 후보를 보고, 고른 칸만 넣어 새 판(작업중)을 만든다. 넣은 칸은 노랑.
+// 「📅 계획단계 맞추기」 — 2110-1 TPE·kick-off·2110-2·2120B 의 날짜·연도·팀·숫자를 올해 것으로(gwpPlanRefresh, 2026-12-04).
+// 고친 시트는 탭을 노랑으로(사용자 2026-12-04 「시트색깔은 수정이 되면 노란색」).
 // 맨 앞 출처는 「JAYTAX 조서 규칙」 — 회사 대신 조서 규칙(gwp_paper_rule)의 고정 문구(ERP·조서번호 연결·해당없음)를 후보로 낸다(2026-12-02).
 import { useEffect, useMemo, useState } from 'react';
-import { strFromU8, strToU8 } from 'fflate';
+import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { addBook, bookSources, fileBytes, listPaperRules, type BookSource, type GwpBook } from '../../lib/gwpApi';
 import { phraseCandidates, isFirstYear } from '../../lib/gwpRules';
 import { borrowMarks, type MarkCandidate } from '../../lib/gwpBorrowMarks';
@@ -10,7 +12,9 @@ import { readWorkbook } from '../../lib/xlsxRead';
 import { buildCatalog } from '../../lib/gwpCatalog';
 import { unzip, zip, sheetEntries, forceRecalc } from '../../lib/xlsxTransplant';
 import { setCells } from '../../lib/xlsxCells';
-import { highlightCells } from '../../lib/xlsxMark';
+import { highlightCells, dateFormatCells, setTabColor, tabColorOf, TAB } from '../../lib/xlsxMark';
+import { planRefresh, reportDateFromDsd } from '../../lib/gwpPlanRefresh';
+import { listPapers, listFiles, latestFile } from '../../lib/gwpStageApi';
 
 const SECTIONS = [
   { key: '1', label: '1000 감사계약' }, { key: '2', label: '2000 위험평가' },
@@ -19,11 +23,13 @@ const SECTIONS = [
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const RULES = '__rules__';
+const PLAN = '__plan__';
 
-export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite, onBooks, setMsg, setErr }: {
+export default function GwpMarksCard({ engagementId, latest, basis, fy, partner, canWrite, onBooks, setMsg, setErr }: {
   engagementId: string;
   /** 조서 양식 기준(gwp_year) — 규칙을 고른다 */ basis: string | null;
   fy: number;
+  /** 당기 업무수행이사(gwp_year.partner) — TPE 토의참여자 */ partner: string | null;
   latest: GwpBook;
   canWrite: boolean;
   onBooks: () => Promise<void>;
@@ -44,17 +50,35 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite
   }, [open, sources, engagementId, setErr]);
 
   const byRules = pick === RULES;
+  const byPlan = pick === PLAN;
   const src = sources?.find((s) => s.engagementId === pick) ?? null;
-  const srcLabel = byRules ? 'JAYTAX 조서 규칙(고정 문구)' : src ? `${src.entity} FY${src.fy} v${src.book.version}` : '';
+  const srcLabel = byPlan ? '계획단계 맞추기' : byRules ? 'JAYTAX 조서 규칙(고정 문구)' : src ? `${src.entity} FY${src.fy} v${src.book.version}` : '';
   const key = (c: MarkCandidate) => `${c.sheet}!${c.ref}`;
 
   async function find() {
-    if (!src && !byRules) return;
+    if (!src && !byRules && !byPlan) return;
     setBusy('find'); setCands(null);
     try {
       const want = (c: string) => secs.has(c[0]);
       let r: MarkCandidate[];
-      if (byRules) {
+      if (byPlan) {
+        const [mine, papers, files] = await Promise.all([fileBytes(latest.storagePath), listPapers(engagementId), listFiles(engagementId)]);
+        const sheets = readWorkbook(mine);
+        const d2110 = papers.get('2110')?.data as { schedule?: { label: string; value: string }[] } | undefined;
+        const d2120 = papers.get('2120A')?.data as { rows?: NonNullable<Parameters<typeof planRefresh>[1]['fsRows']> } | undefined;
+        const dsd = latestFile(files, '전기DSD', fy);
+        let priorReportDate: string | null = null;
+        if (dsd) {
+          const body = unzipSync(await fileBytes(dsd.storagePath))['contents.xml'];
+          if (body) priorReportDate = reportDateFromDsd(strFromU8(body), fy - 1);
+        }
+        r = planRefresh(sheets, {
+          fy, partner, firstYear: isFirstYear(sheets),
+          schedule: Object.fromEntries((d2110?.schedule ?? []).map((x) => [x.label, x.value])),
+          priorReportDate, fsRows: d2120?.rows,
+        });
+        if (!d2110?.schedule?.length) setMsg('2110 웹 조서의 감사일정이 비어 있어 날짜 후보가 없습니다 — 2110 을 먼저 채우세요.');
+      } else if (byRules) {
         const [mine, rules] = await Promise.all([fileBytes(latest.storagePath), listPaperRules()]);
         const sheets = readWorkbook(mine);
         r = phraseCandidates(sheets, rules, { basis, fy, firstYear: isFirstYear(sheets), want });
@@ -68,7 +92,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite
   }
 
   async function apply() {
-    if ((!src && !byRules) || !cands) return;
+    if ((!src && !byRules && !byPlan) || !cands) return;
     const chosen = cands.filter((c) => on.has(key(c)));
     if (!chosen.length) return;
     setBusy('apply');
@@ -79,19 +103,23 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite
       for (const [sheet, list] of by) {
         const e = sheetEntries(files).find((x) => x.name === sheet);
         if (!e) continue;
-        files[e.part] = strToU8(setCells(strFromU8(files[e.part]), list.map((c) => (c.to === '' ? { ref: c.ref, clear: true as const } : { ref: c.ref, text: c.to }))));
+        let xml = setCells(strFromU8(files[e.part]), list.map((c) => (c.num != null ? { ref: c.ref, num: c.num } : c.to === '' ? { ref: c.ref, clear: true as const } : { ref: c.ref, text: c.to })));
+        if (tabColorOf(xml) !== TAB.yellow) xml = setTabColor(xml, TAB.yellow);   // 고친 시트 = 노랑 탭
+        files[e.part] = strToU8(xml);
         highlightCells(files, e.part, list.filter((c) => c.to !== '').map((c) => c.ref));
+        const dates = list.filter((c) => c.date).map((c) => c.ref);
+        if (dates.length) dateFormatCells(files, e.part, dates);
       }
       forceRecalc(files);                                            // 지운 예시 금액 → 합계 줄도 열 때 다시 계산
       const bytes = zip(files);
       const book = await addBook(latest.engagementId, '작업중', { name: latest.fileName, bytes }, buildCatalog(readWorkbook(bytes)),
-        `${byRules ? '조서 규칙 고정 문구 넣음' : '다른 회사 조서에서 체크·문구 가져옴'} — ${srcLabel}, ${chosen.length}칸(${[...by.keys()].join(', ')}) · 노랑`);
+        `${byPlan ? '계획단계 맞추기(날짜·연도·팀·2120B)' : byRules ? '조서 규칙 고정 문구 넣음' : '다른 회사 조서에서 체크·문구 가져옴'} — ${srcLabel}, ${chosen.length}칸(${[...by.keys()].join(', ')}) · 노랑`);
       const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: XLSX }));
       const a = document.createElement('a'); a.href = url; a.download = book.fileName; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       await onBooks();
       setCands(null);
-      setMsg(`v${book.version}을 만들고 내려받았습니다 — ${srcLabel}의 체크·문구 ${chosen.length}칸을 넣었습니다(노랑). 회사 사실과 맞는지 엑셀에서 확인하세요.`);
+      setMsg(`v${book.version}을 만들고 내려받았습니다 — ${srcLabel}의 ${chosen.length}칸을 넣었습니다(칸·탭 노랑). 회사 사실과 맞는지 엑셀에서 확인하세요.`);
     } catch (e) { setErr(e instanceof Error ? e.message : '넣지 못했습니다.'); } finally { setBusy(''); }
   }
 
@@ -114,6 +142,7 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <select value={pick} onChange={(e) => { setPick(e.target.value); setCands(null); }} disabled={!sources}>
               {!sources && <option>불러오는 중…</option>}
+              {sources && <option value={PLAN}>📅 계획단계 맞추기 — 2110-1 TPE · kick-off 회의록 · 2110-2 · 2120B(재무비율)</option>}
               {sources && <option value={RULES}>📌 JAYTAX 조서 규칙 — 고정 문구(ERP · 조서번호 연결 · 해당없음)</option>}
               {sources?.map((s) => (
                 <option key={s.engagementId} value={s.engagementId}>
@@ -126,9 +155,9 @@ export default function GwpMarksCard({ engagementId, latest, basis, fy, canWrite
                 <input type="checkbox" checked={secs.has(s.key)} onChange={() => setSecs((p) => { const n = new Set(p); if (n.has(s.key)) n.delete(s.key); else n.add(s.key); return n; })} /> {s.label}
               </label>
             ))}
-            <button className="btn-sm btn-p" disabled={(!src && !byRules) || !secs.size || !!busy} onClick={() => void find()}>{busy === 'find' ? '찾는 중…' : '후보 찾기'}</button>
+            <button className="btn-sm btn-p" disabled={(!src && !byRules && !byPlan) || !secs.size || !!busy} onClick={() => void find()}>{busy === 'find' ? '찾는 중…' : '후보 찾기'}</button>
           </div>
-          <div style={{ color: 'var(--ink-3)', marginTop: 4 }}>📌 조서 규칙 = 1100·1100A·1200 「ERP 에서 수행함」, 초도면 1100A·계속이면 1101A 체크(표지 수임구분), 2100→2100A·2120→2120A 연결, 2131 해당없음, 왜곡표시 집계표(8100B) 해당사항 없음 — 8000 감사종결을 켜세요. ★ = 같은 조서 기준. 지금 판 v{latest.version}에서 찾습니다. 다른 회사 이름·금액·날짜가 든 것과 「계속감사」에 체크한 것은 기본으로 빼 둡니다.</div>
+          <div style={{ color: 'var(--ink-3)', marginTop: 4 }}>📅 계획단계 = 토의일·kick-off 일시는 2110 감사계획일, 토의참여자 「업무수행이사 + 다른 회계사 둘」, 중간감사는 당해·재고실사·기말은 다음 해(없으면 n/a), 2110-2 감사유형·전기 감사보고서일(전기 DSD)·뉴스 확인 시점, 2120B 당기·전기는 2120A 금액. 📌 조서 규칙 = 1100·1100A·1200 「ERP 에서 수행함」, 초도면 1100A·계속이면 1101A 체크(표지 수임구분), 2100→2100A·2120→2120A 연결, 2131 해당없음, 왜곡표시 집계표(8100B) 해당사항 없음 — 8000 감사종결을 켜세요. ★ = 같은 조서 기준. 지금 판 v{latest.version}에서 찾습니다. 다른 회사 이름·금액·날짜가 든 것과 「계속감사」에 체크한 것은 기본으로 빼 둡니다.</div>
 
           {cands && (cands.length === 0 ? (
             <div style={{ marginTop: 8, color: 'var(--ink-3)' }}>가져올 것이 없습니다 — 같은 양식 문장이 없거나 우리 칸이 이미 채워져 있습니다.</div>
