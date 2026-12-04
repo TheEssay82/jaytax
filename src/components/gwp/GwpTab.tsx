@@ -7,7 +7,7 @@
 //      서버에 1판으로 올린 뒤 내려받는다.
 //   ④ 채운 파일을 다시 올리면 판이 쌓인다. 마지막에 최종본으로 표시한다 — 내년의 「전기 파일」이 된다.
 // 조서 파일은 판이 쌓일 뿐 지우지 않는다(외감법 제19조). 열람은 감사팀(최고관리자·회계사)만.
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Empty from '../common/Empty';
 import { useAuth } from '../../context/AuthContext';
 import { listBizEntities, type BizEntityFull } from '../../lib/bizRegistryApi';
@@ -17,7 +17,7 @@ import {
 } from '../../lib/dsdApi';
 import { defaultAuditFy } from '../../lib/dsdNotes';
 import { AUDIT_BASIS_LABEL, basisMismatch, rollBlockedBy } from '../../lib/gwpSetup';
-import { listYears, auditContractCpa, type GwpYear } from '../../lib/gwpYearApi';
+import { listYears, auditContractCpa, auditContractCpas, cpaOf, type GwpYear, type CpaBook } from '../../lib/gwpYearApi';
 import GwpSetupCard from './GwpSetupCard';
 import {
   listTemplates, listBooks, listPaperRules, addBook, setBookKind, pickBase, fileBytes, downloadFile, fmtKb,
@@ -47,7 +47,8 @@ import { ruleFor, ruleLine, type PaperRule } from '../../lib/gwpRules';
 import GwpStageBoard from './GwpStageBoard';
 import GwpFolderCard from './GwpFolderCard';
 import { pickEngagementFor, takePickedEngagement } from './WtbTab';
-import { listProgress } from '../../lib/gwpStageApi';
+import { listProgress, listFiles, latestFile, uploadFile, type EngFile } from '../../lib/gwpStageApi';
+import { checkForKind, fitsEngagement } from '../../lib/gwpFiles';
 import { progressOf, PROGRESS, type StageNo } from '../../lib/gwpStage';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -122,6 +123,12 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [setupOpen, setSetupOpen] = useState(false);
   const [prior, setPrior] = useState<{ fy: number; year: GwpYear } | null>(null);
   const [contractCpa, setContractCpa] = useState<string | null>(null);
+  // 준비물 체크리스트(팀원 UI 점검 ④, 2026-12-05) — 시스템에 있는 전기 판, 이 건 자료함 파일.
+  const [priorBook, setPriorBook] = useState<{ fy: number; book: GwpBook } | null>(null);
+  const [engFiles, setEngFiles] = useState<EngFile[]>([]);
+  // 「내 회사만」(팀원 UI 점검 ⑤) — 감사 매출계약 담당회계사 또는 당기 세팅 작성자가 나. null = 아직 안 고름(내 회사가 있으면 켬).
+  const [cpas, setCpas] = useState<CpaBook>(new Map());
+  const [mineOnly, setMineOnly] = useState<boolean | null>(null);
   // 전기 조서가 시스템에 없을 때(첫 해) — 이월 버튼이 파일을 직접 받는다. 전기 작업 건을 따로 만들 필요가 없다.
   const [askPrior, setAskPrior] = useState(false);
   // 마지막 이월에 쓴 전기 파일 — 「고른 것 반영해 다시 만들기」가 같은 전기에서 다시 짓는다.
@@ -150,8 +157,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   async function load(keep?: string) {
     try {
       setErr(null);
-      const [list, es, aud, tpls, ys, pg] = await Promise.all([listEngagements(), listBizEntities(), listAuditEntityIds(), listTemplates(), listYears(), listProgress().catch(() => new Map())]);
-      setProgressBy(pg);
+      const [list, es, aud, tpls, ys, pg, cb] = await Promise.all([listEngagements(), listBizEntities(), listAuditEntityIds(), listTemplates(), listYears(), listProgress().catch(() => new Map()), auditContractCpas().catch(() => new Map() as CpaBook)]);
+      setProgressBy(pg); setCpas(cb);
       // 시연용 건은 체험 계정에게만 보인다(그 계정이 저장할 수 있는 유일한 자리).
       const live = list.filter((e) => !e.isDemo || sandbox);
       setEngs(live);
@@ -182,6 +189,11 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const fy = fyAt ?? years[0] ?? defaultAuditFy();
   // 가나다 순(사용자 2026-10-01).
   const inYear = useMemo(() => engs.filter((e) => e.fy === fy).sort((a, b) => a.entityName.localeCompare(b.entityName, 'ko')), [engs, fy]);
+  const isMine = (e: Engagement) => !!profileName && (cpaOf(cpas, e.entityId, e.fy) === profileName || yearsBy.get(e.id)?.authorDefault === profileName);
+  const mineIn = useMemo(() => inYear.filter(isMine), // eslint-disable-next-line react-hooks/exhaustive-deps
+    [inYear, cpas, yearsBy, profileName]);
+  const mineOn = (mineOnly ?? mineIn.length > 0) && mineIn.length > 0;
+  const listBase = mineOn ? mineIn : inYear;
   const progOf = (id: string) => { const p = progressBy.get(id); return progressOf(yearsBy.has(id), p?.books ?? 0, p?.confirmed ?? []); };
   const year = picked ? yearsBy.get(picked.id) ?? null : null;
   const confirmedHere: StageNo[] = picked ? progressBy.get(picked.id)?.confirmed ?? [] : [];
@@ -253,10 +265,13 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
     const py = prev ? ys.get(prev.id) ?? null : null;
     setPrior(prev && py ? { fy: prev.fy, year: py } : null);
     setContractCpa(cpa);
+    const [pb, fs] = await Promise.all([prev ? listBooks(prev.id).then(pickBase).catch(() => null) : Promise.resolve(null), listFiles(e.id).catch(() => [] as EngFile[])]);
+    setPriorBook(prev && pb ? { fy: prev.fy, book: pb } : null);
+    setEngFiles(fs);
   }
 
   async function pick(id: string) {
-    setPickedId(id); setReport(null); setAssembled(null); setMsg(null); setSetupOpen(false); setAskPrior(false); setLastPrior(null); setPickReplace(new Set()); setPickAdd(new Set());
+    setPickedId(id); setPriorBook(null); setEngFiles([]); setReport(null); setAssembled(null); setMsg(null); setSetupOpen(false); setAskPrior(false); setLastPrior(null); setPickReplace(new Set()); setPickAdd(new Set());
     try {
       setBooks(await listBooks(id));
       const e = engs.find((x) => x.id === id);
@@ -530,6 +545,21 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
     }
   }
 
+  /** 준비물 — 전기 DSD 를 이 건 자료함에 올린다(1차 화면 자료함과 같은 검사: 해가 다르면 막음). */
+  async function uploadPriorDsd(f: File | undefined) {
+    if (!f || !picked) return;
+    setBusy('dsd'); setErr(null);
+    try {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const { meta, want, wrong } = checkForKind('전기DSD', picked.fy, bytes);
+      if (wrong) throw new Error(`전기 DSD — ${wrong}`);
+      if (meta.fy == null && !confirm(`이 파일이 몇 년 것인지 알아내지 못했습니다(${meta.note}).\nFY${want} 파일이 맞으면 [확인]을 누르세요.`)) return;
+      await uploadFile(picked.id, '전기DSD', { name: f.name, bytes }, { ...meta, inspected: true });
+      setEngFiles(await listFiles(picked.id));
+      setMsg(`자료함에 전기 DSD 를 올렸습니다 — ${f.name}${meta.fy ? ` (FY${meta.fy} · ${meta.periodEnd})` : ''}.`);
+    } catch (e) { setErr(e instanceof Error ? e.message : '올리지 못했습니다.'); } finally { setBusy(''); }
+  }
+
   async function markFinal(b: GwpBook) {
     try {
       await setBookKind(b.id, '최종본');
@@ -609,8 +639,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             {engs.length === 0 && <Empty text="아직 작업 건이 없습니다. 「새 건 만들기」로 시작하세요." />}
             {inYear.length > 0 && (() => {
               const counts = new Map<string, number>();
-              for (const e of inYear) { const k = progOf(e.id).key; counts.set(k, (counts.get(k) ?? 0) + 1); }
-              const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : inYear.filter((e) => !progFilter || progOf(e.id).key === progFilter);
+              for (const e of listBase) { const k = progOf(e.id).key; counts.set(k, (counts.get(k) ?? 0) + 1); }
+              const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : listBase.filter((e) => !progFilter || progOf(e.id).key === progFilter);
               const chip = (on: boolean, n: number) => ({
                 display: 'inline-flex', alignItems: 'center', gap: 5, cursor: n ? 'pointer' : 'default', fontFamily: 'inherit', fontSize: 'var(--fs-1)',
                 border: `1px solid ${on ? 'var(--navy)' : 'var(--rule)'}`, background: on ? 'var(--navy-bg)' : '#fff', color: 'var(--ink-2)',
@@ -619,7 +649,17 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
               return (
                 <>
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--fs-1)', color: 'var(--ink-2)', marginBottom: 6 }}>
-                    <button style={chip(!progFilter, inYear.length)} onClick={() => { setProgFilter(null); setListOpen(true); }}>전체 {inYear.length}</button>
+                    {mineIn.length > 0 && (
+                      <span style={{ display: 'inline-flex', border: '1px solid var(--navy)', borderRadius: 999, overflow: 'hidden' }} title="내 회사 = 감사 매출계약 담당회계사이거나 일반조서 세팅의 작성자가 나인 회사">
+                        {([[true, `👤 내 회사 ${mineIn.length}`], [false, `모든 회사 ${inYear.length}`]] as const).map(([v, t]) => (
+                          <button key={String(v)} onClick={() => { setMineOnly(v); setProgFilter(null); setListOpen(true); }} style={{
+                            cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)', border: 0, padding: '2px 11px',
+                            background: mineOn === v ? 'var(--navy)' : '#fff', color: mineOn === v ? '#fff' : 'var(--ink-2)', fontWeight: mineOn === v ? 700 : 400,
+                          }}>{t}</button>
+                        ))}
+                      </span>
+                    )}
+                    <button style={chip(!progFilter, listBase.length)} onClick={() => { setProgFilter(null); setListOpen(true); }}>전체 {listBase.length}</button>
                     {(Object.keys(PROGRESS) as (keyof typeof PROGRESS)[]).map((k) => (
                       <button key={k} style={chip(progFilter === k, counts.get(k) ?? 0)} disabled={!counts.get(k)} title={`${PROGRESS[k].label}인 회사만 보기 — 다시 누르면 전체`}
                         onClick={() => { setProgFilter(progFilter === k ? null : k); setListOpen(true); }}>
@@ -628,7 +668,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     ))}
                     {picked && (
                       <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setListOpen(!listOpen)}>
-                        {listOpen ? '목록 접기 ▲' : `다른 회사 고르기 ▼ (${inYear.length - 1})`}
+                        {listOpen ? '목록 접기 ▲' : `다른 회사 고르기 ▼ (${listBase.length - (listBase.some((e) => e.id === picked.id) ? 1 : 0)})`}
                       </button>
                     )}
                   </div>
@@ -755,16 +795,58 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   <div className="chdr">준비 — 올해 조서 파일
                     <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>작년 조서를 이어 올해 조서 파일을 만듭니다 — 한 번이면 됩니다</span>
                   </div>
-                  <div style={{ fontSize: 'var(--fs-2)', lineHeight: 1.7, marginBottom: 10 }}>
-                    <b>표준양식</b>{' '}
-                    {!year ? (
-                      <span style={{ color: 'var(--warn)' }}>당기 세팅을 먼저 마치세요 — 조서 기준이 정해져야 양식이 골라집니다.</span>
-                    ) : tpl ? (
-                      <span style={{ color: 'var(--good)' }}>{tpl.fy} {tpl.basis} · {tpl.fileName}</span>
-                    ) : (
-                      <span style={{ color: 'var(--warn)' }}>FY{picked.fy} {year.auditBasis} 묶음이 없습니다 — 위 「표준양식」에서 등록하십시오.</span>
-                    )}
-                  </div>
+                  {/* 준비물 체크리스트 — 무엇이 있고 무엇을 올려야 하는지 한눈에(팀원 UI 점검 ④, 2026-12-05). */}
+                  {(() => {
+                    const dsd = latestFile(engFiles, '전기DSD', picked.fy);
+                    const fs = engFiles.filter((f) => f.kind === '전기FS' && !f.meta.void && fitsEngagement('전기FS', f.meta, picked.fy) !== false);
+                    const items: { ok: boolean; t: string; d: ReactNode; act?: ReactNode }[] = [
+                      { ok: !!year, t: '당기 세팅',
+                        d: year ? <>조서 {AUDIT_BASIS_LABEL[year.auditBasis]} · 검토자 {year.partner} · 작성자 {year.authorDefault ?? '-'}</> : '조서 양식 기준·검토자·작성자 — 위 세팅 카드에서 정하세요(감사계약 때 정한 기준).' },
+                      { ok: !!tpl, t: '표준양식',
+                        d: !year ? '세팅을 마치면 조서 기준에 맞는 양식을 고릅니다.' : tpl ? `${tpl.fy} ${tpl.basis} · ${tpl.fileName}`
+                          : canEditStd ? `FY${picked.fy} ${year.auditBasis} 묶음이 없습니다 — 등록하세요.` : `FY${picked.fy} ${year.auditBasis} 묶음이 없습니다 — 최고관리자(정우철)에게 등록을 부탁하세요.`,
+                        act: year && !tpl && canEditStd ? <button className="btn-sm" onClick={() => { setSub('tpl'); setGearOpen(true); }}>⚙ 표준양식 등록 ›</button> : undefined },
+                      { ok: !!latest || !!priorBook, t: `전기(FY${picked.fy - 1}) 일반조서`,
+                        d: latest ? `올해 파일이 이미 있습니다(v${latest.version}) — 이월 끝.`
+                          : priorBook ? `시스템에 FY${priorBook.fy} v${priorBook.book.version}(${priorBook.book.kind})이 있습니다 — 아래 [이월본 만들기]가 그대로 씁니다.`
+                          : '시스템에 없습니다 — 드롭박스의 전기 최종 일반조서 엑셀을 고르면 바로 이월본을 만듭니다. 초도 감사면 아래 [양식으로 새로 만들기].',
+                        act: !latest && !priorBook ? (
+                          <label className="btn-sm btn-sm-navy" style={{ cursor: canWrite && year && tpl && !busy ? 'pointer' : 'default', opacity: canWrite && year && tpl ? 1 : 0.5 }}
+                            title={!year || !tpl ? '당기 세팅·표준양식이 먼저입니다' : '고른 파일로 이월본을 만들어 올리고 내려받습니다'}>
+                            {busy === 'roll' ? '이월하는 중…' : '전기 파일 고르기'}
+                            <input type="file" accept=".xlsx" style={{ display: 'none' }} disabled={!canWrite || !year || !tpl || !!busy}
+                              onChange={(e) => { void rollFromFile(e.target.files?.[0]); e.target.value = ''; }} />
+                          </label>
+                        ) : undefined },
+                      { ok: !!dsd || fs.length > 0, t: `전기(FY${picked.fy - 1}) DSD`,
+                        d: dsd ? `${dsd.fileName} — 1차 웹 조서(2120A·2301·2700A-2)가 씁니다.`
+                          : fs.length ? `전기 DSD 대신 전기 재무제표 ${fs.length}개(초도) — 1차 웹 조서가 씁니다.`
+                          : '1차 웹 조서(2120A 분석적절차·2301·2700A-2 중요성)의 전기 금액이 여기서 나옵니다. 초도라 DSD 가 없으면 계획단계(1차) 자료함에 전기 재무제표 엑셀을 올리세요.',
+                        act: !dsd ? (
+                          <label className="btn-sm btn-sm-navy" style={{ cursor: canWrite && !busy ? 'pointer' : 'default', opacity: canWrite ? 1 : 0.5 }}>
+                            {busy === 'dsd' ? '올리는 중…' : '전기 DSD 올리기'}
+                            <input type="file" accept=".dsd" style={{ display: 'none' }} disabled={!canWrite || !!busy}
+                              onChange={(e) => { void uploadPriorDsd(e.target.files?.[0]); e.target.value = ''; }} />
+                          </label>
+                        ) : undefined },
+                    ];
+                    const done = items.filter((x) => x.ok).length;
+                    return (
+                      <div style={{ marginBottom: 12, border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden' }}>
+                        <div style={{ padding: '6px 10px', background: 'var(--surface-2)', fontSize: 'var(--fs-1)', fontWeight: 700, color: done === items.length ? 'var(--good)' : 'var(--ink-2)' }}>
+                          준비물 {done}/{items.length}{done === items.length ? ' — 다 갖췄습니다' : ' — 빨간 것부터 채우세요'}
+                        </div>
+                        {items.map((x, i) => (
+                          <div key={x.t} style={{ display: 'grid', gridTemplateColumns: '22px 150px minmax(0, 1fr) auto', gap: 8, alignItems: 'center', padding: '6px 10px', borderTop: i ? '1px solid var(--rule)' : 0, fontSize: 'var(--fs-2)' }}>
+                            <span style={{ fontWeight: 700, color: x.ok ? 'var(--good)' : 'var(--bad)' }}>{x.ok ? '✓' : '○'}</span>
+                            <b style={{ color: x.ok ? 'var(--ink)' : 'var(--bad)' }}>{x.t}</b>
+                            <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', minWidth: 0 }}>{x.d}</span>
+                            <span>{x.act}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <button className="btn-p" disabled={!canWrite || !tpl || !!busy} onClick={() => void makeRoll()}
                       title="작년 조서 파일을 이어 올해 시작 파일(이월본)을 짓습니다.">

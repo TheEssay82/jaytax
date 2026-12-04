@@ -65,6 +65,28 @@ export async function auditContractCpa(entityId: string, fy: number): Promise<st
   return (rows.find((r) => r.fiscal_year === fy) ?? rows[0])?.cpa ?? null;
 }
 
+/**
+ * 감사 매출계약 담당회계사를 한 번에 — 거래처 id → (귀속연도 → cpa). 회사 목록의 「내 회사만」(팀원 UI 점검 ⑤, 2026-12-05).
+ * 한 건 고르는 규칙은 auditContractCpa 와 같다(cpaOf).
+ */
+export type CpaBook = Map<string, { fy: number | null; cpa: string | null }[]>;
+export async function auditContractCpas(): Promise<CpaBook> {
+  const { data, error } = await supabase.from('biz_sales_contract')
+    .select('entity_id, cpa, fiscal_year')
+    .eq('team', '감사team').like('category_code', 'AUD.AUDIT%')
+    .order('fiscal_year', { ascending: false, nullsFirst: false });
+  if (error) throw new Error(error.message);
+  const m: CpaBook = new Map();
+  for (const r of (data ?? []) as { entity_id: string; cpa: string | null; fiscal_year: number | null }[]) {
+    m.set(r.entity_id, [...(m.get(r.entity_id) ?? []), { fy: r.fiscal_year, cpa: r.cpa }]);
+  }
+  return m;
+}
+export function cpaOf(book: CpaBook, entityId: string, fy: number): string | null {
+  const rows = book.get(entityId) ?? [];
+  return (rows.find((r) => r.fy === fy) ?? rows[0])?.cpa ?? null;
+}
+
 /** 업종만 적는다(2120A 화면에서 고름). 세팅이 없는 건은 적지 않는다 — 세팅부터. */
 export async function saveYearIndustry(engagementId: string, industry: string): Promise<void> {
   const { data: u } = await supabase.auth.getUser();
