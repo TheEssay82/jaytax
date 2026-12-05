@@ -83,8 +83,11 @@ export default function DateParts({ value, onChange, mode = 'date', disabled, st
     if (nd.length === 2 || Number(nd) > 3) goNext(2);
   };
   // 칸을 떠날 때 한 자리 숫자는 0 을 붙여 보이게 한다(값은 이미 같다).
-  const tidyM = () => { if (m.length === 1 && Number(m) > 0) setM(pad2(m)); };
-  const tidyD = () => { if (d.length === 1 && Number(d) > 0) setD(pad2(d)); };
+  // 반드시 「지금 값」(함수형 갱신)으로 — 두 자리를 다 치면 같은 키 입력 안에서 다음 칸으로 넘어가며 blur 가 나는데,
+  // 그때 화면에 묶인 m·d 는 한 글자 전(1) 값이라 12 를 01 로 덮어썼다(연이 비어 있으면 그대로 01 로 남음, 2026-12-05).
+  const tidy1 = (cur: string) => (cur.length === 1 && Number(cur) > 0 ? pad2(cur) : cur);
+  const tidyM = () => setM(tidy1);
+  const tidyD = () => setD(tidy1);
 
   // 칸을 누르면 안의 숫자를 통째로 골라 둔다 — 그대로 치면 바뀐다(지우고 다시 칠 필요 없음).
   // 크롬의 select() 는 초점도 가져간다 — 그 사이 초점이 다른 칸으로 넘어갔으면(자릿수 다 쳐서 자동 이동) 건드리지 않는다.
