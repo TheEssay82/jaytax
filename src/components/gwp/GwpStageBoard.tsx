@@ -26,6 +26,7 @@ import { tabStateOf } from '../../lib/xlsxMark';
 import { versionedName } from '../../lib/gwpStamp';
 import { safeName, download } from '../dsd/dsdUi';
 import GwpPaperModal from './GwpPaperModal';
+import { Term } from './GwpTerm';
 import { STAGE_SERIES, stagePapers, closeStage, planDate, closeStageOf } from '../../lib/gwpStageClose';
 import type { Paper2110 } from '../../lib/gwpPaper2110';
 
@@ -234,7 +235,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
     if (!w.def) return <span style={{ color: 'var(--ink-4)' }}>준비 중</span>;
     const p = papers.get(w.code);
     if (w.status === '확인') return <span style={{ color: 'var(--good)', fontWeight: 700 }}>✅ 확인{p?.appliedVersion ? ` · v${p.appliedVersion}` : ''}</span>;
-    if (w.status === '엑셀로 넘김') return <span style={{ color: 'var(--ink-2)' }}>📎 엑셀로 넘김</span>;
+    if (w.status === '엑셀로 넘김') return <span style={{ color: 'var(--ink-2)' }}>📎 <Term k="엑셀로 넘김">엑셀로 넘김</Term></span>;
     if (w.status === '작성중') return <span style={{ color: 'var(--warn)' }}>✏️ 작성 중</span>;
     return <span style={{ color: 'var(--ink-3)' }}>○ 할 차례</span>;
   };
@@ -254,7 +255,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
       </div>
 
       {/* 자료함 — 단계 순서대로 */}
-      <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginBottom: 4 }}>📁 {only ? '이 단계 자료' : '자료함'} — 파일마다 몇 년 것인지 보입니다. 이 작업 건(FY{eng.fy})과 맞지 않는 파일은 쓰지 않습니다.</div>
+      <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginBottom: 4 }}>📁 <Term k="자료함">{only ? '이 단계 자료' : '자료함'}</Term> — 파일마다 몇 년 것인지 보입니다. 이 작업 건(FY{eng.fy})과 맞지 않는 파일은 쓰지 않습니다.</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8, marginBottom: 12 }}>
         {FILE_KINDS.filter((k) => k.kind !== '당기DSD' && (!only || k.stage === only)).map((k) => {
           const use = latestFile(files, k.kind, eng.fy);
@@ -331,7 +332,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               </div>
               {due[st.no] && !s.confirmed && <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginBottom: 4 }}>📅 {due[st.no]} 전까지</div>}
               {s.reopenReason && !s.confirmed && <div style={{ fontSize: 'var(--fs-0)', color: 'var(--warn)', marginBottom: 4 }}>확정 취소됨 — {s.reopenReason}</div>}
-              {only && <div style={STEP_H}>① 웹 조서 확인 <span style={STEP_D}>— [열기] → 고치고 「확인」</span></div>}
+              {only && <div style={STEP_H}>① <Term k="웹 조서">웹 조서</Term> 확인 <span style={STEP_D}>— [열기] → 고치고 「확인」</span></div>}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
                 {mine.map((w) => (
                   <div key={w.code} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-1)', opacity: w.def ? 1 : 0.55 }} title={w.note}>
@@ -343,7 +344,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                 ))}
               </div>
               {only && tools && <><div style={STEP_H}>② 엑셀 손보기 <span style={STEP_D}>— 작년 날짜·연도·숫자 맞추기, 체크·문구 넣기(새 판이 생깁니다)</span></div>{tools}</>}
-              {only && <div style={STEP_H}>{after ? '③ 확정·올리기' : '③ 확정'} <span style={STEP_D}>— 웹 조서를 엑셀에 반영해 고정하거나, 엑셀에서 고친 판을 그대로 확정</span></div>}
+              {only && <div style={STEP_H}>③ <Term k="확정">확정</Term>{after ? '·올리기' : ''} <span style={STEP_D}>— 웹 조서를 엑셀에 반영해 고정하거나, 엑셀에서 고친 판을 그대로 확정</span></div>}
               <div style={{ marginTop: 8 }}>
                 {s.confirmed ? (
                   canWrite && (reopen?.stage === st.no ? (

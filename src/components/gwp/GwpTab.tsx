@@ -45,6 +45,8 @@ import GwpMarksCard from './GwpMarksCard';
 import { listLobby } from '../../lib/gwpQcApi';
 import { ruleFor, ruleLine, type PaperRule } from '../../lib/gwpRules';
 import GwpStageBoard from './GwpStageBoard';
+import { Term, TermTable } from './GwpTerm';
+import { ROLL_ACTION_LABEL } from '../../lib/gwpTerms';
 import GwpFolderCard from './GwpFolderCard';
 import { pickEngagementFor, takePickedEngagement } from './WtbTab';
 import { listProgress, listFiles, latestFile, uploadFile, type EngFile } from '../../lib/gwpStageApi';
@@ -342,7 +344,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
           const sr = applySmall(uf, plan, year.partner);
           outBytes = zip(uf);
           outCat = buildCatalog(readWorkbook(outBytes));
-          smallNote = ` · 소규모 짝 정리 ${sr.done.map((d) => d.small).join(',')}${sr.hidden.length ? ` · 숨김 ${sr.hidden.join(',')}` : ''}`;
+          smallNote = ` · 소규모 시트 정리 ${sr.done.map((d) => d.small).join(',')}${sr.hidden.length ? ` · 숨김 ${sr.hidden.join(',')}` : ''}`;
         }
         // 작년 조서가 일반 양식이었다 — 올해 소규모 양식의 「번호(소규모)」로(알엑스씨).
         const tp = planToSmall(readWorkbook(outBytes).map((s) => ({ name: s.name, hidden: s.hidden })), catalog.sheets);
@@ -371,13 +373,13 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       }
       const name = `일반조서_${safeName(picked.entityName)}_FY${picked.fy}_이월본.xlsx`;
       const book = await addBook(picked.id, '이월본', { name, bytes: outBytes }, outCat,
-        `${source} + ${tpl.fy} ${tpl.basis} 양식${pick.replace?.length ? ` · 갈아끼움 ${pick.replace.join(',')}` : ''}${pick.addCodes?.length ? ` · 넣음 ${pick.addCodes.join(',')}` : ''}${smallNote}`);
+        `${source} + ${tpl.fy} ${tpl.basis} 양식${pick.replace?.length ? ` · 양식 교체 ${pick.replace.join(',')}` : ''}${pick.addCodes?.length ? ` · 넣음 ${pick.addCodes.join(',')}` : ''}${smallNote}`);
       download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setReport(r.report);
       setPickReplace(new Set()); setPickAdd(new Set());
       const by = (a: string) => r.report.sheets.filter((s) => s.action === a).length;
-      setMsg(`이월본 v${book.version}을 만들어 올리고 내려받았습니다 — 작년 그대로 ${by('그대로') + by('양식 없음')} · 숨김 ${by('숨김 그대로')}${by('갈아끼움') ? ` · 갈아끼움 ${by('갈아끼움')}` : ''}${by('새 조서') ? ` · 새 조서 ${by('새 조서')}` : ''}. 아래 「이월 결과」에서 확인하세요.`);
+      setMsg(`이월본 v${book.version}을 만들어 올리고 내려받았습니다 — 작년 그대로 ${by('그대로') + by('양식 없음')} · 숨김 ${by('숨김 그대로')}${by('갈아끼움') ? ` · 양식 교체 ${by('갈아끼움')}` : ''}${by('새 조서') ? ` · 새 조서 ${by('새 조서')}` : ''}. 아래 「이월 결과」에서 확인하세요.`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : '만들지 못했습니다.');
     } finally {
@@ -419,10 +421,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const sr = applySmall(uf, smallPlan, year.partner);
       const bytes = zip(uf);
       const book = await addBook(picked.id, '작업중', { name: latest.fileName, bytes }, buildCatalog(readWorkbook(bytes)),
-        `소규모 짝 정리 — ${sr.done.map((d) => `${d.small} 보임·${d.plain} 숨김(작년 값 ${d.moved}칸 옮김)`).join(' · ')}${sr.hidden.length ? ` · 숨김 ${sr.hidden.join(',')}` : ''}`);
+        `소규모 시트 정리 — ${sr.done.map((d) => `${d.small} 보임·${d.plain} 숨김(작년 값 ${d.moved}칸 옮김)`).join(' · ')}${sr.hidden.length ? ` · 숨김 ${sr.hidden.join(',')}` : ''}`);
       download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
-      setMsg(`소규모 짝을 정리해 v${book.version}을 만들고 내려받았습니다 — ${sr.done.map((d) => d.small).join(', ')} 을 쓰고 일반 양식 ${[...sr.done.map((d) => d.plain), ...sr.hidden].join(', ')} 은 숨겼습니다(지우지 않음).`);
+      setMsg(`소규모 시트를 정리해 v${book.version}을 만들고 내려받았습니다 — ${sr.done.map((d) => d.small).join(', ')} 을 쓰고 일반 양식 ${[...sr.done.map((d) => d.plain), ...sr.hidden].join(', ')} 은 숨겼습니다(지우지 않음).`);
     } catch (e) { setErr(e instanceof Error ? e.message : '정리하지 못했습니다.'); } finally { setBusy(''); }
   }
 
@@ -607,6 +609,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             단계마다 같은 세 칸 — <b>① 웹 조서 확인</b> · <b>② 엑셀 손보기</b>(계획단계 맞추기·체크·문구) · <b>③ 확정·올리기</b>(N차 확정 또는 엑셀 판 그대로 확정 → Audit Lobby).
             엑셀에서 고친 파일은 오른쪽 위 <b>「채운 파일 올리기」</b>로 올리면 새 판이 됩니다. <b>판 기록</b>·<b>조서 현황</b>(시트 탭 색)은 언제든 오른쪽 위에서.
             <span style={{ color: 'var(--ink-3)' }}> 조서 파일은 판이 쌓일 뿐 지우지 않습니다(외부감사법 제19조). 감사팀만 봅니다.</span>
+            <details style={{ marginTop: 6 }} open>
+              <summary style={{ cursor: 'pointer', fontWeight: 700 }}>📖 용어 풀이 <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>— 화면에서 점선 밑줄 말에 마우스를 올려도 나옵니다</span></summary>
+              <TermTable />
+            </details>
           </div>
         )}
       </div>
@@ -771,7 +777,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     <input type="checkbox" checked={asFinal} onChange={(e) => setAsFinal(e.target.checked)} /> 최종본으로
                   </label>
                   <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                    <button className={`btn-sm${view === 'final' ? ' btn-sm-navy' : ''}`} disabled={!books.length} onClick={() => setView('final')}>🗂 판 기록 ({books.length})</button>
+                    <button className={`btn-sm${view === 'final' ? ' btn-sm-navy' : ''}`} disabled={!books.length} onClick={() => setView('final')}>🗂 <Term k="판">판</Term> 기록 ({books.length})</button>
                     <button className={`btn-sm${view === 'status' ? ' btn-sm-navy' : ''}`} disabled={!latest} onClick={() => setView('status')}
                       title="지금 판의 시트 탭 색 — 빨강 손 안 댐 · 노랑 수정함 · 초록 변경 없음">
                       조서 현황 🔴{counts['손 안 댐'] ?? 0} 🟡{counts['수정함'] ?? 0} 🟢{counts['변경 없음'] ?? 0}
@@ -907,7 +913,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         <div style={{ marginTop: 6 }}>
                           <button className="btn-p" disabled={!canWrite || !!busy || !lastPrior || (!pickReplace.size && !pickAdd.size)}
                             onClick={() => lastPrior && void rollFrom(lastPrior.bytes, lastPrior.label, { replace: [...pickReplace], addCodes: [...pickAdd] })}>
-                            {busy === 'roll' ? '만드는 중…' : `고른 것 반영해 다시 만들기 (갈아끼움 ${pickReplace.size} · 넣기 ${pickAdd.size})`}
+                            {busy === 'roll' ? '만드는 중…' : `고른 것 반영해 다시 만들기 (양식 교체 ${pickReplace.size} · 넣기 ${pickAdd.size})`}
                           </button>{' '}
                           <button className="btn-sm" disabled={!!busy || !differ.length} onClick={() => void downloadReference(differ)}>
                             {busy === 'ref' ? '만드는 중…' : `📄 올해 양식 참고 파일 (${differ.length}개 조서)`}
@@ -936,10 +942,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                               <td style={{ textAlign: 'center' }}>
                                 {(canReplace || canAdd) && (
                                   <input type="checkbox" checked={on} disabled={!canWrite} onChange={toggle}
-                                    title={canReplace ? '올해 양식으로 갈아끼우고 작년 값을 옮깁니다' : '올해 양식의 이 조서를 넣습니다'} />
+                                    title={canReplace ? '올해 양식으로 교체하고 작년 값을 옮깁니다' : '올해 양식의 이 조서를 넣습니다'} />
                                 )}
                               </td>
-                              <td style={{ fontWeight: s.action === '갈아끼움' || s.action === '새 조서' ? 700 : 400, color: s.action === '양식 없음' ? 'var(--ink-2)' : undefined }}>{s.action}</td>
+                              <td style={{ fontWeight: s.action === '갈아끼움' || s.action === '새 조서' ? 700 : 400, color: s.action === '양식 없음' ? 'var(--ink-2)' : undefined }}>{s.action === '갈아끼움' ? <Term k="양식 교체">{ROLL_ACTION_LABEL[s.action]}</Term> : ROLL_ACTION_LABEL[s.action] ?? s.action}</td>
                               <td>{s.code}</td>
                               <td>{s.name}</td>
                               <td style={{ textAlign: 'right' }}>
@@ -1003,12 +1009,12 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
 
                   {smallPlan && (
                     <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--warn)', fontSize: 'var(--fs-2)', lineHeight: 1.7 }}>
-                      <b>소규모 짝 정리가 필요합니다</b> — 같은 번호가 두 벌 있습니다. 소규모 감사이니 <b>「번호(소규모)」</b> 시트를 쓰고 일반 양식은 숨기겠습니다(지우지 않고 숨길 뿐 — 작년 내용은 그대로 남습니다).
+                      <b><Term k="소규모 시트 정리">소규모 시트 정리</Term>가 필요합니다</b> — 같은 번호가 두 벌 있습니다. 소규모 감사이니 <b>「번호(소규모)」</b> 시트를 쓰고 일반 양식은 숨기겠습니다(지우지 않고 숨길 뿐 — 작년 내용은 그대로 남습니다).
                       <table className="tbl" style={{ marginTop: 6 }}>
                         <thead><tr style={{ background: 'var(--surface-2)' }}><th>번호</th><th>쓸 시트(보이게)</th><th>숨길 시트</th></tr></thead>
                         <tbody>
                           {smallPlan.pairs.map((p) => <tr key={p.code}><td>{p.code}</td><td><b>{p.small}</b> <span style={{ color: 'var(--ink-3)' }}>(작년 값은 줄 이름이 같은 곳만 옮김)</span></td><td>{p.plain}</td></tr>)}
-                          {smallPlan.hide.map((n) => <tr key={n}><td>{n}</td><td style={{ color: 'var(--ink-3)' }}>— 올해 소규모 양식에 없는 일반 양식 딸림 시트</td><td>{n}</td></tr>)}
+                          {smallPlan.hide.map((n) => <tr key={n}><td>{n}</td><td style={{ color: 'var(--ink-3)' }}>— 올해 소규모 양식에 없는 일반 양식 부속 시트</td><td>{n}</td></tr>)}
                         </tbody>
                       </table>
                       <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginTop: 4 }}>작년 일반 양식과 올해 소규모 양식은 모양이 달라 옮겨지지 않는 칸이 많습니다 — 숨긴 일반 시트를 보면서 소규모 시트에 적으세요.</div>
@@ -1026,7 +1032,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         <thead><tr style={{ background: 'var(--surface-2)' }}><th>번호</th><th>숨길 시트</th><th>쓸 시트(보이게)</th></tr></thead>
                         <tbody>
                           {toSmallPlan.steps.map((p) => <tr key={p.to}><td>{p.code}</td><td>{p.plain}</td><td><b>{p.to}</b> <span style={{ color: 'var(--ink-3)' }}>(올해 양식에서 새로)</span></td></tr>)}
-                          {toSmallPlan.hide.map((n) => <tr key={`h:${n}`}><td>{n}</td><td>{n}</td><td style={{ color: 'var(--ink-3)' }}>— 소규모 양식에 없는 일반 양식 딸림 시트</td></tr>)}
+                          {toSmallPlan.hide.map((n) => <tr key={`h:${n}`}><td>{n}</td><td>{n}</td><td style={{ color: 'var(--ink-3)' }}>— 소규모 양식에 없는 일반 양식 부속 시트</td></tr>)}
                         </tbody>
                       </table>
                       <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginTop: 4 }}>
@@ -1066,7 +1072,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
 
                   {needSort && !largePlan && !smallPlan && !toSmallPlan && (
                     <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--warn)', fontSize: 'var(--fs-2)', lineHeight: 1.7 }}>
-                      <b>시트 차례가 조서 번호 순서가 아닙니다</b> — 양식에서 새로 넣은 시트가 맨 뒤에 붙어 있습니다. 조서 번호 순서로 늘어놓겠습니다(내용은 그대로, 딸림 시트는 제 조서 뒤를 따라감).
+                      <b>시트 차례가 조서 번호 순서가 아닙니다</b> — 양식에서 새로 넣은 시트가 맨 뒤에 붙어 있습니다. 조서 번호 순서로 늘어놓겠습니다(내용은 그대로, 부속 시트는 제 조서 뒤를 따라감).
                       <div><button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void fixOrder()}>
                         {busy === 'order' ? '정리하는 중…' : `정리해서 v${(latest?.version ?? 0) + 1} 만들기`}
                       </button></div>
@@ -1138,7 +1144,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                             {books.map((b) => (
                               <tr key={b.id}>
                                 <td style={{ textAlign: 'center' }}>v{b.version}</td>
-                                <td><span style={{ padding: '1px 8px', borderRadius: 999, fontSize: 'var(--fs-0)', fontWeight: 700, background: KIND_TONE[b.kind].bg, color: KIND_TONE[b.kind].ink }}>{b.kind}</span></td>
+                                <td><span style={{ padding: '1px 8px', borderRadius: 999, fontSize: 'var(--fs-0)', fontWeight: 700, background: KIND_TONE[b.kind].bg, color: KIND_TONE[b.kind].ink }}><Term k={b.kind} /></span></td>
                                 <td>{b.fileName} <span style={{ color: 'var(--ink-3)' }}>· {fmtKb(b.fileSize)}</span>{b.memo && <div style={{ fontSize: 'var(--fs-0)', color: /확정본/.test(b.memo) ? 'var(--good)' : 'var(--ink-4)', fontWeight: /확정본/.test(b.memo) ? 700 : 400 }}>{b.memo}</div>}</td>
                                 <td style={{ color: 'var(--ink-3)' }}>{b.createdAt.slice(0, 10)}</td>
                                 <td style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-0)' }}>{b.uploadedEmail ?? ''}</td>
@@ -1161,7 +1167,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
               {view === 'status' && (
                 <div className="card">
                   <div className="chdr">
-                    조서 현황(시트 탭 색)
+                    조서 현황(시트 <Term k="탭 색">탭 색</Term>)
                     <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>
                       {latest ? `지금 판 v${latest.version} 의 시트 탭 색으로 봅니다` : '올린 파일이 없습니다'}
                     </span>

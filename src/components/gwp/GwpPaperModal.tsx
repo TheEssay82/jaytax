@@ -124,7 +124,7 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
             setNote(`빈 칸을 초안으로 채웠습니다${pairKeeper ? '' : ' — 맨 위에서 「회계처리는 누가?」를 고르면 문장이 맞춰집니다'}. 회사 사실과 맞는지 확인하고 [확인]을 누르세요.`);
           }
           // 2120A 가 숨긴 빈 양식뿐이면 「틀 빌리기」 안내가 대신 뜬다.
-          if (s.hidden && def.code !== '2120A') setErr(`${s.name} 시트가 숨겨져 있습니다 — 「준비」의 「소규모 짝 정리」를 먼저 하세요.`);
+          if (s.hidden && def.code !== '2120A') setErr(`${s.name} 시트가 숨겨져 있습니다 — 「준비」의 「소규모 시트 정리」를 먼저 하세요.`);
         }
         else { d = def.empty(); setNote(`최신 판(v${books[0].version})에 ${def.sheetCode} 시트가 없습니다 — 반영할 때 올해 양식으로 새로 넣습니다.`); }
         // 회계기간은 올해 것으로(표지의 대상기간).
