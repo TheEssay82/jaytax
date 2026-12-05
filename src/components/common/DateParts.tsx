@@ -47,7 +47,16 @@ export default function DateParts({ value, onChange, mode = 'date', disabled, st
     if (next) { next.focus(); next.select(); } else if (refs[idx].current) focusNext(refs[idx].current!);
   };
   const onKey = (idx: number) => (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') { e.preventDefault(); goNext(idx); }
+    if (e.key === 'Enter') { e.preventDefault(); goNext(idx); return; }
+    // 숫자가 꽉 찬 칸(연 4·월 2·일 2)에서 고른 글자 없이 숫자를 치면 그 숫자부터 새로 받는다.
+    // 예전엔 칸이 꽉 차 아무것도 안 들어갔다(01 이 든 월 칸에 12 를 못 침, 2026-12-05).
+    const t = e.currentTarget;
+    const full = idx === 0 ? 4 : 2;
+    if (/^\d$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey
+      && digits(t.value).length >= full && t.selectionStart === t.selectionEnd) {
+      e.preventDefault();
+      [onYear, onMonth, onDay][idx](e.key);
+    }
   };
 
   const onYear = (raw: string) => {
@@ -59,20 +68,17 @@ export default function DateParts({ value, onChange, mode = 'date', disabled, st
       if (mode === 'date' && nd.length < 2) dRef.current?.focus(); else if (nm.length < 2) mRef.current?.focus(); else goNext(refs.length - 1);
       return;
     }
-    // 이미 4자리가 찬 칸에 이어 치면(커서가 끝에) 새로 친 숫자부터 다시 받는다.
-    const ny = ds.length > 4 ? ds.slice(4) : ds;
+    const ny = ds.slice(0, 4);
     setY(ny); emit(ny, m, d);
     if (ny.length === 4) goNext(0);
   };
-  // 이미 두 자리(01)가 찬 칸에 이어 치면 새로 친 숫자부터 다시 받는다 — 예전엔 칸이 꽉 차 12 를 칠 수 없었다.
-  const fresh2 = (raw: string) => { const ds = digits(raw); return ds.length > 2 ? ds.slice(2) : ds; };
   const onMonth = (raw: string) => {
-    const nm = fresh2(raw).slice(0, 2);
+    const nm = digits(raw).slice(0, 2);
     setM(nm); emit(y, nm, d);
     if (nm.length === 2 || Number(nm) > 1) goNext(1);
   };
   const onDay = (raw: string) => {
-    const nd = fresh2(raw).slice(0, 2);
+    const nd = digits(raw).slice(0, 2);
     setD(nd); emit(y, m, nd);
     if (nd.length === 2 || Number(nd) > 3) goNext(2);
   };
@@ -81,7 +87,12 @@ export default function DateParts({ value, onChange, mode = 'date', disabled, st
   const tidyD = () => { if (d.length === 1 && Number(d) > 0) setD(pad2(d)); };
 
   // 칸을 누르면 안의 숫자를 통째로 골라 둔다 — 그대로 치면 바뀐다(지우고 다시 칠 필요 없음).
-  const selectAll = (e: React.FocusEvent<HTMLInputElement>) => { const t = e.currentTarget; setTimeout(() => t.select(), 0); };
+  // 크롬의 select() 는 초점도 가져간다 — 그 사이 초점이 다른 칸으로 넘어갔으면(자릿수 다 쳐서 자동 이동) 건드리지 않는다.
+  // 이걸 안 막으면 칸끼리 초점을 끝없이 빼앗아 아무것도 못 친다(v3.107.1 사고).
+  const selectAll = (e: React.FocusEvent<HTMLInputElement>) => {
+    const t = e.currentTarget;
+    setTimeout(() => { if (document.activeElement === t) t.select(); }, 0);
+  };
   const cell: React.CSSProperties = { textAlign: 'center', padding: '2px 3px' };
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, ...style }} title={title}>
@@ -89,12 +100,12 @@ export default function DateParts({ value, onChange, mode = 'date', disabled, st
         placeholder="연" inputMode="numeric" maxLength={10} disabled={disabled} style={{ ...cell, width: 54 }} aria-label="연" />
       <span style={{ color: 'var(--ink-4)' }}>-</span>
       <input ref={mRef} value={m} onChange={(e) => onMonth(e.target.value)} onKeyDown={onKey(1)} onBlur={tidyM} onFocus={selectAll}
-        placeholder="월" inputMode="numeric" maxLength={3} disabled={disabled} style={{ ...cell, width: 34 }} aria-label="월" />
+        placeholder="월" inputMode="numeric" maxLength={2} disabled={disabled} style={{ ...cell, width: 34 }} aria-label="월" />
       {mode === 'date' && (
         <>
           <span style={{ color: 'var(--ink-4)' }}>-</span>
           <input ref={dRef} value={d} onChange={(e) => onDay(e.target.value)} onKeyDown={onKey(2)} onBlur={tidyD} onFocus={selectAll}
-            placeholder="일" inputMode="numeric" maxLength={3} disabled={disabled} style={{ ...cell, width: 34 }} aria-label="일" />
+            placeholder="일" inputMode="numeric" maxLength={2} disabled={disabled} style={{ ...cell, width: 34 }} aria-label="일" />
         </>
       )}
     </span>
