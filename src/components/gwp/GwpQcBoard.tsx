@@ -2,6 +2,7 @@
 // 회사 목록 = 품질관리실 「감사필수절차수행및조서화확인_담당이사명.xlsx」의 그 담당이사 줄. 같은 양식에 결과를 채워 내려받는다.
 import { useEffect, useMemo, useState } from 'react';
 import { listProgress } from '../../lib/gwpStageApi';
+import { useAuth } from '../../context/AuthContext';
 import {
   uploadQcFile, listQcFiles, listQcRows, setQcRowEngagement, setQcRowOverride, latestCatalogs, listBasis, listLobby, setLobbyUploaded, fillQcFile, listEngLite,
   type QcFile, type QcRowRec, type LobbyRec, type EngLite,
@@ -37,6 +38,9 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const { profileName } = useAuth();
+  // 내 담당만(사용자 2026-12-05) — 품질관리실 파일의 「책임」 회계사가 나인 줄. null = 아직 안 고름(내 줄이 있으면 켬).
+  const [mineOnly, setMineOnly] = useState<boolean | null>(null);
   const file = files.find((f) => f.partner === partner) ?? null;
 
   async function load() {
@@ -65,6 +69,9 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [rows, cats, lobby]);
   const doneN = table.filter((t) => t.done).length;
+  const mine = table.filter((t) => !!profileName && t.r.cpa === profileName);
+  const mineOn = (mineOnly ?? mine.length > 0) && mine.length > 0;
+  const shown = mineOn ? mine : table;                       // 화면만 거른다 — 「결과 채워 내려받기」는 늘 담당이사 전체 줄
 
   async function onUpload(f: File | undefined) {
     if (!f) return;
@@ -115,7 +122,19 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
           {[...new Set([partner, ...files.map((f) => f.partner)])].map((p) => <option key={p}>{p}</option>)}
         </select>
         {file && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{file.fileName} · {file.createdAt.slice(0, 10)}</span>}
-        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--navy)', fontWeight: 700 }}>완료 {doneN} / {rows.length}</span>
+        {mine.length > 0 && (
+          <span style={{ display: 'inline-flex', border: '1px solid var(--navy)', borderRadius: 999, overflow: 'hidden' }} title="내 담당 = 품질관리실 파일의 「책임」 칸이 나인 회사">
+            {([[true, `👤 내 담당 ${mine.length}`], [false, `모두 ${table.length}`]] as const).map(([v, t]) => (
+              <button key={String(v)} onClick={() => setMineOnly(v)} style={{
+                cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)', border: 0, padding: '2px 11px',
+                background: mineOn === v ? 'var(--navy)' : '#fff', color: mineOn === v ? '#fff' : 'var(--ink-2)', fontWeight: mineOn === v ? 700 : 400,
+              }}>{t}</button>
+            ))}
+          </span>
+        )}
+        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--navy)', fontWeight: 700 }}>
+          {mineOn ? <>내 담당 완료 {mine.filter((t) => t.done).length} / {mine.length} <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>(전체 {doneN} / {rows.length})</span></> : <>완료 {doneN} / {rows.length}</>}
+        </span>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
           {canWrite && (
             <label className="btn-sm" style={{ cursor: 'pointer' }} title="품질관리실 메일의 「감사필수절차수행및조서화확인_담당이사명.xlsx」">
@@ -137,7 +156,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
               <th style={{ width: 150 }}>Audit Lobby(계획)</th>
             </tr></thead>
             <tbody>
-              {table.map(({ r, c, lb, cells, done }) => (
+              {shown.map(({ r, c, lb, cells, done }) => (
                 <tr key={r.id} style={done ? { background: '#F0FDF4' } : undefined}>
                   <td>
                     <b>{r.clientName}</b> <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-0)' }}>{r.detail}</span>
