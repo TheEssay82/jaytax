@@ -50,6 +50,7 @@ import { ROLL_ACTION_LABEL } from '../../lib/gwpTerms';
 import GwpFolderCard from './GwpFolderCard';
 import { pickEngagementFor, takePickedEngagement } from './WtbTab';
 import { useNavSub, readNavSub } from '../../lib/useNavSub';
+import { CoachBubble, CoachSpot, useCoach } from '../common/CoachBubble';
 import { listProgress, listFiles, latestFile, uploadFile, addStageEvent, type EngFile } from '../../lib/gwpStageApi';
 import { checkForKind, fitsEngagement } from '../../lib/gwpFiles';
 import { progressOf, PROGRESS, handEditedOf, STAGES, type StageNo } from '../../lib/gwpStage';
@@ -58,6 +59,10 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 type View = 'prep' | 's1' | 's2' | 's3' | 'final' | 'status';
 const STAGE_VIEW: Record<StageNo, View> = { 1: 's1', 2: 's2', 3: 's3' };
 const VIEWS: View[] = ['prep', 's1', 's2', 's3', 'final', 'status'];
+/** 말풍선 단계 — 번호(n/13)와 그 단계를 하는 화면. 단계(s1~s3)마다 세 걸음(웹 조서 확인 · 확정 · Lobby 올림). */
+const COACH_N: Record<string, number> = { pick: 1, setup: 2, roll: 3, s1: 4, s2: 7, s3: 10, final: 13 };
+const COACH_OF = 13;
+const COACH_VIEW: Record<string, View> = { roll: 'prep', s1: 's1', s2: 's2', s3: 's3', final: 'final' };
 /** 주소·뒤로가기 기록의 화면 안 위치 — `작업건id.단계`(useNavSub). */
 type NavPos = { id: string; view: View };
 const navText = (p: NavPos | null) => (p ? `${p.id}.${p.view}` : null);
@@ -649,6 +654,23 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
     } catch (e) { setErr(e instanceof Error ? e.message : '바꾸지 못했습니다.'); }
   }
 
+  // 말풍선 단계 안내(팀원 UI 점검 ⑩, 2026-12-06) — 지금 할 일 하나만 뜬다(CoachBubble).
+  //   회사 고르기 → 당기 세팅 → 이월본 → 단계마다 웹 조서 확인 · 확정 · Audit Lobby 올림 완료 → 최종본.
+  //   그 단계 화면이 아니면 진행줄의 그 칸 위에 「눌러서 가세요」. 단계 안 세 걸음은 GwpStageBoard 가 띄운다.
+  const stageDone = (n: StageNo) => confirmedHere.includes(n) && lobbyUp.includes(n);
+  const coach = useCoach('gwp', [
+    { id: 'pick', done: !!picked },
+    { id: 'setup', done: !!year },
+    { id: 'roll', done: !!latest },
+    { id: 's1', done: stageDone(1) },
+    { id: 's2', done: stageDone(2) },
+    { id: 's3', done: stageDone(3) },
+    { id: 'final', done: !!final },
+  ]);
+  const cstep = canWrite && !loading && sub === 'work' ? coach.step : null;
+  const needView = cstep ? COACH_VIEW[cstep] : undefined;
+  const coachOff = () => coach.setOff(true);
+
   if (loading) return <div className="card">불러오는 중…</div>;
 
   // 조서 목록·상태 — 최신 판의 목록에서.
@@ -657,6 +679,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const indexBy = new Map((cat?.index ?? []).map((r) => [r.code, r]));
   const fromRoll = latest?.kind === '이월본';
   const counts = papers.reduce((m, s) => { const k = statusOf(s, fromRoll); m[k] = (m[k] ?? 0) + 1; return m; }, {} as Record<Status, number>);
+
 
   return (
     <div>
@@ -670,6 +693,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             <button className={`btn-sm${sub === 'work' ? ' btn-sm-navy' : ''}`} onClick={() => { setSub('work'); setGearOpen(false); }}>회사별 조서</button>
             <button className={`btn-sm${sub === 'qc' ? ' btn-sm-navy' : ''}`} onClick={() => { setSub('qc'); setGearOpen(false); }} title="담당이사 회사별 계획조서(2000번대) 작성·Audit Lobby 업로드 — 품질관리실 확인">품질관리실 진행</button>
             <button className={`btn-sm${['tpl', 'proc', 'rule'].includes(sub) ? ' btn-sm-navy' : ''}`} onClick={() => setGearOpen((v) => !v)} title="표준양식 · 표준 절차 · 조서 규칙 — 1년에 몇 번 고치는 기준표">⚙ 기준표 {gearOpen ? '▴' : '▾'}</button>
+            {canWrite && coach.off && <button className="btn-sm" onClick={() => coach.setOff(false)} title="지금 할 일을 말풍선으로 하나씩 보여 줍니다">💬 단계 안내 켜기</button>}
             <button className="btn-sm" onClick={() => setHelpOpen((v) => !v)} title="이 화면 쓰는 법">?</button>
             {canWriteShared && <button className="btn-sm" onClick={() => setAdding(true)}>+ 새 건 만들기</button>}
           </span>
@@ -757,6 +781,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       </button>
                     )}
                   </div>
+                  <CoachSpot>
+                  <CoachBubble show={cstep === 'pick'} n={COACH_N.pick} of={COACH_OF} onOff={coachOff}>
+                    감사할 회사를 고르세요 — 「👤 내 회사」를 누르면 내 담당 회사만 보입니다. 색 띠는 진행 정도(회색 세팅 전 · 노랑 판 없음 · 파랑 작성 중 · 초록 확정).
+                  </CoachBubble>
                   <div style={{ border: '1px solid var(--rule)', borderRadius: 'var(--r-sm)', overflow: 'hidden' }}>
                     {shown.map((e, i) => {
                       const pg = progOf(e.id);
@@ -782,6 +810,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       );
                     })}
                   </div>
+                  </CoachSpot>
                 </>
               );
             })()}
@@ -792,12 +821,17 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
           ) : (
             <>
               {(!year || setupOpen) && (
+                <CoachSpot>
+                <CoachBubble show={cstep === 'setup'} n={COACH_N.setup} of={COACH_OF} onOff={coachOff}>
+                  먼저 <b>당기 세팅</b> — 조서 기준(일반 · 소규모 · K-IFRS), 검토자, 작성자를 정하고 저장하세요. 작년 세팅이 있으면 그대로 채워져 있습니다.
+                </CoachBubble>
                 <GwpSetupCard key={`${picked.id}:${year?.updatedAt ?? 'new'}`} eng={picked} year={year} prior={prior} contractCpa={contractCpa} canWrite={canWrite}
                   onCancel={year ? () => setSetupOpen(false) : undefined}
                   onSaved={(y) => {
                     setYearsBy((m) => new Map(m).set(y.engagementId, y)); setSetupOpen(false);
                     setMsg(`당기 세팅을 저장했습니다 — 조서 ${AUDIT_BASIS_LABEL[y.auditBasis]} · 검토자 ${y.partner} · 작성자 ${y.authorDefault ?? '-'}.`);
                   }} />
+                </CoachSpot>
               )}
               {/* 작업 건 머리 + 진행 순서 — 사용자 2026-09-27 「이월 결과·조서목록상태가 이해가 안 간다, 순서와 UI 를 직관적으로」 */}
               <div className="card">
@@ -831,6 +865,11 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   ]).map((s, i) => (
                     <Fragment key={s.k}>
                       {i > 0 && <span style={{ alignSelf: 'center', color: 'var(--ink-4)' }}>→</span>}
+                      <CoachSpot style={{ flex: '1 1 120px', display: 'flex' }}>
+                      <CoachBubble show={!!cstep && needView === s.k && view !== s.k} n={cstep ? COACH_N[cstep] : undefined} of={COACH_OF} onOff={coachOff}
+                        align={s.k === 'final' || s.k === 's3' ? 'right' : 'left'}>
+                        다음 할 일은 <b>{s.t}</b> — 이 칸을 눌러 그 화면으로 가세요.
+                      </CoachBubble>
                       <button onClick={() => goView(s.k)} disabled={s.off} style={{
                         flex: '1 1 120px', textAlign: 'left', cursor: s.off ? 'default' : 'pointer', fontFamily: 'inherit',
                         border: `1.5px solid ${view === s.k ? 'var(--navy)' : 'var(--rule)'}`, background: view === s.k ? 'var(--navy-bg)' : s.done ? 'var(--good-bg)' : '#fff',
@@ -839,6 +878,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         <div style={{ fontWeight: 700, color: 'var(--navy)' }}>{s.t}{s.done ? ' ✓' : ''}</div>
                         <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 2 }}>{s.d}</div>
                       </button>
+                      </CoachSpot>
                     </Fragment>
                   ))}
                 </div>
@@ -932,7 +972,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       </div>
                     );
                   })()}
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <CoachSpot style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <CoachBubble show={cstep === 'roll' && view === 'prep'} n={COACH_N.roll} of={COACH_OF} onOff={coachOff}>
+                      올해 조서 파일을 만드세요 — 작년 조서가 있으면 <b>「이월본 만들기」</b>(날짜·기수를 한 해 올리고 탭은 빨강), 작년 파일이 없는 초도면 「양식으로 새로 만들기」. 위 준비물이 다 ✓ 인지 먼저 보세요.
+                    </CoachBubble>
                     <button className="btn-p" disabled={!canWrite || !tpl || !!busy} onClick={() => void makeRoll()}
                       title="작년 조서 파일을 이어 올해 시작 파일(이월본)을 짓습니다.">
                       {busy === 'roll' ? '만드는 중…' : `${latest ? '이월본 다시 만들기' : '이월본 만들기'} (FY${picked.fy - 1} → FY${picked.fy})`}
@@ -942,7 +985,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       {busy === 'new' ? '만드는 중…' : '양식으로 새로 만들기 (초도)'}
                     </button>
                     {latest && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>이미 올해 파일이 있습니다 — 다시 만들 일은 거의 없습니다. 다음은 <button className="btn-sm" onClick={() => goView('s1')}>1차 계획 →</button></span>}
-                  </div>
+                  </CoachSpot>
 
                   {askPrior && (
                     <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'var(--surface-2)', fontSize: 'var(--fs-2)', lineHeight: 1.7 }}>
@@ -1193,6 +1236,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                 return (
                   <GwpStageBoard key={`${picked.id}:${no}`} only={no} eng={picked} latest={latest} tpl={tpl} basis={year.auditBasis} canWrite={canWrite}
                     handEdited={handEditedChain} autoConfirm={autoConfirm === no} onAutoDone={() => setAutoConfirm(null)}
+                    coach={cstep === `s${no}` ? { lobbyDone: lobbyUp.includes(no), n0: COACH_N[cstep], of: COACH_OF, onOff: coachOff } : undefined}
                     partner={year.partner} author={year.authorDefault} onBooks={onBooks} setMsg={setMsg} setErr={setErr}
                     tools={<GwpMarksCard key={`m-${latest.id}:${no}`} stage={no} engagementId={picked.id} latest={latest} basis={year.auditBasis} fy={picked.fy} partner={year.partner} canWrite={canWrite}
                       onBooks={onBooks} setMsg={setMsg} setErr={setErr} />}
@@ -1204,6 +1248,11 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
               {/* 최종본 · 판 기록 ─────────────────────────── */}
               {view === 'final' && (
                 <div className="card">
+                  <CoachSpot>
+                    <CoachBubble show={cstep === 'final'} n={COACH_N.final} of={COACH_OF} onOff={coachOff}>
+                      3차까지 끝났습니다. 감사가 마무리되면 맨 위 판의 <b>「최종본으로」</b>를 누르세요 — 내년 이월은 이 판에서 시작합니다.
+                    </CoachBubble>
+                  </CoachSpot>
                   <div className="chdr">🗂 판 기록 · 최종본
                     <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>{final ? `최종본 v${final.version}` : '아직 최종본 없음'}</span>
                   </div>

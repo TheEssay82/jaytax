@@ -457,7 +457,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--navy);box-shadow:0 0 
 .consult-row:hover{background:var(--surface-3)}
 
 /* 말풍선 단계 안내(CoachBubble, 2026-11-28) — 감싼 자리(CoachSpot) 바로 위에 하나만 뜬다. */
-.coach-bubble{position:absolute;left:0;bottom:calc(100% + 10px);z-index:30;max-width:min(460px,92vw);
+.coach-bubble{position:absolute;left:0;bottom:calc(100% + 10px);z-index:30;width:max-content;max-width:min(460px,92vw);
   padding:8px 12px;border-radius:14px;background:var(--info,#2563eb);color:#fff;font-size:var(--fs-2);line-height:1.45;
   box-shadow:0 6px 18px rgba(0,0,0,.18);animation:coach-pop .22s ease-out}
 .coach-bubble::after{content:"";position:absolute;left:22px;top:100%;border:9px solid transparent;border-top-color:var(--info,#2563eb)}

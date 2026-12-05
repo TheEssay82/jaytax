@@ -26,6 +26,7 @@ import { tabStateOf } from '../../lib/xlsxMark';
 import { versionedName } from '../../lib/gwpStamp';
 import { safeName, download } from '../dsd/dsdUi';
 import GwpPaperModal from './GwpPaperModal';
+import { CoachBubble, CoachSpot } from '../common/CoachBubble';
 import { Term } from './GwpTerm';
 import { STAGE_SERIES, stagePapers, closeStage, planDate, closeStageOf } from '../../lib/gwpStageClose';
 import type { Paper2110 } from '../../lib/gwpPaper2110';
@@ -54,9 +55,11 @@ type Props = {
   /** 「취소 → 정리 → 다시 확정」 한 버튼(팀원 UI 점검 ⑨) — 정리 뒤 이 단계 확정 창을 바로 연다(엑셀 손본 판이면 열지 않고 안내만). */
   autoConfirm?: boolean;
   onAutoDone?: () => void;
+  /** 말풍선 단계 안내(GwpTab) — 이 단계가 지금 할 단계일 때만 온다. 단계 안에서 웹 조서 확인 → 확정 → Lobby 올림 순으로 하나씩 띄운다. */
+  coach?: { lobbyDone: boolean; n0: number; of: number; onOff: () => void };
 };
 
-export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partner, author, onBooks, setMsg, setErr, only, tools, after, handEdited: handEditedProp, autoConfirm, onAutoDone }: Props) {
+export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partner, author, onBooks, setMsg, setErr, only, tools, after, handEdited: handEditedProp, autoConfirm, onAutoDone, coach }: Props) {
   const [papers, setPapers] = useState<Map<string, PaperRow>>(new Map());
   const [events, setEvents] = useState<StageEvent[]>([]);
   const [files, setFiles] = useState<EngFile[]>([]);
@@ -339,6 +342,12 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
           const mine = rows.filter((w) => w.stage === st.no);
           const blockers = confirmBlockers(st.no, states, rows.filter((w) => w.def));
           const isNow = now === st.no;
+          // 말풍선 — 웹 조서가 남았으면 ①, 다 확인했으면 ③ 확정, 확정했으면 Lobby 올림
+          const paperLeft = blockers.filter((b) => !b.endsWith('먼저 하세요.'));
+          const cs = !coach || !only ? null : !s.confirmed ? (paperLeft.length ? 'web' : 'confirm') : !coach.lobbyDone ? 'lobby' : null;
+          const cb = (k: string, n: number, body: ReactNode) => coach && (
+            <CoachBubble show={cs === k} n={coach.n0 + n} of={coach.of} onOff={coach.onOff}>{body}</CoachBubble>
+          );
           return (
             <div key={st.no} style={{
               border: `1.5px solid ${isNow ? 'var(--navy)' : 'var(--line)'}`, borderRadius: 12, padding: '10px 12px',
@@ -352,7 +361,10 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               </div>
               {due[st.no] && !s.confirmed && <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginBottom: 4 }}>📅 {due[st.no]} 전까지</div>}
               {s.reopenReason && !s.confirmed && <div style={{ fontSize: 'var(--fs-0)', color: 'var(--warn)', marginBottom: 4 }}>확정 취소됨 — {s.reopenReason}</div>}
-              {only && <div style={STEP_H}>① <Term k="웹 조서">웹 조서</Term> 확인 <span style={STEP_D}>— [열기] → 고치고 「확인」</span></div>}
+              {only && <CoachSpot>
+                {cb('web', 0, <>먼저 아래 <b>웹 조서</b>를 하나씩 [열기] → 내용을 고치고 「확인」을 누르세요. 남은 것 {paperLeft.length}개 — 다 확인하면 다음 말풍선이 확정 단추로 옮겨 갑니다.</>)}
+                <div style={STEP_H}>① <Term k="웹 조서">웹 조서</Term> 확인 <span style={STEP_D}>— [열기] → 고치고 「확인」</span></div>
+              </CoachSpot>}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
                 {mine.map((w) => (
                   <div key={w.code} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-1)', opacity: w.def ? 1 : 0.55 }} title={w.note}>
@@ -365,7 +377,8 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               </div>
               {only && tools && <><div style={STEP_H}>② 엑셀 손보기 <span style={STEP_D}>— 작년 날짜·연도·숫자 맞추기, 체크·문구 넣기(새 판이 생깁니다)</span></div>{tools}</>}
               {only && <div style={STEP_H}>③ <Term k="확정">확정</Term>{after ? '·올리기' : ''} <span style={STEP_D}>— 웹 조서를 엑셀에 반영해 고정하거나, 엑셀에서 고친 판을 그대로 확정</span></div>}
-              <div style={{ marginTop: 8 }}>
+              <CoachSpot style={{ marginTop: 8 }}>
+                {cb('confirm', 1, <>웹 조서를 다 확인했습니다. 엑셀에서 더 손볼 게 없으면 <b>{st.label}</b> 단추를 누르세요{asIsOk(st.no) && handEdited ? ' — 엑셀에서 고쳐 올린 판이면 「엑셀 판 그대로 확정」' : ''}.</>)}
                 {s.confirmed ? (
                   canWrite && (reopen?.stage === st.no ? (
                     <div style={{ display: 'flex', gap: 4 }}>
@@ -412,8 +425,11 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                     )}
                   </>
                 )}
-              </div>
-              {only && after && (s.confirmed ? after : (
+              </CoachSpot>
+              {only && after && (s.confirmed ? <CoachSpot>
+                {cb('lobby', 2, <>확정했습니다. 이 판을 <b>Audit Lobby</b> 에 올리고 「올림 완료」를 표시하세요 — 그러면 다음 단계로 안내합니다.</>)}
+                {after}
+              </CoachSpot> : (
                 <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 8 }}>📤 Audit Lobby 올리기는 {st.label} 뒤에 여기 나타납니다 — 확정한 판을 올립니다.</div>
               ))}
             </div>
