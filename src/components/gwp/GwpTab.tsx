@@ -7,7 +7,7 @@
 //      서버에 1판으로 올린 뒤 내려받는다.
 //   ④ 채운 파일을 다시 올리면 판이 쌓인다. 마지막에 최종본으로 표시한다 — 내년의 「전기 파일」이 된다.
 // 조서 파일은 판이 쌓일 뿐 지우지 않는다(외감법 제19조). 열람은 감사팀(최고관리자·회계사)만.
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Empty from '../common/Empty';
 import { useAuth } from '../../context/AuthContext';
 import { listBizEntities, type BizEntityFull } from '../../lib/bizRegistryApi';
@@ -49,6 +49,7 @@ import { Term, TermTable } from './GwpTerm';
 import { ROLL_ACTION_LABEL } from '../../lib/gwpTerms';
 import GwpFolderCard from './GwpFolderCard';
 import { pickEngagementFor, takePickedEngagement } from './WtbTab';
+import { useNavSub, readNavSub } from '../../lib/useNavSub';
 import { listProgress, listFiles, latestFile, uploadFile, addStageEvent, type EngFile } from '../../lib/gwpStageApi';
 import { checkForKind, fitsEngagement } from '../../lib/gwpFiles';
 import { progressOf, PROGRESS, handEditedOf, type StageNo } from '../../lib/gwpStage';
@@ -56,6 +57,17 @@ import { progressOf, PROGRESS, handEditedOf, type StageNo } from '../../lib/gwpS
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 type View = 'prep' | 's1' | 's2' | 's3' | 'final' | 'status';
 const STAGE_VIEW: Record<StageNo, View> = { 1: 's1', 2: 's2', 3: 's3' };
+const VIEWS: View[] = ['prep', 's1', 's2', 's3', 'final', 'status'];
+/** 주소·뒤로가기 기록의 화면 안 위치 — `작업건id.단계`(useNavSub). */
+type NavPos = { id: string; view: View };
+const navText = (p: NavPos | null) => (p ? `${p.id}.${p.view}` : null);
+function navParse(v: string | null): NavPos | null {
+  if (!v) return null;
+  const [id, view] = v.split('.');
+  return id ? { id, view: VIEWS.includes(view as View) ? (view as View) : 'prep' } : null;
+}
+/** 주소로 들어왔을 때의 처음 위치 — 일반조서 주소(?tab=gwp)일 때만 */
+const navInitial = (): NavPos | null => (new URLSearchParams(window.location.search).get('tab') === 'gwp' ? navParse(readNavSub('gwp')) : null);
 
 // 상태는 **시트 탭 색**으로 읽는다 — 사무소 관행(사용자 2026-09-27): 빨강 = 올해 아직 손 안 댐 · 노랑 = 수정함 ·
 // 초록 = 확인했고 새로 넣을 것 없음. 탭 색이 없는 옛 파일만 머리의 작성자·일자로 짐작한다.
@@ -107,7 +119,12 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [ents, setEnts] = useState<BizEntityFull[]>([]);
   const [auditIds, setAuditIds] = useState<Set<string>>(new Set());
   const [templates, setTemplates] = useState<GwpTemplate[]>([]);
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  /** 주소·뒤로가기로 되살릴 위치 — 판을 읽은 뒤 단계 화면을 그것으로(아래 단계 고르기 효과). */
+  const restoreRef = useRef<NavPos | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(() => { const p = navInitial(); restoreRef.current = p; return p?.id ?? null; });
+  /** 지금 고른 건 — 처음 불러오기(load)가 늦게 끝나도 그사이 뒤로/앞으로 가기로 고른 회사를 덮지 않게 */
+  const pickedIdRef = useRef(pickedId);
+  pickedIdRef.current = pickedId;
   const [books, setBooks] = useState<GwpBook[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -150,7 +167,18 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [statusFilter, setStatusFilter] = useState<Status | 'all'>('all');
   // 거래처 목록 — 진행 정도(세팅·판·확정 단계)와 접기(사용자 2026-10-01 「선택하면 나머지는 사라지고 접히게」).
   const [progressBy, setProgressBy] = useState<Map<string, { confirmed: StageNo[]; books: number }>>(new Map());
-  const [listOpen, setListOpen] = useState(true);
+  const [listOpen, setListOpen] = useState(() => !restoreRef.current);   // 주소·뒤로가기로 회사가 정해져 들어오면 목록은 접는다
+  // 뒤로가기가 이 화면 안 직전 위치(거래처·단계)로 가게 — 사람이 누른 이동만 기록에 쌓는다(사용자 2026-12-06).
+  const nav = useNavSub('gwp', 'gwp', navText(pickedId ? { id: pickedId, view } : null), (v) => {
+    const p = navParse(v);
+    if (!p) { restoreRef.current = null; setPickedId(null); setListOpen(true); return; }
+    restoreRef.current = p;
+    setListOpen(false);
+    if (p.id !== pickedId) void pick(p.id);
+    else { restoreRef.current = null; setView(p.view); }
+  });
+  /** 사람이 고른 단계 화면 — 뒤로가기 기록에 한 칸 */
+  const goView = (v: View) => { nav.mark(); restoreRef.current = null; setView(v); };
   /** 진행 정도로 거르기 — 범례 칩을 눌러(사용자 2026-10-01) */
   const [progFilter, setProgFilter] = useState<keyof typeof PROGRESS | null>(null);
   const refreshProgress = () => listProgress().then(setProgressBy).catch(() => undefined);
@@ -169,7 +197,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       setEnts(es); setAuditIds(aud); setTemplates(tpls); setYearsBy(ys);
       // 📒 정산표 관리에서 「일반조서 관리로」를 누르고 오면 그 회사를 골라 둔다.
       const want = takePickedEngagement();
-      const id = keep ?? (want && list.some((e) => e.id === want) ? want : null) ?? pickedId ?? null;
+      const id = keep ?? (want && list.some((e) => e.id === want) ? want : null) ?? pickedIdRef.current ?? null;
       if (want && id === want) setListOpen(false);
       setPickedId(id);
       setBooks(id ? await listBooks(id) : []);
@@ -247,6 +275,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
     if (justMade) { setView('prep'); return; }
     setRollDetail(false); setStatusFilter('all');
     if (!hasBook || !pickedId) { setView('prep'); return; }
+    // 뒤로가기·주소로 돌아온 위치면 그 단계로(자동 고르기 대신).
+    const want = restoreRef.current;
+    const restoring = want?.id === pickedId;
+    if (want && restoring) { setView(want.view); restoreRef.current = null; }
     // 판이 있으면 아직 끝나지 않은 첫 단계부터 — 확정하지 않았거나, 확정했어도 Audit Lobby 올림 완료 전이면 그 단계
     // (사용자 2026-12-05 휴식: 1차 확정만 하고 Lobby 전인데 2차 화면이 먼저 열려 헷갈림). 셋 다 끝났으면 최종본.
     const done = progressBy.get(pickedId)?.confirmed ?? [];
@@ -254,12 +286,12 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const next = ([1, 2, 3] as StageNo[]).find((n) => !done.includes(n) || !up.includes(n));
       setView(next ? STAGE_VIEW[next] : 'final');
     };
-    pick([]);                                                   // Lobby 기록을 읽기 전 — 확정했어도 올림 전으로 보고 고른다(곧 아래에서 다시)
+    if (!restoring) pick([]);                                   // Lobby 기록을 읽기 전 — 확정했어도 올림 전으로 보고 고른다(곧 아래에서 다시)
     let off = false;
     void listLobby([pickedId]).then((rs) => {
       if (off) return;
       const up = rs.filter((r) => r.uploadedOn).map((r) => r.stage);
-      setLobbyUp(up); pick(up);
+      setLobbyUp(up); if (!restoring) pick(up);
     }).catch(() => undefined);
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -528,7 +560,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
     }
     await refreshProgress();
     setAutoConfirm(low);
-    setView(STAGE_VIEW[low]);
+    goView(STAGE_VIEW[low]);
     setMsg(`v${after} — ${what}. ${label}을 취소했습니다. 이제 ${low}차 확정 창에서 확인하고 [확정]을 누르세요${stages.length > 1 ? ` — 그다음 ${stages.filter((n) => n !== low).sort().map((n) => `${n}차`).join('·')}도 차례로 다시 확정하세요` : ''}.`);
   }
   /** 정리 카드의 버튼 글자 — 확정된 단계가 있으면 세 걸음을 다 적는다. */
@@ -732,7 +764,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       const books = progressBy.get(e.id)?.books ?? 0;
                       const on = e.id === pickedId;
                       return (
-                        <button key={e.id} onClick={() => { void pick(e.id); setListOpen(false); }} style={{
+                        <button key={e.id} onClick={() => { nav.mark(); restoreRef.current = null; void pick(e.id); setListOpen(false); }} style={{
                           display: 'grid', gridTemplateColumns: '6px minmax(0, 1fr) auto auto', gap: 10, alignItems: 'center', width: '100%',
                           textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', border: 0, borderTop: i ? '1px solid var(--rule)' : 0,
                           background: on ? 'var(--navy-bg)' : '#fff', padding: '7px 10px 7px 0',
@@ -799,7 +831,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   ]).map((s, i) => (
                     <Fragment key={s.k}>
                       {i > 0 && <span style={{ alignSelf: 'center', color: 'var(--ink-4)' }}>→</span>}
-                      <button onClick={() => setView(s.k)} disabled={s.off} style={{
+                      <button onClick={() => goView(s.k)} disabled={s.off} style={{
                         flex: '1 1 120px', textAlign: 'left', cursor: s.off ? 'default' : 'pointer', fontFamily: 'inherit',
                         border: `1.5px solid ${view === s.k ? 'var(--navy)' : 'var(--rule)'}`, background: view === s.k ? 'var(--navy-bg)' : s.done ? 'var(--good-bg)' : '#fff',
                         borderRadius: 10, padding: '7px 10px', opacity: s.off ? 0.5 : 1,
@@ -824,8 +856,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     <input type="checkbox" checked={asFinal} onChange={(e) => setAsFinal(e.target.checked)} /> 최종본으로
                   </label>
                   <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                    <button className={`btn-sm${view === 'final' ? ' btn-sm-navy' : ''}`} disabled={!books.length} onClick={() => setView('final')}>🗂 <Term k="판">판</Term> 기록 ({books.length})</button>
-                    <button className={`btn-sm${view === 'status' ? ' btn-sm-navy' : ''}`} disabled={!latest} onClick={() => setView('status')}
+                    <button className={`btn-sm${view === 'final' ? ' btn-sm-navy' : ''}`} disabled={!books.length} onClick={() => goView('final')}>🗂 <Term k="판">판</Term> 기록 ({books.length})</button>
+                    <button className={`btn-sm${view === 'status' ? ' btn-sm-navy' : ''}`} disabled={!latest} onClick={() => goView('status')}
                       title="지금 판의 시트 탭 색 — 빨강 손 안 댐 · 노랑 수정함 · 초록 변경 없음">
                       조서 현황 🔴{counts['손 안 댐'] ?? 0} 🟡{counts['수정함'] ?? 0} 🟢{counts['변경 없음'] ?? 0}
                     </button>
@@ -909,7 +941,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       title="전기 파일이 없는 초도 외감 — 양식만으로 표지·목록·조서 시트를 짓습니다.">
                       {busy === 'new' ? '만드는 중…' : '양식으로 새로 만들기 (초도)'}
                     </button>
-                    {latest && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>이미 올해 파일이 있습니다 — 다시 만들 일은 거의 없습니다. 다음은 <button className="btn-sm" onClick={() => setView('s1')}>계획단계(1차) →</button></span>}
+                    {latest && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>이미 올해 파일이 있습니다 — 다시 만들 일은 거의 없습니다. 다음은 <button className="btn-sm" onClick={() => goView('s1')}>계획단계(1차) →</button></span>}
                   </div>
 
                   {askPrior && (
@@ -939,7 +971,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       </ul>
                       {report.warnings.map((w) => <div key={w} style={{ color: 'var(--warn)' }}>{w}</div>)}
                       <div style={{ marginTop: 6 }}>
-                        다음은 <button className="btn-sm btn-sm-navy" onClick={() => setView('s1')}>계획단계(1차) →</button>
+                        다음은 <button className="btn-sm btn-sm-navy" onClick={() => goView('s1')}>계획단계(1차) →</button>
                         <button className="btn-sm" style={{ marginLeft: 6 }} onClick={() => setRollDetail(!rollDetail)}>{rollDetail ? '자세히 접기' : '자세히(조서별 처리·올해 양식과 다른 곳)'}</button>
                       </div>
                     </div>

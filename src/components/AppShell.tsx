@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useLayoutEffect } from 'react';
+import { useEffect, useRef, useState, useLayoutEffect, type MouseEvent as RMouseEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { WizardProvider, useWizard } from '../context/WizardContext';
 import { ConfigProvider } from '../context/ConfigContext';
@@ -91,9 +91,12 @@ function tabFromUrl(): string {
   return new URLSearchParams(window.location.search).get('tab') || 'home';
 }
 
-/** 지금 주소에 화면 이름만 갈아 끼운 것. 홈은 이름을 빼서 주소를 짧게 둔다. */
+/**
+ * 그 화면의 주소. 홈은 이름을 빼서 주소를 짧게 둔다.
+ * 화면 안 위치(useNavSub 의 `&gwp=…` 등)는 떼어 낸다 — 메뉴로 옮기면 그 화면의 처음부터.
+ */
 function tabHref(id: string): string {
-  const u = new URL(window.location.href);
+  const u = new URL(window.location.origin + window.location.pathname + window.location.hash);
   if (id === 'home') u.searchParams.delete('tab');
   else u.searchParams.set('tab', id);
   return u.pathname + u.search + u.hash;
@@ -220,10 +223,14 @@ function Shell() {
     const href = tabHref(cur);
     if (!navMounted.current) { navMounted.current = true; return; } // 초기 렌더는 replaceState가 처리
     if (fromPop.current) { fromPop.current = false; return; } // 뒤로가기로 인한 변경은 push 안 함
+    // 고른 화면(curTab)을 아직 못 보여 줘 임시 화면(cur)이 떠 있는 동안 — 링크로 들어와 역할·권한이 늦게 올 때 —
+    // 주소를 건드리지 않는다. 고치면 링크에 실린 화면 안 위치(`&gwp=…`)가 지워지고 기록이 헛칸으로 쌓인다(2026-12-06).
+    if (cur !== curTab) return;
     // 주소가 이미 그 화면을 가리키면 **쌓지 않고 덮어쓴다.** 링크로 들어온 첫 걸음에서
     // 역할이 늦게 와 `cur` 이 한 번 바뀌는데, 그때 한 칸을 쌓으면 뒤로가기가 헛돈다.
-    const same = href === window.location.pathname + window.location.search + window.location.hash;
-    if (same) history.replaceState({ jaytab: cur }, '', href);
+    // 화면은 `?tab=` 만 본다 — 덧붙은 화면 안 위치(`&gwp=…`)는 그대로 둔다(링크로 받은 거래처·단계).
+    const same = tabFromUrl() === cur;
+    if (same) history.replaceState({ ...(history.state ?? {}), jaytab: cur }, '');
     else history.pushState({ jaytab: cur }, '', href);
   }, [cur]);
 
@@ -245,11 +252,29 @@ function Shell() {
       return;
     }
     if (id === 'wizard') resetNew();
+    // 지금 화면을 메뉴로 다시 누르면 처음부터 — 화면 안 위치를 뗀 주소를 한 칸 쌓는다(뒤로가기로 보던 자리에 돌아감).
+    if (id === cur && window.location.pathname + window.location.search + window.location.hash !== tabHref(id)) {
+      history.pushState({ jaytab: id }, '', tabHref(id));
+    }
     setCurTab(id);
     setReloadKey((k) => k + 1);
     setOpenMenu(null);
     setOpenSub(null);
   }
+
+  /**
+   * 메뉴 누르기 — Ctrl·Shift·⌘+클릭이나 가운데 버튼이면 브라우저 새 탭으로 연다(사용자 2026-12-06 「메뉴를 병렬로」).
+   * 로그인은 탭끼리 함께 쓰므로 새 탭도 바로 열린다.
+   */
+  function openInNewTab(id: string) {
+    window.open(new URL(tabHref(id), window.location.origin).href, '_blank', 'noopener');
+    setOpenMenu(null); setOpenSub(null);
+  }
+  const tabClick = (id: string) => ({
+    onClick: (e: RMouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); openInNewTab(id); } else goTab(id); },
+    onMouseDown: (e: RMouseEvent) => { if (e.button === 1) e.preventDefault(); },   // 가운데 버튼 자동 스크롤 막기
+    onAuxClick: (e: RMouseEvent) => { if (e.button === 1) { e.preventDefault(); openInNewTab(id); } },
+  });
 
   // Ctrl+K 가 보여 줄 화면 목록 — 권한 판단은 위에서 이미 끝났다. 여기서 다시 하지 않는다.
   const paletteTargets: PaletteTarget[] = [
@@ -379,7 +404,7 @@ function Shell() {
                               key={c.id}
                               className={`h-dropdown-item${cur === c.id ? ' on' : ''}`}
                               role="menuitem"
-                              onClick={() => goTab(c.id)}
+                              {...tabClick(c.id)} title="Ctrl+클릭 · 가운데 버튼 — 새 탭으로"
                               style={{ paddingLeft: 28, fontSize: 'var(--fs-2)' }}
                             >
                               {c.label}
@@ -391,7 +416,8 @@ function Shell() {
                         key={it.id}
                         className={`h-dropdown-item${cur === it.id ? ' on' : ''}`}
                         role="menuitem"
-                        onClick={() => goTab(it.id)}
+                        {...tabClick(it.id)}
+                        title="Ctrl+클릭 · 가운데 버튼 — 새 탭으로"
                       >
                         {it.label}
                       </button>
@@ -430,7 +456,7 @@ function Shell() {
               className={`h-iconbtn${cur === it.id ? ' on' : ''}`}
               title={it.label}
               aria-label={it.label}
-              onClick={() => goTab(it.id)}
+              {...tabClick(it.id)}
             >
               {it.icon}
             </button>
@@ -448,7 +474,7 @@ function Shell() {
               {openMenu === '__admin' && (
                 <div className="h-dropdown" role="menu" style={{ left: 'auto', right: 0 }}>
                   {adminIcons.map((it) => (
-                    <button key={it.id} className={`h-dropdown-item${cur === it.id ? ' on' : ''}`} role="menuitem" onClick={() => goTab(it.id)}>
+                    <button key={it.id} className={`h-dropdown-item${cur === it.id ? ' on' : ''}`} role="menuitem" {...tabClick(it.id)}>
                       {it.icon} {it.label}
                     </button>
                   ))}
