@@ -32,6 +32,8 @@ interface AuthValue {
   readonly: boolean;
   /** 체험 계정(profiles.sandbox, 마이그 0168) — 감사업무관리만 보이고, 저장은 (시연) 데모산업 건에서만 */
   sandbox: boolean;
+  /** 프로필(역할)을 다 읽었나 — 그 전엔 role 이 기본값이라 메뉴 권한이 임시다(AppShell 주소 기록이 기다린다) */
+  profileReady: boolean;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
@@ -47,6 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profileName, setProfileName] = useState('');
   const [readonly, setReadonly] = useState(false);
   const [sandbox, setSandbox] = useState(false);
+  /** 프로필(역할)을 다 읽었나 — 그 전의 role 은 기본값(team_member)이라 메뉴 권한 판단이 임시다 */
+  const [profileReady, setProfileReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const signedInRef = useRef(false);
 
@@ -63,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReadonly(false);
       setSandbox(false);
     }
+    setProfileReady(true);
   }
 
   useEffect(() => {
@@ -97,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setRole('team_member');
         setProfileName('');
         setReadonly(false);
+        setProfileReady(false);
       }
     });
     return () => {
@@ -151,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ session, user: session?.user ?? null, role, profileName, readonly, sandbox, loading, signIn, signOut, changePassword }}
+      value={{ session, user: session?.user ?? null, role, profileName, readonly, sandbox, profileReady, loading, signIn, signOut, changePassword }}
     >
       {children}
     </AuthContext.Provider>

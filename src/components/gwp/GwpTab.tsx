@@ -52,7 +52,7 @@ import { pickEngagementFor, takePickedEngagement } from './WtbTab';
 import { useNavSub, readNavSub } from '../../lib/useNavSub';
 import { listProgress, listFiles, latestFile, uploadFile, addStageEvent, type EngFile } from '../../lib/gwpStageApi';
 import { checkForKind, fitsEngagement } from '../../lib/gwpFiles';
-import { progressOf, PROGRESS, handEditedOf, type StageNo } from '../../lib/gwpStage';
+import { progressOf, PROGRESS, handEditedOf, STAGES, type StageNo } from '../../lib/gwpStage';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 type View = 'prep' | 's1' | 's2' | 's3' | 'final' | 'status';
@@ -158,7 +158,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [pickAdd, setPickAdd] = useState<Set<string>>(new Set());
   /** 이월 결과에서 「다른 문구」를 펼친 시트 */
   const [openDiff, setOpenDiff] = useState<string | null>(null);
-  // 화면 순서 — 감사 진행 순서대로: 준비 → 계획단계(1차) → 중간(2차) → 기말(3차) → 최종본(사용자 2026-12-04 「메뉴를 직관적으로」).
+  // 화면 순서 — 감사 진행 순서대로: 준비 → 1차 계획 → 2차 기말 착수 → 3차 기말 완료 → 최종본(사용자 2026-12-04 「메뉴를 직관적으로」).
   // 판 기록(final)·조서 현황(status)은 단계가 아니라 언제든 보는 자료 — 오른쪽 위 버튼.
   const [view, setView] = useState<View>('prep');
   const [gearOpen, setGearOpen] = useState(false);
@@ -684,7 +684,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
         )}
         {helpOpen && (
           <div style={{ fontSize: 'var(--fs-2)', color: 'var(--ink-2)', lineHeight: 1.7 }}>
-            회사를 고르면 감사 순서대로 <b>준비</b>(세팅·이월본) → <b>계획단계(1차)</b> → <b>기말 착수(2차, 기말감사 시작 전 — 2110-2)</b> → <b>기말 완료(3차)</b> → <b>최종본</b>이 보입니다.
+            회사를 고르면 감사 순서대로 <b>준비</b>(세팅·이월본) → <b>1차 계획</b>(중간감사 전) → <b>2차 기말 착수</b>(기말감사 시작 전 — 2110-2) → <b>3차 기말 완료</b>(기말감사 완료 후) → <b>최종본</b>이 보입니다.
             단계마다 같은 세 칸 — <b>① 웹 조서 확인</b> · <b>② 엑셀 손보기</b>(계획단계 맞추기·체크·문구) · <b>③ 확정·올리기</b>(N차 확정 또는 엑셀 판 그대로 확정 → Audit Lobby).
             엑셀에서 고친 파일은 오른쪽 위 <b>「채운 파일 올리기」</b>로 올리면 새 판이 됩니다. <b>판 기록</b>·<b>조서 현황</b>(시트 탭 색)은 언제든 오른쪽 위에서.
             <span style={{ color: 'var(--ink-3)' }}> 조서 파일은 판이 쌓일 뿐 지우지 않습니다(외부감사법 제19조). 감사팀만 봅니다.</span>
@@ -823,7 +823,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   {([
                     { k: 'prep' as const, t: '준비', d: latest ? `v${latest.version} · 세팅·이월본` : '세팅 → 이월본', done: !!latest, off: false },
                     ...([1, 2, 3] as StageNo[]).map((n) => ({
-                      k: STAGE_VIEW[n], t: ['계획단계(1차)', '기말 착수(2차)', '기말 완료(3차)'][n - 1],
+                      k: STAGE_VIEW[n], t: STAGES[n - 1].title,
                       d: confirmedHere.includes(n) ? (lobbyUp.includes(n) ? '확정 · Audit Lobby 올림' : '확정함 · Audit Lobby 올림 전') : ['1000·2000번대 · 중간감사 전', '2110-2 · 기말감사 시작 전', '기말감사 완료 후'][n - 1],
                       done: confirmedHere.includes(n) && lobbyUp.includes(n), off: !latest || !year,
                     })),
@@ -906,7 +906,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       { ok: !!dsd || fs.length > 0, t: `전기(FY${picked.fy - 1}) DSD`,
                         d: dsd ? `${dsd.fileName} — 1차 웹 조서(2120A·2301·2700A-2)가 씁니다.`
                           : fs.length ? `전기 DSD 대신 전기 재무제표 ${fs.length}개(초도) — 1차 웹 조서가 씁니다.`
-                          : '1차 웹 조서(2120A 분석적절차·2301·2700A-2 중요성)의 전기 금액이 여기서 나옵니다. 초도라 DSD 가 없으면 계획단계(1차) 자료함에 전기 재무제표 엑셀을 올리세요.',
+                          : '1차 웹 조서(2120A 분석적절차·2301·2700A-2 중요성)의 전기 금액이 여기서 나옵니다. 초도라 DSD 가 없으면 1차 계획 자료함에 전기 재무제표 엑셀을 올리세요.',
                         act: !dsd ? (
                           <label className="btn-sm btn-sm-navy" style={{ cursor: canWrite && !busy ? 'pointer' : 'default', opacity: canWrite ? 1 : 0.5 }}>
                             {busy === 'dsd' ? '올리는 중…' : '전기 DSD 올리기'}
@@ -941,7 +941,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       title="전기 파일이 없는 초도 외감 — 양식만으로 표지·목록·조서 시트를 짓습니다.">
                       {busy === 'new' ? '만드는 중…' : '양식으로 새로 만들기 (초도)'}
                     </button>
-                    {latest && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>이미 올해 파일이 있습니다 — 다시 만들 일은 거의 없습니다. 다음은 <button className="btn-sm" onClick={() => goView('s1')}>계획단계(1차) →</button></span>}
+                    {latest && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>이미 올해 파일이 있습니다 — 다시 만들 일은 거의 없습니다. 다음은 <button className="btn-sm" onClick={() => goView('s1')}>1차 계획 →</button></span>}
                   </div>
 
                   {askPrior && (
@@ -971,7 +971,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       </ul>
                       {report.warnings.map((w) => <div key={w} style={{ color: 'var(--warn)' }}>{w}</div>)}
                       <div style={{ marginTop: 6 }}>
-                        다음은 <button className="btn-sm btn-sm-navy" onClick={() => goView('s1')}>계획단계(1차) →</button>
+                        다음은 <button className="btn-sm btn-sm-navy" onClick={() => goView('s1')}>1차 계획 →</button>
                         <button className="btn-sm" style={{ marginLeft: 6 }} onClick={() => setRollDetail(!rollDetail)}>{rollDetail ? '자세히 접기' : '자세히(조서별 처리·올해 양식과 다른 곳)'}</button>
                       </div>
                     </div>

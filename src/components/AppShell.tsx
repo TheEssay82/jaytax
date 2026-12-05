@@ -103,7 +103,7 @@ function tabHref(id: string): string {
 }
 
 function Shell() {
-  const { user, signOut, role, readonly, sandbox, profileName } = useAuth();
+  const { user, signOut, role, readonly, sandbox, profileName, profileReady } = useAuth();
   const { resetNew } = useWizard();
   const [curTab, setCurTab] = useState(tabFromUrl);
   const [reloadKey, setReloadKey] = useState(0);
@@ -223,16 +223,23 @@ function Shell() {
     const href = tabHref(cur);
     if (!navMounted.current) { navMounted.current = true; return; } // 초기 렌더는 replaceState가 처리
     if (fromPop.current) { fromPop.current = false; return; } // 뒤로가기로 인한 변경은 push 안 함
-    // 고른 화면(curTab)을 아직 못 보여 줘 임시 화면(cur)이 떠 있는 동안 — 링크로 들어와 역할·권한이 늦게 올 때 —
-    // 주소를 건드리지 않는다. 고치면 링크에 실린 화면 안 위치(`&gwp=…`)가 지워지고 기록이 헛칸으로 쌓인다(2026-12-06).
-    if (cur !== curTab) return;
+    // 고른 화면(curTab)을 못 보여 줘 다른 화면(cur)이 떠 있을 때:
+    //  · 역할을 아직 읽는 중이면 주소를 건드리지 않는다 — 고치면 링크에 실린 화면 안 위치(`&gwp=…`)가 지워지고
+    //    기록이 헛칸으로 쌓인다(2026-12-06).
+    //  · 역할을 다 읽었는데도 못 보는 화면이면(권한 없음) 주소를 보이는 화면으로 덮어쓴다 — 안 그러면 주소가 엉뚱한
+    //    화면을 가리킨 채 남아 그 화면의 뒤로가기 기록이 멈춘다.
+    if (cur !== curTab) {
+      if (profileReady && tabFromUrl() !== cur) history.replaceState({ jaytab: cur }, '', href);
+      return;
+    }
     // 주소가 이미 그 화면을 가리키면 **쌓지 않고 덮어쓴다.** 링크로 들어온 첫 걸음에서
     // 역할이 늦게 와 `cur` 이 한 번 바뀌는데, 그때 한 칸을 쌓으면 뒤로가기가 헛돈다.
     // 화면은 `?tab=` 만 본다 — 덧붙은 화면 안 위치(`&gwp=…`)는 그대로 둔다(링크로 받은 거래처·단계).
     const same = tabFromUrl() === cur;
     if (same) history.replaceState({ ...(history.state ?? {}), jaytab: cur }, '');
     else history.pushState({ jaytab: cur }, '', href);
-  }, [cur]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cur, curTab, profileReady]);
 
   // 탭 이동: 화면 remount(key 변경)로 데이터 새로고침. 청구서 작성은 항상 새 청구서부터.
   //

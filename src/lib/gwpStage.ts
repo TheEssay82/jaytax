@@ -9,11 +9,17 @@
 
 export type StageNo = 1 | 2 | 3;
 
-export const STAGES: { no: StageNo; label: string; when: string }[] = [
-  { no: 1, label: '1차 확정', when: '중간감사 전(계획)' },
+/**
+ * 단계 이름은 여기 한 곳(팀원 UI 점검 ⑧, 2026-12-05) — 화면마다 「계획단계(1차)」 「1차 확정 · 중간감사 전(계획)」처럼 달랐다.
+ *   title — 단계 이름(진행줄·단계 머리·조서 창): 「1차 계획」 「2차 기말 착수」 「3차 기말 완료」
+ *   when  — 언제까지(작은 글씨)
+ *   label — 확정이라는 행동(버튼·확정본 메모·목록 배지): 「1차 확정」
+ */
+export const STAGES: { no: StageNo; title: string; label: string; when: string }[] = [
+  { no: 1, title: '1차 계획', label: '1차 확정', when: '중간감사 전' },
   // 2차 = 기말감사 시작 전(사용자 2026-12-05 「중간감사 후는 모호 — 정확하게는 기말감사 시작」). 2110-2 계약후 감사위험 재평가가 여기.
-  { no: 2, label: '2차 확정', when: '기말감사 시작 전' },
-  { no: 3, label: '3차 확정', when: '기말감사 완료 후' },
+  { no: 2, title: '2차 기말 착수', label: '2차 확정', when: '기말감사 시작 전' },
+  { no: 3, title: '3차 기말 완료', label: '3차 확정', when: '기말감사 완료 후' },
 ];
 
 export interface StageEvent {

@@ -263,9 +263,9 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
   return (
     <div className="card">
       <div className="chdr">
-        {only ? `${STAGES[only - 1].label}` : '단계 진행'}
+        {only ? STAGES[only - 1].title : '단계 진행'}
         <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>
-          {only ? STAGES[only - 1].when : now ? `지금은 ${STAGES[now - 1].label} · ${STAGES[now - 1].when}` : '3차 확정까지 마쳤습니다'}
+          {only ? STAGES[only - 1].when : now ? `지금은 ${STAGES[now - 1].title} · ${STAGES[now - 1].when}` : '3차 확정까지 마쳤습니다'}
         </span>
         <span style={{ marginLeft: 'auto', fontSize: 'var(--fs-1)', color: 'var(--ink-2)', display: 'flex', gap: 10, alignItems: 'center' }}
           title="최신 판의 조서 시트 탭 색 — 빨강 손 안 댐 · 노랑 수정함 · 초록 확인·새로 넣을 것 없음">
@@ -345,7 +345,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               background: s.confirmed ? 'var(--good-bg)' : undefined, display: 'flex', flexDirection: 'column',
             }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 6 }}>
-                <b>{st.label}</b><span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)' }}>{st.when}</span>
+                <b>{st.title}</b><span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)' }}>{st.when}</span>
                 <span style={{ marginLeft: 'auto', fontSize: 'var(--fs-0)', color: s.confirmed ? 'var(--good)' : isNow ? 'var(--navy)' : 'var(--ink-4)', fontWeight: 700 }}>
                   {s.confirmed ? `확정 v${s.version} · ${s.at?.slice(0, 10)}` : isNow ? '진행 중' : '대기'}
                 </span>
