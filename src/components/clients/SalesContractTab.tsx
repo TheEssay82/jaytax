@@ -1,6 +1,6 @@
 // 거래처관리 › 매출계약등록 (거래처관리 2.0.0 · step 2)
 // 매출유형 트리 선택(cascade) + leaf 플래그 조건입력 + 발생/청구단위 + 청구주기·분할 + 담당 + 날짜 + 무료/할인.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMineOnly } from '../../lib/mineOnly';
 import Empty, { EmptyRow } from '../common/Empty';
 import { useEscape } from '../../lib/useEscape';
@@ -1344,20 +1344,61 @@ function ContractForm({ entities, staff, contracts, initial, onSubmit, onCancel 
   );
 }
 
-// ── 매출유형 cascade 선택 ───────────────────────────────────
+// ── 매출유형 펼침 메뉴 ───────────────────────────────────
+// 단추 하나를 누르면 대분류 목록이 열리고, ▸ 가 붙은 항목에 마우스를 올리면(또는 누르면) 하부 목록이
+// **오른쪽 옆으로** 펼쳐진다. 맨 끝 항목을 누르면 고르고 닫힌다. 예전엔 select 를 단계마다 다시
+// 눌러야 했다(사용자 2026-12-05 「클릭한 후 다음 분류를 다시 클릭해야 한다」).
 function TaxonomyPicker({ team, code, onPick }: { team: Team; code: string; onPick: (code: string) => void }) {
   const entry = code ? findNode(code) : null;
   const path = entry && entry.team === team ? entry.path : [];
-  const levels: TaxNode[][] = [TAXONOMY[team]];
-  for (const n of path) if (n.children) levels.push(n.children);
+  const [open, setOpen] = useState(false);
+  // 지금 펼쳐 둔 줄 — 열 때는 이미 고른 경로를 그대로 펼친다.
+  const [trail, setTrail] = useState<TaxNode[]>([]);
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const close = () => setOpen(false);
+  useEscape(close, open);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) close(); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+  const toggle = () => { if (!open) setTrail(path.filter((n) => !isLeaf(n))); setOpen((o) => !o); };
+  // 그 단의 항목을 짚으면 그 아래 단들을 그 항목 기준으로 다시 편다.
+  const reach = (li: number, n: TaxNode) => setTrail((t) => (isLeaf(n) ? t.slice(0, li) : [...t.slice(0, li), n]));
+  const choose = (n: TaxNode) => { onPick(n.code); close(); };
+
+  const columns: TaxNode[][] = [TAXONOMY[team], ...trail.map((n) => n.children ?? [])];
+  const picked = new Set(path.map((n) => n.code));
   return (
-    <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-      {levels.map((opts, li) => (
-        <select key={li} value={path[li]?.code ?? ''} onChange={(e) => onPick(e.target.value)} style={selStyle}>
-          <option value="">{li === 0 ? '대분류' : '선택'}</option>
-          {opts.map((o) => <option key={o.code} value={o.code}>{o.label}{isLeaf(o) ? '' : ' ▸'}</option>)}
-        </select>
-      ))}
+    <span ref={boxRef} style={{ position: 'relative', display: 'inline-block' }}>
+      <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open}
+        style={{ ...selStyle, minWidth: 260, textAlign: 'left', background: '#fff', border: '1px solid #c9c2b4', borderRadius: 5, cursor: 'pointer' }}>
+        {path.length ? path.map((n) => n.label).join(' › ') : '매출유형 선택'} <span style={{ float: 'right', color: 'var(--ink-3)' }}>▾</span>
+      </button>
+      {open && (
+        <div role="menu" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 3, zIndex: 50, display: 'flex',
+          background: '#fff', border: '1px solid #c9c2b4', borderRadius: 6, boxShadow: '0 6px 18px rgba(0,0,0,.14)' }}>
+          {columns.map((opts, li) => (
+            <div key={li} style={{ minWidth: 170, maxHeight: 340, overflowY: 'auto', padding: 4, borderLeft: li ? '1px solid #eee7da' : undefined }}>
+              {opts.map((n) => {
+                const leafy = isLeaf(n);
+                const on = trail[li]?.code === n.code || (leafy && picked.has(n.code));
+                return (
+                  <button key={n.code} type="button" role="menuitem"
+                    onMouseEnter={() => reach(li, n)}
+                    onClick={() => (leafy ? choose(n) : reach(li, n))}
+                    style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 10, padding: '5px 8px',
+                      border: 0, borderRadius: 4, cursor: 'pointer', fontSize: 'var(--fs-2)', textAlign: 'left', whiteSpace: 'nowrap',
+                      background: on ? '#1f2f4d' : 'transparent', color: on ? '#fff' : 'var(--ink-1)' }}>
+                    <span>{n.label}</span>{!leafy && <span style={{ opacity: 0.7 }}>▸</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
     </span>
   );
 }
