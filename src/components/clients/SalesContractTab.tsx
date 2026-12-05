@@ -1,6 +1,7 @@
 // 거래처관리 › 매출계약등록 (거래처관리 2.0.0 · step 2)
 // 매출유형 트리 선택(cascade) + leaf 플래그 조건입력 + 발생/청구단위 + 청구주기·분할 + 담당 + 날짜 + 무료/할인.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavSub, readNavSub } from '../../lib/useNavSub';
 import { useMineOnly } from '../../lib/mineOnly';
 import Empty, { EmptyRow } from '../common/Empty';
 import { useEscape } from '../../lib/useEscape';
@@ -140,13 +141,26 @@ export default function SalesContractTab() {
   const [showAdd, setShowAdd] = useState(false);
   const [taxOffer, setTaxOffer] = useState<TaxOffer | null>(null);   // 세무조정 계약 동반등록 제안
   useEscape(() => setTaxOffer(null), !!taxOffer);
-  const [editId, setEditId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'box' | 'table'>('table');
+  /** 주소로 들어온 화면 안 위치(useNavSub) — `e.계약id.표|박스` 또는 `box` */
+  const navStart = useState(() => {
+    const v = new URLSearchParams(window.location.search).get('tab') === 'biz-contract' ? readNavSub('k') : null;
+    const m = v?.match(/^e\.(.+)\.(box|table)$/);
+    return m ? { editId: m[1], from: m[2] as 'box' | 'table', view: 'box' as const } : { editId: null, from: 'box' as const, view: v === 'box' ? 'box' as const : 'table' as const };
+  })[0];
+  const [editId, setEditId] = useState<string | null>(navStart.editId);
+  const [viewMode, setViewMode] = useState<'box' | 'table'>(navStart.view);
   /**
    * 어디서 수정을 열었나. 표에서 열었으면 저장·취소 뒤 **표로 돌아간다** — 박스 화면에 남겨 두면
    * 표에서 하던 일을 잃는다(사용자 지적 2026-09-26). 돌아가면 그 행으로 내려가 잠깐 칠해 준다.
    */
-  const [editFrom, setEditFrom] = useState<'box' | 'table'>('box');
+  const [editFrom, setEditFrom] = useState<'box' | 'table'>(navStart.from);
+  // 뒤로가기가 수정 화면 ↔ 표·박스로(사용자 2026-12-06) — 주소 `?tab=biz-contract&k=…`.
+  const nav = useNavSub('biz-contract', 'k', editId && viewMode === 'box' ? `e.${editId}.${editFrom}` : viewMode === 'box' ? 'box' : null, (v) => {
+    const m = v?.match(/^e\.(.+)\.(box|table)$/);
+    if (m) { setShowAdd(false); setViewMode('box'); setEditFrom(m[2] as 'box' | 'table'); setEditId(m[1]); return; }
+    if (editId && !v) setJumpRow(editId);
+    setEditId(null); setEditFrom('box'); setViewMode(v === 'box' ? 'box' : 'table');
+  });
   const [jumpRow, setJumpRow] = useState<string | null>(null);
   useEffect(() => {
     if (viewMode !== 'table' || !jumpRow) return;
@@ -158,6 +172,7 @@ export default function SalesContractTab() {
   }, [viewMode, jumpRow]);
   /** 수정 창을 닫는다 — 표에서 왔으면 표로 되돌린다. */
   function closeEdit(id?: string | null) {
+    nav.mark();
     setEditId(null);
     if (editFrom === 'table') {
       setViewMode('table');
@@ -588,8 +603,8 @@ export default function SalesContractTab() {
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
         <span style={{ display: 'flex', gap: 2 }}>
-          <button className={viewMode === 'box' ? 'btn-p' : 'btn-sm'} onClick={() => setViewMode('box')}>▤ 박스</button>
-          <button className={viewMode === 'table' ? 'btn-p' : 'btn-sm'} onClick={() => setViewMode('table')}>▦ 표</button>
+          <button className={viewMode === 'box' ? 'btn-p' : 'btn-sm'} onClick={() => { nav.mark(); setViewMode('box'); }}>▤ 박스</button>
+          <button className={viewMode === 'table' ? 'btn-p' : 'btn-sm'} onClick={() => { nav.mark(); setViewMode('table'); }}>▦ 표</button>
         </span>
         {viewMode === 'box' && (
           <>
@@ -741,7 +756,7 @@ export default function SalesContractTab() {
                 {c.note && <span style={{ color: 'var(--ink-3)' }}>· {c.note}</span>}
                 {canWrite && (
                   <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-                    <button className="btn-sm btn-sm-blue" onClick={() => { setEditId(c.id); setShowAdd(false); setEditFrom('box'); }}>수정</button>
+                    <button className="btn-sm btn-sm-blue" onClick={() => { nav.mark(); setEditId(c.id); setShowAdd(false); setEditFrom('box'); }}>수정</button>
                     {canDelete && <button className="btn-sm btn-sm-del" onClick={() => del(c)}>삭제</button>}
                   </span>
                 )}
@@ -871,7 +886,7 @@ export default function SalesContractTab() {
                   {canWrite && (
                     <td style={{ ...tdc, borderTop: '1px solid var(--rule-2)' }}>
                       <span style={{ display: 'flex', gap: 3 }}>
-                        <button className="btn-sm btn-sm-blue" onClick={() => { setViewMode('box'); setEditId(c.id); setShowAdd(false); setEditFrom('table'); }}>수정</button>
+                        <button className="btn-sm btn-sm-blue" onClick={() => { nav.mark(); setViewMode('box'); setEditId(c.id); setShowAdd(false); setEditFrom('table'); }}>수정</button>
                         {canDelete && <button className="btn-sm btn-sm-del" onClick={() => del(c)}>삭제</button>}
                       </span>
                     </td>

@@ -1,6 +1,7 @@
 // 거래처관리 › 거래처등록 (거래처관리 2.0.0 · step 1)
 // 귀속주체(법인/개인) → 사업장(본사 강제) 등록 + 담당직원 배정 + 대표이사/공동사업자 + 민감정보 열람.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavSub, readNavSub } from '../../lib/useNavSub';
 import Empty, { EmptyRow } from '../common/Empty';
 import { useEscape } from '../../lib/useEscape';
 import { useUnsaved } from '../../lib/unsaved';
@@ -142,6 +143,8 @@ export default function BizRegistryTab() {
   const [showAdd, setShowAdd] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [addPlaceFor, setAddPlaceFor] = useState<BizEntityFull | null>(null);
+  /** 주소로 들어온 화면 안 위치(useNavSub) */
+  const navStart = useState(() => (new URLSearchParams(window.location.search).get('tab') === 'biz-register' ? readNavSub('b') : null))[0];
   const [editEntity, setEditEntity] = useState<BizEntityFull | null>(null);
   // 대표자를 저장한 뒤 목록(entities)이 새로 읽혀도 모달은 옛 객체를 보고 있었다 → 같은 거래처로 갈아끼운다.
   useEffect(() => {
@@ -151,7 +154,34 @@ export default function BizRegistryTab() {
   }, [entities]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editPlace, setEditPlace] = useState<{ place: BizPlace; entity: BizEntityFull } | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [viewMode, setViewMode] = useState<'box' | 'table'>('table');
+  const [viewMode, setViewMode] = useState<'box' | 'table'>(() => (navStart === 'box' ? 'box' : 'table'));
+  // 뒤로가기가 수정 창·보기 방식으로(사용자 2026-12-06) — 주소 `?tab=biz-register&b=e.거래처id | p.사업장id | box`.
+  // 목록을 읽기 전에 주소로 들어오면 읽은 뒤 연다(wantRef).
+  const wantRef = useRef<string | null>(navStart && navStart !== 'box' ? navStart : null);
+  const entitiesRef = useRef(entities);
+  entitiesRef.current = entities;
+  /** 'e.id' · 'p.id' 를 지금 목록에서 찾아 수정 창으로 — 찾았으면 true */
+  const openFrom = (v: string, ents: BizEntityFull[]): boolean => {
+    const [k, id] = [v.slice(0, 1), v.slice(2)];
+    if (k === 'e') { const e = ents.find((x) => x.id === id); if (e) { setEditPlace(null); setEditEntity(e); return true; } }
+    if (k === 'p') for (const e of ents) { const pl = e.places.find((x) => x.id === id); if (pl) { setEditEntity(null); setEditPlace({ place: pl, entity: e }); return true; } }
+    return false;
+  };
+  const navValue = editEntity ? `e.${editEntity.id}` : editPlace ? `p.${editPlace.place.id}` : viewMode === 'box' ? 'box' : null;
+  const nav = useNavSub('biz-register', 'b', navValue, (v) => {
+    wantRef.current = null;
+    setAddPlaceFor(null);
+    if (!v || v === 'box') { setEditEntity(null); setEditPlace(null); setViewMode(v === 'box' ? 'box' : 'table'); return; }
+    if (!openFrom(v, entitiesRef.current)) wantRef.current = v;
+  });
+  useEffect(() => {
+    const v = wantRef.current;
+    if (v && entities.length && openFrom(v, entities)) wantRef.current = null;
+  }, [entities]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openEntity = (e: BizEntityFull) => { nav.mark(); wantRef.current = null; setEditEntity(e); };
+  const closeEntity = () => { nav.mark(); setEditEntity(null); };
+  const openPlace = (pl: BizPlace, e: BizEntityFull) => { nav.mark(); wantRef.current = null; setEditPlace({ place: pl, entity: e }); };
+  const closePlace = () => { nav.mark(); setEditPlace(null); };
   const tv = useTableView(VIEW_KEYS.bizRegistry);
   const { widthOf, startResize } = tv;
   const [colF, setColF] = useState<Record<string, string>>({});
@@ -335,7 +365,7 @@ export default function BizRegistryTab() {
         note: p.note.trim(),
       });
       if (e.kind === '개인' && p.residentNo.trim()) await setEntityResident(e.id, p.residentNo.trim());
-      setEditEntity(null);
+      closeEntity();
       await load();
       flash('✓ 거래처 수정됨');
     } catch (er) { alert('수정 실패: ' + bizErr(er)); }
@@ -345,7 +375,7 @@ export default function BizRegistryTab() {
       await updateBizPlace(place.id, placeInput(place.entityId, d, place.isHeadquarters));
       if (d.hometaxPw.trim()) await setPlaceHometaxPw(place.id, d.hometaxPw.trim());
       for (const sid of d.staffIds) if (!place.staff.some((s) => s.staffId === sid)) await assignStaff(place.id, sid, staffName(sid));
-      setEditPlace(null);
+      closePlace();
       await load();
       flash('✓ 사업장 수정됨');
     } catch (er) { alert('수정 실패: ' + bizErr(er)); }
@@ -461,8 +491,8 @@ export default function BizRegistryTab() {
       {/* 필터 바 */}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
         <span style={{ display: 'flex', gap: 2 }}>
-          <button className={viewMode === 'box' ? 'btn-p' : 'btn-sm'} onClick={() => setViewMode('box')}>▤ 박스</button>
-          <button className={viewMode === 'table' ? 'btn-p' : 'btn-sm'} onClick={() => setViewMode('table')}>▦ 표</button>
+          <button className={viewMode === 'box' ? 'btn-p' : 'btn-sm'} onClick={() => { nav.mark(); setViewMode('box'); }}>▤ 박스</button>
+          <button className={viewMode === 'table' ? 'btn-p' : 'btn-sm'} onClick={() => { nav.mark(); setViewMode('table'); }}>▦ 표</button>
         </span>
         <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value as '' | BizKind)} style={selStyle}>
           <option value="">구분 전체</option><option value="법인">법인</option><option value="개인">개인</option>
@@ -518,7 +548,7 @@ export default function BizRegistryTab() {
               <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-4)' }}>· 사업장 {e.places.length}</span>
               {canWrite && (
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-                  <button className="btn-sm btn-sm-blue" onClick={() => setEditEntity(e)}>수정</button>
+                  <button className="btn-sm btn-sm-blue" onClick={() => openEntity(e)}>수정</button>
                   {canCreate && <button className="btn-sm" onClick={() => setAddPlaceFor(e)}>＋사업장</button>}
                   {canDelete && <button className="btn-sm btn-sm-del" onClick={() => handleDeleteEntity(e)}>삭제</button>}
                 </span>
@@ -555,7 +585,7 @@ export default function BizRegistryTab() {
                       {canWrite && (
                         <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
                           {p.hasHometaxPw && <button className="btn-sm btn-sm-blue" onClick={() => reveal('hometax', p.id, '홈텍스PW')}>PW보기</button>}
-                          <button className="btn-sm btn-sm-blue" onClick={() => setEditPlace({ place: p, entity: e })}>수정</button>
+                          <button className="btn-sm btn-sm-blue" onClick={() => openPlace(p, e)}>수정</button>
                           {canDelete && <button className="btn-sm btn-sm-del" onClick={() => handleDeletePlace(p)}>삭제</button>}
                         </span>
                       )}
@@ -675,8 +705,8 @@ export default function BizRegistryTab() {
                   {canWrite && (
                     <td style={{ ...tdc, borderTop: '1px solid var(--rule-2)' }}>
                       <span style={{ display: 'flex', gap: 3 }}>
-                        <button className="btn-sm btn-sm-blue" onClick={() => setEditEntity(e)}>거래처</button>
-                        {p && <button className="btn-sm btn-sm-blue" onClick={() => setEditPlace({ place: p, entity: e })}>사업장</button>}
+                        <button className="btn-sm btn-sm-blue" onClick={() => openEntity(e)}>거래처</button>
+                        {p && <button className="btn-sm btn-sm-blue" onClick={() => openPlace(p, e)}>사업장</button>}
                         {canCreate && <button className="btn-sm" onClick={() => setAddPlaceFor(e)} title="이 거래처에 사업장을 하나 더 추가">＋</button>}
                       </span>
                     </td>
@@ -701,17 +731,17 @@ export default function BizRegistryTab() {
         </Modal>
       )}
       {editEntity && (
-        <Modal title={`✏️ 거래처 수정 — [${editEntity.code}] ${editEntity.name}`} onClose={() => setEditEntity(null)}>
+        <Modal title={`✏️ 거래처 수정 — [${editEntity.code}] ${editEntity.name}`} onClose={() => closeEntity()}>
           <EntityEditForm entity={editEntity} allEntities={entities} canWrite={canWrite}
             onChanged={load} onReveal={reveal}
-            onSave={(p) => handleEditEntity(editEntity, p)} onCancel={() => setEditEntity(null)} />
+            onSave={(p) => handleEditEntity(editEntity, p)} onCancel={() => closeEntity()} />
         </Modal>
       )}
       {editPlace && (
-        <Modal title={`✏️ 사업장 수정 — ${editPlace.place.placeName}`} onClose={() => setEditPlace(null)}>
+        <Modal title={`✏️ 사업장 수정 — ${editPlace.place.placeName}`} onClose={() => closePlace()}>
           <PlaceFields staff={staff} siblings={editPlace.entity.places.filter((x) => x.id !== editPlace.place.id)}
             initial={placeToDraft(editPlace.place)} submitLabel="저장"
-            onSubmit={(d) => handleEditPlace(editPlace.place, d)} onCancel={() => setEditPlace(null)} />
+            onSubmit={(d) => handleEditPlace(editPlace.place, d)} onCancel={() => closePlace()} />
         </Modal>
       )}
     </div>

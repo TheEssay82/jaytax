@@ -1,5 +1,6 @@
 // 상담기록 — 저장된 상담 회신 이력을 조회한다(직원 공유). 본인 작성 건은 편집·상태변경·삭제 가능(RLS).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavSub, readNavSub } from '../../lib/useNavSub';
 import { useAuth } from '../../context/AuthContext';
 import { can } from '../../lib/roles';
 import { dtFmt } from '../../lib/format';
@@ -28,6 +29,16 @@ export default function ConsultLogTab() {
   const [kindFilter, setKindFilter] = useState<string>('');     // '' = 전체 분야
   const [showTags, setShowTags] = useState(false);              // 태그 막대는 접어 둔다
   const [selected, setSelected] = useState<Consultation | null>(null);
+  // 뒤로가기가 목록 ↔ 열어 둔 상담으로(사용자 2026-12-06) — 주소 `?tab=consult-log&c=상담id`. 목록을 읽기 전이면 읽은 뒤 연다.
+  const wantRef = useRef<string | null>(new URLSearchParams(window.location.search).get('tab') === 'consult-log' ? readNavSub('c') : null);
+  const itemsRef = useRef<Consultation[] | null>(null);
+  itemsRef.current = items;
+  const nav = useNavSub('consult-log', 'c', selected?.id ?? null, (id) => {
+    if (!id) { wantRef.current = null; setSelected(null); return; }
+    const hit = itemsRef.current?.find((r) => r.id === id);
+    if (hit) setSelected(hit); else wantRef.current = id;
+  });
+  const open = (c: Consultation | null) => { nav.mark(); wantRef.current = null; setSelected(c); };
 
   async function reload() {
     try {
@@ -35,7 +46,9 @@ export default function ConsultLogTab() {
       setItems(rows);
       setError(null);
       // 상세 열람 중이면 최신 데이터로 동기화
-      setSelected((s) => (s ? rows.find((r) => r.id === s.id) ?? null : null));
+      const want = wantRef.current;
+      wantRef.current = null;
+      setSelected((s) => (want ? rows.find((r) => r.id === want) ?? null : s ? rows.find((r) => r.id === s.id) ?? null : null));
     } catch (err) {
       setError(err instanceof Error ? err.message : '상담기록을 불러오지 못했습니다.');
       setItems(null);
@@ -62,7 +75,7 @@ export default function ConsultLogTab() {
         // 쓰기 잠금 계정은 본인 상담이어도 편집·확정·삭제·공유를 못 한다.
         isOwner={!readonly && !!user && selected.authorId === user.id}
         canFinalize={!readonly && can(role, 'finalizeConsult')}
-        onBack={() => setSelected(null)}
+        onBack={() => open(null)}
         onChanged={reload}
       />
     );
@@ -186,7 +199,7 @@ export default function ConsultLogTab() {
               const { kind, rest } = splitTitle(c.title);
               const shown = c.tags.slice(0, 3);
               return (
-                <tr key={c.id} onClick={() => setSelected(c)} className="consult-row" style={{ cursor: 'pointer', borderTop: '1px solid var(--rule-2)' }}>
+                <tr key={c.id} onClick={() => open(c)} className="consult-row" style={{ cursor: 'pointer', borderTop: '1px solid var(--rule-2)' }}>
                   <td style={{ ...td, textAlign: 'center' }}>
                     {finalSeq.has(c.id)
                       ? <span style={{ fontWeight: 700, color: '#1A6E3C' }}>#{finalSeq.get(c.id)}</span>
