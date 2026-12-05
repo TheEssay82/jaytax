@@ -49,9 +49,9 @@ import { Term, TermTable } from './GwpTerm';
 import { ROLL_ACTION_LABEL } from '../../lib/gwpTerms';
 import GwpFolderCard from './GwpFolderCard';
 import { pickEngagementFor, takePickedEngagement } from './WtbTab';
-import { listProgress, listFiles, latestFile, uploadFile, type EngFile } from '../../lib/gwpStageApi';
+import { listProgress, listFiles, latestFile, uploadFile, addStageEvent, type EngFile } from '../../lib/gwpStageApi';
 import { checkForKind, fitsEngagement } from '../../lib/gwpFiles';
-import { progressOf, PROGRESS, type StageNo } from '../../lib/gwpStage';
+import { progressOf, PROGRESS, handEditedOf, type StageNo } from '../../lib/gwpStage';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 type View = 'prep' | 's1' | 's2' | 's3' | 'final' | 'status';
@@ -112,6 +112,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  /** 「취소 → 정리 → 다시 확정」 뒤 확정 창을 바로 열 단계(팀원 UI 점검 ⑨) */
+  const [autoConfirm, setAutoConfirm] = useState<StageNo | null>(null);
   const [busy, setBusy] = useState('');
   const [adding, setAdding] = useState(false);
   const [sub, setSub] = useState<'work' | 'tpl' | 'proc' | 'rule' | 'qc'>('work');
@@ -199,6 +201,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const progOf = (id: string) => { const p = progressBy.get(id); return progressOf(yearsBy.has(id), p?.books ?? 0, p?.confirmed ?? []); };
   const year = picked ? yearsBy.get(picked.id) ?? null : null;
   const confirmedHere: StageNo[] = picked ? progressBy.get(picked.id)?.confirmed ?? [] : [];
+  /** 지금 판에 엑셀에서 고친 내용이 들어 있나 — 정리 판이 위에 쌓여도(handEditedOf) */
+  const handEditedChain = handEditedOf(books);
   /** 이 회사에서 Audit Lobby 「올림 완료」한 단계 */
   const [lobbyUp, setLobbyUp] = useState<StageNo[]>([]);
   // 표준양식은 **조서 양식 기준**으로 고른다(재무제표 회계기준이 아니다).
@@ -239,7 +243,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   // 방금 이월·새로 만들었으면(report·assembled) ① 에 머물러 요약을 보인다.
   const justMade = !!report || !!assembled;
   useEffect(() => {
-    setLobbyUp([]);
+    setLobbyUp([]); setAutoConfirm(null);
     if (justMade) { setView('prep'); return; }
     setRollDetail(false); setStatusFilter('all');
     if (!hasBook || !pickedId) { setView('prep'); return; }
@@ -493,6 +497,49 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       setMsg(`v${book.version}을 만들고 내려받았습니다 — 시트를 조서 번호 순서로 늘어놓았습니다(내용은 그대로).`);
     } catch (e) { setErr(e instanceof Error ? e.message : '정리하지 못했습니다.'); } finally { setBusy(''); }
   }
+
+  /**
+   * 정리 카드 한 버튼 — 「확정 취소 → 정리 → 다시 확정」(팀원 UI 점검 ⑨, 2026-12-05).
+   * 확정된 단계가 없으면 정리만. 있으면 정리(새 판)부터 하고 — 실패하면 확정은 그대로 — 확정한 단계를 모두 취소(사유 자동 기록)한 뒤
+   * 가장 앞 단계 화면으로 가서 확정 창을 연다. 확정은 사람이 창에서 누른다(웹 조서 값이 정리한 새 시트에 다시 들어간다).
+   */
+  async function withReopen(what: string, run: () => Promise<void>) {
+    if (!picked) return;
+    const stages = [...confirmedHere].sort((a, b) => b - a);
+    if (!stages.length) { await run(); return; }
+    const low = Math.min(...stages) as StageNo;
+    const label = `${[...stages].reverse().map((n) => `${n}차`).join('·')} 확정`;
+    if (!window.confirm(
+      `${label}이 되어 있습니다. 이 버튼은 아래를 한 번에 합니다.\n\n`
+      + `① ${what} — 새 판을 만들고 내려받습니다\n`
+      + `② ${label}을 취소합니다(사유 「${what}」 — 기록에 남음)\n`
+      + `③ ${low}차 확정 창을 엽니다 — 확인하고 [확정]을 누르면 웹 조서 값이 새 판에 다시 들어갑니다\n\n`
+      + '확정했던 판은 지우지 않고 그대로 남습니다. 진행할까요?',
+    )) return;
+    const before = latest?.version ?? 0;
+    await run();
+    const after = (await listBooks(picked.id))[0]?.version ?? 0;
+    if (after <= before) return;                               // 정리가 안 됐다 — 확정은 건드리지 않는다
+    try {
+      for (const n of stages) await addStageEvent(picked.id, n, '확정 취소', null, `${what} — 정리하려고 취소(한 번에 정리)`);
+    } catch (e) {
+      setErr(`v${after} 는 만들었지만 확정 취소를 하지 못했습니다 — ${e instanceof Error ? e.message : ''} 단계 화면에서 [확정 취소…] 를 직접 누르세요.`);
+      return;
+    }
+    await refreshProgress();
+    setAutoConfirm(low);
+    setView(STAGE_VIEW[low]);
+    setMsg(`v${after} — ${what}. ${label}을 취소했습니다. 이제 ${low}차 확정 창에서 확인하고 [확정]을 누르세요${stages.length > 1 ? ` — 그다음 ${stages.filter((n) => n !== low).sort().map((n) => `${n}차`).join('·')}도 차례로 다시 확정하세요` : ''}.`);
+  }
+  /** 정리 카드의 버튼 글자 — 확정된 단계가 있으면 세 걸음을 다 적는다. */
+  const fixLabel = (busyNow: boolean, act = '정리해서', ing = '정리하는 중…') => busyNow ? ing
+    : confirmedHere.length
+      ? `${[...confirmedHere].sort().map((n) => `${n}차`).join('·')} 확정 취소 → ${act} v${(latest?.version ?? 0) + 1} → 다시 확정`
+      : `${act} v${(latest?.version ?? 0) + 1} 만들기`;
+  /** 정리 카드의 안내 한 줄 */
+  const fixNote = confirmedHere.length
+    ? <div style={{ fontSize: 'var(--fs-1)', color: 'var(--warn)', marginTop: 4 }}>{[...confirmedHere].sort().map((n) => `${n}차`).join('·')} 확정이 되어 있어 — 버튼 하나로 확정 취소 → 정리 → 확정 창 열기까지 합니다(확정했던 판은 남음).</div>
+    : null;
 
   /** 초도 — 양식만으로. */
   async function makeNew() {
@@ -1018,9 +1065,9 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         </tbody>
                       </table>
                       <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginTop: 4 }}>작년 일반 양식과 올해 소규모 양식은 모양이 달라 옮겨지지 않는 칸이 많습니다 — 숨긴 일반 시트를 보면서 소규모 시트에 적으세요.</div>
-                      <button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void fixSmall()}>
-                        {busy === 'small' ? '정리하는 중…' : `정리해서 v${(latest?.version ?? 0) + 1} 만들기`}
-                      </button>
+                      <button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void withReopen('소규모 시트 정리', fixSmall)}>
+                        {fixLabel(busy === 'small')}
+                      </button>{fixNote}
                     </div>
                   )}
 
@@ -1038,11 +1085,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginTop: 4 }}>
                         1000~8000번대 모두 — 올해 소규모 양식에 「번호(소규모)」가 있는 조서는 다 바꿉니다(소규모 양식에 없는 8110·3500A 같은 시트는 그대로).
                         일반과 소규모 양식은 모양이 달라 옮겨지지 않는 칸이 많습니다 — 숨긴 일반 시트를 보면서 적으세요. 웹 조서(2110A · 2110 · 2120A · 2301 · 2520 · 2530)는 1차 확정을 하면 소규모 시트에 들어갑니다.
-                        1차 확정이 되어 있으면 ② 에서 [1차 확정 취소] → 여기서 정리 → [1차 확정] 순서로 하세요.
                       </div>
-                      <button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void fixToSmall()}>
-                        {busy === 'tosmall' ? '정리하는 중…' : `정리해서 v${(latest?.version ?? 0) + 1} 만들기`}
-                      </button>
+                      <button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void withReopen('일반 → 소규모 정리', fixToSmall)}>
+                        {fixLabel(busy === 'tosmall')}
+                      </button>{fixNote}
                     </div>
                   )}
 
@@ -1062,20 +1108,19 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       </table>
                       <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginTop: 4 }}>
                         소규모와 일반 양식은 모양이 달라 옮겨지지 않는 칸이 많습니다(2100 · 1200 등) — 숨긴 소규모 시트를 보면서 적으세요. 웹 조서(2110A · 2110 · 2700A)는 1차 확정을 다시 하면 새 시트에 들어갑니다.
-                        1차 확정이 되어 있으면 ② 에서 [1차 확정 취소] → 여기서 정리 → [1차 확정] 순서로 하세요.
                       </div>
-                      <button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void fixLarge()}>
-                        {busy === 'large' ? '정리하는 중…' : `정리해서 v${(latest?.version ?? 0) + 1} 만들기`}
-                      </button>
+                      <button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void withReopen(`소규모 → ${year!.auditBasis} 정리`, fixLarge)}>
+                        {fixLabel(busy === 'large')}
+                      </button>{fixNote}
                     </div>
                   )}
 
                   {needSort && !largePlan && !smallPlan && !toSmallPlan && (
                     <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--warn)', fontSize: 'var(--fs-2)', lineHeight: 1.7 }}>
                       <b>시트 차례가 조서 번호 순서가 아닙니다</b> — 양식에서 새로 넣은 시트가 맨 뒤에 붙어 있습니다. 조서 번호 순서로 늘어놓겠습니다(내용은 그대로, 부속 시트는 제 조서 뒤를 따라감).
-                      <div><button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void fixOrder()}>
-                        {busy === 'order' ? '정리하는 중…' : `정리해서 v${(latest?.version ?? 0) + 1} 만들기`}
-                      </button></div>
+                      <div><button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void withReopen('시트 차례 정리', fixOrder)}>
+                        {fixLabel(busy === 'order')}
+                      </button>{fixNote}</div>
                     </div>
                   )}
 
@@ -1099,9 +1144,9 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         )}
                       </div>
                       {pickMissing.size > 0 && (
-                        <div><button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void addMissing()}>
-                          {busy === 'add' ? '넣는 중…' : `${pickMissing.size}개 넣어서 v${(latest?.version ?? 0) + 1} 만들기`}
-                        </button></div>
+                        <div><button className="btn-p" style={{ marginTop: 8 }} disabled={!canWrite || !!busy} onClick={() => void withReopen(`조서 ${pickMissing.size}개 넣기`, addMissing)}>
+                          {fixLabel(busy === 'add', `${pickMissing.size}개 넣어서`, '넣는 중…')}
+                        </button>{fixNote}</div>
                       )}
                     </div>
                   )}
@@ -1115,6 +1160,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                 const onBooks = async () => { setBooks(await listBooks(picked.id)); void refreshProgress(); };
                 return (
                   <GwpStageBoard key={`${picked.id}:${no}`} only={no} eng={picked} latest={latest} tpl={tpl} basis={year.auditBasis} canWrite={canWrite}
+                    handEdited={handEditedChain} autoConfirm={autoConfirm === no} onAutoDone={() => setAutoConfirm(null)}
                     partner={year.partner} author={year.authorDefault} onBooks={onBooks} setMsg={setMsg} setErr={setErr}
                     tools={<GwpMarksCard key={`m-${latest.id}:${no}`} stage={no} engagementId={picked.id} latest={latest} basis={year.auditBasis} fy={picked.fy} partner={year.partner} canWrite={canWrite}
                       onBooks={onBooks} setMsg={setMsg} setErr={setErr} />}

@@ -88,3 +88,16 @@ export function progressOf(setup: boolean, books: number, confirmed: StageNo[]):
   const key: Progress['key'] = !setup ? 'none' : top >= 3 ? 'stage3' : top === 2 ? 'stage2' : top === 1 ? 'stage1' : books > 0 ? 'draft' : 'setup';
   return { key, ...PROGRESS[key] };
 }
+
+/**
+ * 지금 판에 사람이 엑셀에서 고친 내용이 들어 있나(팀원 UI 점검 ②⑨) — 판 기록(최신이 앞)을 거슬러,
+ * 「채운 파일 올리기」 판(메모 없음)을 만나면 예, 단계 확정이 만든 판(메모에 「확정본」)이나 이월본을 먼저 만나면 아니오.
+ * 그 사이 정리·손보기 판은 넘어간다 — 엑셀 손본 판 위에 쌓였을 뿐이라 그 내용을 그대로 안고 있다.
+ */
+export function handEditedOf(books: { kind: string; memo: string | null }[]): boolean {
+  for (const b of books) {
+    if (!b.memo) return true;
+    if (b.kind === '이월본' || /확정본/.test(b.memo)) return false;
+  }
+  return false;
+}

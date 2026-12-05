@@ -1,7 +1,7 @@
 // 웹 조서 — 단계 상태, 2110A 읽기·쓰기, 엑셀 반영(바뀐 칸만·탭 색).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stageStates, currentStage, confirmBlockers, stageLocked, type StageEvent } from './gwpStage';
+import { stageStates, currentStage, confirmBlockers, stageLocked, handEditedOf, type StageEvent } from './gwpStage';
 import { PAPER_2110A, norm2110A } from './gwpPaper2110A';
 import { applyWebPapers, changes } from './gwpApply';
 import { emptyWorkbook } from './gwpAssemble';
@@ -170,4 +170,16 @@ test('양식 들이기 — 이미 올해 양식 모양인 요약표(재확정)�
   assert.deepEqual(r.replaced, []);
   assert.ok(r.added.includes('2700A-4(감사완결단계)'), JSON.stringify(r));
   assert.ok(readWorkbook(zip(files)).some((s) => s.name === '2700A-4(감사완결단계)'));
+});
+
+test('handEditedOf — 엑셀 손본 판 위에 정리 판이 쌓여도 「엑셀에서 고침」', () => {
+  const roll = { kind: '이월본', memo: '2025 → 2026 이월' };
+  const conf = { kind: '작업중', memo: '1차 확정본(중간감사 전(계획)) — 웹 조서 반영' };
+  const hand = { kind: '작업중', memo: null };
+  const fix = { kind: '작업중', memo: '시트 차례를 조서 번호 순서로' };
+  assert.equal(handEditedOf([roll]), false);
+  assert.equal(handEditedOf([hand, conf, roll]), true);
+  assert.equal(handEditedOf([fix, hand, conf, roll]), true);
+  assert.equal(handEditedOf([fix, conf, hand, roll]), false);
+  assert.equal(handEditedOf([]), false);
 });

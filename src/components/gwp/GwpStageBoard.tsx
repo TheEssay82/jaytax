@@ -49,9 +49,14 @@ type Props = {
   only?: StageNo;
   /** ② 엑셀 손보기 — 웹 조서 목록과 확정 사이에 끼운다(only 일 때) */ tools?: ReactNode;
   /** ③ 확정 뒤 — Audit Lobby 올리기 등(only 일 때) */ after?: ReactNode;
+  /** 지금 판에 사람이 엑셀에서 고친 내용이 들어 있나 — 부모가 판 기록을 거슬러 본다(정리 판이 위에 쌓여도). 없으면 지금 판 메모로. */
+  handEdited?: boolean;
+  /** 「취소 → 정리 → 다시 확정」 한 버튼(팀원 UI 점검 ⑨) — 정리 뒤 이 단계 확정 창을 바로 연다(엑셀 손본 판이면 열지 않고 안내만). */
+  autoConfirm?: boolean;
+  onAutoDone?: () => void;
 };
 
-export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partner, author, onBooks, setMsg, setErr, only, tools, after }: Props) {
+export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partner, author, onBooks, setMsg, setErr, only, tools, after, handEdited: handEditedProp, autoConfirm, onAutoDone }: Props) {
   const [papers, setPapers] = useState<Map<string, PaperRow>>(new Map());
   const [events, setEvents] = useState<StageEvent[]>([]);
   const [files, setFiles] = useState<EngFile[]>([]);
@@ -63,10 +68,11 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
   const [closing, setClosing] = useState<{ no: StageNo; date: string; author: string; asIs?: boolean; ack?: boolean } | null>(null);
   /** 확정 실패 문구 — 확인 창 안에(탭 위 오류 칸은 창에 가려 안 보인다) */
   const [closeErr, setCloseErr] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     const [p, e, f] = await Promise.all([listPapers(eng.id), listStageEvents(eng.id), listFiles(eng.id)]);
-    setPapers(p); setEvents(e); setFiles(f);
+    setPapers(p); setEvents(e); setFiles(f); setLoaded(true);
   }, [eng.id]);
   useEffect(() => { void load().catch((e) => setErr(e instanceof Error ? e.message : '단계 정보를 읽지 못했습니다.')); }, [load, setErr]);
 
@@ -225,11 +231,25 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
   }
 
   /** 지금 판이 사람이 엑셀에서 고쳐 「채운 파일 올리기」로 올린 판인가 — 시스템이 만든 판은 모두 메모가 있다. */
-  const handEdited = !!latest && !latest.memo;
+  const handEdited = handEditedProp ?? (!!latest && !latest.memo);
   /** 「엑셀 판 그대로 확정」을 보일 단계 — 지금 단계이고 앞 단계가 확정됐을 때. */
   const asIsOk = (no: StageNo) => now === no && canWrite && !!latest && (no === 1 || !!states[no - 2]?.confirmed);
   /** 이 단계 확정이 엑셀에 다시 써 넣을 웹 조서(확인한 것) */
   const rewrite = (no: StageNo) => mineAll.filter((w) => w.def && w.stage === no && fits(w) && papers.get(w.code)?.status === '확인').map((w) => w.code);
+
+  // 「취소 → 정리 → 다시 확정」 — 정리한 새 판으로 이 단계 확정 창을 바로 연다. 막는 것이 있거나 엑셀 손본 판이면 열지 않고 화면 안내를 따른다.
+  useEffect(() => {
+    if (!autoConfirm || !loaded || !only || !latest) return;
+    onAutoDone?.();
+    if (!canWrite || states.find((x) => x.no === only)?.confirmed) return;
+    if (handEdited) {
+      setMsg('정리한 판을 만들었습니다. 이 판에는 엑셀에서 고친 내용이 들어 있어 확정 창을 바로 열지 않았습니다 — 아래 ③ 의 안내를 보고 확정 버튼을 고르세요.');
+      return;
+    }
+    if (confirmBlockers(only, states, rows.filter((w) => w.def)).length) return;
+    openConfirm(only);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoConfirm, loaded, only, latest?.id]);
 
   const statusChip = (w: (typeof rows)[number]) => {
     if (!w.def) return <span style={{ color: 'var(--ink-4)' }}>준비 중</span>;
