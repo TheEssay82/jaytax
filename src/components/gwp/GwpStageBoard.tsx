@@ -59,7 +59,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
   const [reopen, setReopen] = useState<{ stage: StageNo; reason: string } | null>(null);
   /** 확정 창 — 1차는 계획조서(1000·2000번대) 마감을 함께 보여 준다 */
   // asIs — 엑셀 판 그대로 확정(웹 조서를 다시 반영하지 않는다, 사용자 2026-12-02 태양빛: 1차 확정 v2 뒤 엑셀에서 고친 v4 를 확정본으로).
-  const [closing, setClosing] = useState<{ no: StageNo; date: string; author: string; asIs?: boolean } | null>(null);
+  const [closing, setClosing] = useState<{ no: StageNo; date: string; author: string; asIs?: boolean; ack?: boolean } | null>(null);
   /** 확정 실패 문구 — 확인 창 안에(탭 위 오류 칸은 창에 가려 안 보인다) */
   const [closeErr, setCloseErr] = useState<string | null>(null);
 
@@ -223,6 +223,13 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
     } catch (e) { setErr(e instanceof Error ? e.message : '취소하지 못했습니다.'); } finally { setBusy(''); }
   }
 
+  /** 지금 판이 사람이 엑셀에서 고쳐 「채운 파일 올리기」로 올린 판인가 — 시스템이 만든 판은 모두 메모가 있다. */
+  const handEdited = !!latest && !latest.memo;
+  /** 「엑셀 판 그대로 확정」을 보일 단계 — 지금 단계이고 앞 단계가 확정됐을 때. */
+  const asIsOk = (no: StageNo) => now === no && canWrite && !!latest && (no === 1 || !!states[no - 2]?.confirmed);
+  /** 이 단계 확정이 엑셀에 다시 써 넣을 웹 조서(확인한 것) */
+  const rewrite = (no: StageNo) => mineAll.filter((w) => w.def && w.stage === no && fits(w) && papers.get(w.code)?.status === '확인').map((w) => w.code);
+
   const statusChip = (w: (typeof rows)[number]) => {
     if (!w.def) return <span style={{ color: 'var(--ink-4)' }}>준비 중</span>;
     const p = papers.get(w.code);
@@ -351,7 +358,15 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                   ))
                 ) : (
                   <>
-                    <button className="btn-p" style={{ width: '100%' }} disabled={!canWrite || !latest || blockers.length > 0 || !!busy}
+                    {/* 어느 버튼인가(팀원 UI 점검 ②, 2026-12-05) — 지금 판이 사람이 엑셀에서 고쳐 올린 판이면 「엑셀 판 그대로」를 권한다. */}
+                    {asIsOk(st.no) && handEdited && (
+                      <div style={{ fontSize: 'var(--fs-1)', lineHeight: 1.6, padding: '6px 9px', marginBottom: 6, borderRadius: 8, background: 'var(--warn-bg)', color: 'var(--ink-2)' }}>
+                        💡 지금 판 <b>v{latest!.version}</b>은 엑셀에서 고쳐 올린 판입니다{latest!.uploadedEmail ? ` (${latest!.uploadedEmail.split('@')[0]} · ${latest!.createdAt.slice(5, 10)})` : ''}.
+                        엑셀에서 마무리했으면 <b>「엑셀 판 그대로 확정」</b>을 누르세요.
+                        {rewrite(st.no).length > 0 && <> 「엑셀에 반영하고 고정」은 웹 조서 <b>{rewrite(st.no).join(' · ')}</b>를 다시 써 넣어, 엑셀에서 같은 칸을 고쳤다면 웹 값으로 되돌아갑니다.</>}
+                      </div>
+                    )}
+                    <button className={asIsOk(st.no) && handEdited ? 'btn-s' : 'btn-p'} style={{ width: '100%' }} disabled={!canWrite || !latest || blockers.length > 0 || !!busy}
                       onClick={() => openConfirm(st.no)}>
                       {busy === `stage:${st.no}` ? '엑셀에 반영하고 확정하는 중…' : `${st.label} — 엑셀에 반영하고 고정`}
                     </button>
@@ -361,11 +376,18 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                       </div>
                     )}
                     {/* 엑셀에서 직접 고친 판을 그대로 확정본으로 — 웹 조서를 다시 반영하면 엑셀에서 고친 칸이 되돌아갈 수 있다. */}
-                    {isNow && canWrite && latest && (st.no === 1 || states[st.no - 2]?.confirmed) && (
-                      <button className="btn-sm" style={{ width: '100%', marginTop: 6 }} disabled={!!busy} onClick={() => openConfirm(st.no, true)}
-                        title="웹 조서를 다시 반영하지 않고 지금 판을 그대로 확정본으로 기록합니다">
-                        엑셀 판 그대로 확정(v{latest.version})…
-                      </button>
+                    {asIsOk(st.no) && (
+                      <>
+                        <button className={handEdited ? 'btn-p' : 'btn-sm'} style={{ width: '100%', marginTop: 6 }} disabled={!!busy} onClick={() => openConfirm(st.no, true)}
+                          title="웹 조서를 다시 반영하지 않고 지금 판을 그대로 확정본으로 기록합니다">
+                          엑셀 판 그대로 확정(v{latest!.version}){handEdited ? ' — 권장' : '…'}
+                        </button>
+                        {!handEdited && (
+                          <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 4, lineHeight: 1.5 }}>
+                            웹 조서만 고쳤으면 위 버튼 · 엑셀에서 고쳐 「채운 파일 올리기」로 올렸으면 아래 버튼
+                          </div>
+                        )}
+                      </>
                     )}
                   </>
                 )}
@@ -405,6 +427,16 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                   </ul>
                 </div>
               ) : <>
+              {handEdited && items.length > 0 && (
+                <div style={{ marginBottom: 8, padding: '8px 10px', borderRadius: 8, background: 'var(--bad-bg)', color: 'var(--bad)' }}>
+                  ⚠ 지금 판 v{latest.version}은 엑셀에서 고쳐 올린 판입니다. 이 확정은 웹 조서 <b>{items.map((w) => w.code).join(' · ')}</b>의 값을 다시 써 넣습니다 —
+                  엑셀에서 이 조서들의 칸을 고쳤다면 웹 값으로 되돌아갑니다. 엑셀에서 마무리했으면 닫고 <b>「엑셀 판 그대로 확정」</b>을 쓰세요.
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6, color: 'var(--ink)', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!!closing.ack} onChange={(e) => setClosing({ ...closing, ack: e.target.checked })} />
+                    알고 있습니다 — 웹 조서 값으로 다시 써 넣어도 됩니다
+                  </label>
+                </div>
+              )}
               <div><b>① 웹 조서 {items.length}개</b> {items.length ? `— ${items.map((w) => w.code).join(' · ')} (바뀐 칸 노랑)` : '— 없음'}</div>
               {STAGE_SERIES[closing.no] && (
                 <div style={{ marginTop: 8 }}>
@@ -431,7 +463,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
               {closeErr && <div style={{ color: 'var(--bad)', marginTop: 10, padding: '6px 10px', borderRadius: 8, background: 'var(--bad-bg)', whiteSpace: 'pre-wrap' }}>확정하지 못했습니다 — {closeErr}</div>}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
                 <button className="btn-s" disabled={!!busy} onClick={() => setClosing(null)}>닫기</button>
-                <button className="btn-p" disabled={!!busy || (!closing.asIs && !!STAGE_SERIES[closing.no] && !closing.date)} onClick={() => void confirmStage(closing.no)}>
+                <button className="btn-p" disabled={!!busy || (!closing.asIs && !!STAGE_SERIES[closing.no] && !closing.date) || (!closing.asIs && handEdited && items.length > 0 && !closing.ack)} onClick={() => void confirmStage(closing.no)}>
                   {busy ? '확정하는 중…' : closing.asIs ? `${st.label} — v${latest.version} 그대로 고정` : `${st.label} — v${latest.version + 1} 만들고 고정`}
                 </button>
               </div>
