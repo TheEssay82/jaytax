@@ -290,7 +290,12 @@ export default function NotePrepareTab(
           <div className="chdr">가. 주석 엑셀 <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>정산표에 주석 시트를 얹어 새 파일로</span></div>
           <CoachSpot>
           <CoachBubble show={at('wtb')} n={2} of={4} onOff={off}>
-            📒 정산표 관리에서 <b>「같은 해 반기 정산표에서 시작」</b>으로 만든 <b>중간 정산표</b>를 고르세요. 당기 칸을 그 정산표에 미리 잇습니다.
+            {/* 갈래별 문구(2026-12-06) — 반기 틀만 「같은 해 반기 정산표에서 시작」, 초도(다른 회사 틀)·사전작성본은 일반 문구 */}
+            {half != null
+              ? <>📒 정산표 관리에서 <b>「같은 해 반기 정산표에서 시작」</b>으로 만든 <b>중간 정산표</b>를 고르세요. 당기 칸을 그 정산표에 미리 잇습니다.</>
+              : borrow
+              ? <>📒 정산표 관리에서 만든 <b>올해 중간 정산표</b>를 고르세요(초도 — 회사 제시 재무제표로 만든 것). 당기 칸을 그 정산표에 미리 잇습니다.</>
+              : <>📒 정산표 관리에서 만든 <b>올해 정산표</b>를 고르세요. 사전작성본의 당기 칸을 그 정산표에 미리 잇습니다.</>}
           </CoachBubble>
           <Opt label="올해 정산표">
             <label className="btn-sm btn-sm-navy" style={{ cursor: 'pointer' }}>

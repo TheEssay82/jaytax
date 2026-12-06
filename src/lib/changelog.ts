@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.111.3',
+    date: '2026-12-06',
+    title: '주석·DSD — ② 정산표 고르기 말풍선 문구를 갈래별로',
+    highlights: [
+      '② 「올해 정산표를 고르세요」 말풍선이 틀에 따라 다르게 나옵니다 — 반기 보고서 틀은 「같은 해 반기 정산표에서 시작」으로 만든 중간 정산표, 다른 회사 보고서 틀(초도)은 회사 제시 재무제표로 만든 올해 중간 정산표, 올해 사전작성본은 올해 정산표.',
+    ],
+  },
+  {
     version: '3.111.2',
     date: '2026-12-06',
     title: '정산표 관리 — 이월을 마친 회사에는 말풍선 안 띄움',
