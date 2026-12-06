@@ -17,8 +17,9 @@ import {
 } from '../../lib/repStatement';
 import {
   bankItems, buildBankXlsx, listRepFiles, repBytes, uploadRepFile, loadBaseStatement, letterXml, statementDocx,
-  getLetterStates, saveLetterState, EMPTY_LETTER, type RepFile, type LetterState,
+  getLetterStates, saveLetterState, EMPTY_LETTER, bookMisstate, type RepFile, type LetterState,
 } from '../../lib/repLetterApi';
+import { misEmpty, type Misstate } from '../../lib/repMisstate';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -57,8 +58,9 @@ function derive(base: StBase, prev: LetterState | null, match: PriorMatch | null
   };
 }
 
-export default function GwpRepLetterCard({ fy, entityId, company, kind, basis, closing, canWrite, setMsg, setErr }: {
+export default function GwpRepLetterCard({ fy, entityId, company, kind, basis, closing, book, canWrite, setMsg, setErr }: {
   fy: number; entityId: string; company: string; kind: AuditKind;
+  /** 일반조서 최신 판 — 8100A 에서 미수정 왜곡표시를 읽는다 */ book: { storagePath: string; version: number } | null;
   /** 일반조서 기준 — 기본양식(8300A)을 어느 묶음에서 꺼낼지 */ basis: AuditBasis;
   /** 결산일 YYYY-MM-DD — 비면 12-31 */ closing: string | null;
   canWrite: boolean; setMsg: (s: string) => void; setErr: (s: string) => void;
@@ -74,6 +76,8 @@ export default function GwpRepLetterCard({ fy, entityId, company, kind, basis, c
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ checks: string[]; count: number; what: string } | null>(null);
   const [showAllPrior, setShowAllPrior] = useState(false);
+  const [mis, setMis] = useState<{ m: Misstate | null; version: number; err?: string } | null>(null);
+  const bookPath = book?.storagePath ?? null; const bookVer = book?.version ?? 0;
   const [open, setOpen] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
   const pickFor = useRef<{ kind: RepKind; fy: number } | null>(null);
@@ -96,8 +100,11 @@ export default function GwpRepLetterCard({ fy, entityId, company, kind, basis, c
       try { const paras = priorParas(await letterXml(pf)); pr = { paras, match: matchPrior(bs.items, paras) }; } catch (e) { setErr(err(e, '작년 확인서를 읽지 못했습니다.')); }
     }
     setPrior(pr);
+    if (bookPath) {
+      try { setMis({ m: await bookMisstate(bookPath), version: bookVer }); } catch (e) { setMis({ m: null, version: bookVer, err: err(e, '일반조서를 읽지 못했습니다.') }); }
+    } else setMis(null);
     setSt(ls.cur ?? (bs ? derive(bs, ls.prev, pr?.match ?? null, (pr && companyFromPrior(pr.paras)) || legalName(company)) : null));
-  }, [fy, entityId, kind, basis, company, setErr]);
+  }, [fy, entityId, kind, basis, company, bookPath, bookVer, setErr]);
   useEffect(() => { void load().catch((e) => setErr(err(e, '불러오지 못했습니다.'))); }, [load, setErr]);
 
   const rec = prog?.rec ?? null;
@@ -135,11 +142,17 @@ export default function GwpRepLetterCard({ fy, entityId, company, kind, basis, c
     } catch (e) { setErr(err(e, '올리지 못했습니다.')); } finally { setBusy(null); }
   }
 
+  // 미수정 왜곡표시 별첨 — 고른 적 없으면 일반조서 8100A 에 줄이 있을 때만 넣는다
+  const misN = base?.attach.find((a) => /미수정/.test(a.title))?.n ?? null;
+  const attachOf = (s: LetterState) => (misN != null && s.attach[misN] === undefined && mis && !mis.err
+    ? { ...s.attach, [misN]: !misEmpty(mis.m) } : s.attach);
+
   function build(final: boolean) {
     if (!base || !st) throw new Error(baseErr ?? '기본양식을 아직 읽지 못했습니다.');
     return buildStatement(base, {
       fills: { company: st.fills.company || legalName(company), firm: '인덕회계법인', fyEnd, priorEnd, letterDate, contractDate: rec?.contractDate ?? null, currency: st.fills.currency || '한국원화' },
-      picks: st.picks, attach: st.attach, extras: st.extras, final, questionLine: st.questionLine,
+      picks: st.picks, attach: attachOf(st), extras: st.extras, final, questionLine: st.questionLine,
+      misstate: mis?.m ?? null,
     });
   }
 
@@ -316,11 +329,18 @@ export default function GwpRepLetterCard({ fy, entityId, company, kind, basis, c
           <b style={{ fontSize: 'var(--fs-2)' }}>본문 별첨</b>
           {base.attach.map((a) => (
             <label key={a.n} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }} title={a.title}>
-              <input type="checkbox" checked={st.attach[a.n] !== false} onChange={(e) => void patchSt({ attach: { ...st.attach, [a.n]: e.target.checked } })} />
-              {a.n}. {a.title.replace(/명세서|내역서|목록.*$/, '').slice(0, 14)}{st.attach[a.n] === false && <span style={{ color: 'var(--ink-4)' }}> (해당없음)</span>}
+              <input type="checkbox" checked={attachOf(st)[a.n] !== false} onChange={(e) => void patchSt({ attach: { ...st.attach, [a.n]: e.target.checked } })} />
+              {a.n}. {a.title.replace(/명세서|내역서|목록.*$/, '').slice(0, 14)}{attachOf(st)[a.n] === false && <span style={{ color: 'var(--ink-4)' }}> (해당없음)</span>}
             </label>
           ))}
-          <span style={small}>빼면 그 별첨 쪽을 지우고 목록에 「해당사항 없음」. 표는 Word 에서 채웁니다.</span>
+          <span style={small}>빼면 그 별첨 쪽을 지우고 목록에 「해당사항 없음」.</span>
+          <span style={{ ...small, flexBasis: '100%' }}>
+            {misN != null && (!bookPath ? `별첨${misN} 미수정 왜곡표시: 일반조서 판이 없어 표를 빈칸으로 둡니다.`
+              : !mis ? '일반조서 읽는 중…'
+                : mis.err ? `별첨${misN} 미수정 왜곡표시: ${mis.err}`
+                  : !mis.m ? `별첨${misN} 미수정 왜곡표시: 일반조서 v${mis.version} 에 8100A 왜곡표시 집계표가 없어 표를 빈칸으로 둡니다.`
+                    : `별첨${misN} 미수정 왜곡표시 ← 일반조서 v${mis.version} ${mis.m.sheet}: 재무제표 ${mis.m.bs.length}건 · 주석 ${mis.m.notes.length}건${misEmpty(mis.m) ? ' — 없으므로 기본은 「해당사항 없음」' : ' 을 표에 넣습니다'}${mis.m.samples.length ? ` (한공회 예시 줄 ${mis.m.samples.length}개는 뺌)` : ''}. 그 밖의 별첨 표는 Word 에서 채웁니다.`)}
+          </span>
         </div>
       )}
 

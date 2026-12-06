@@ -4,6 +4,8 @@ import { supabase } from './supabase';
 import { getTemplate, listTemplates, fileBytes } from './gwpApi';
 import type { AuditBasis } from './gwpSetup';
 import { bankRows, type RepKind } from './repLetter';
+import { readWorkbook } from './xlsxRead';
+import { pickMisstatements, type Misstate } from './repMisstate';
 
 const BUCKET = 'gwp';
 
@@ -103,6 +105,11 @@ export async function loadBaseStatement(fy: number, basis: AuditBasis): Promise<
   const v = { name: name.split('/').pop() ?? name, xml, docx };
   baseCache.set(tpl.storagePath, v);
   return { ...v, fy: tpl.fy };
+}
+
+/** 일반조서 판(xlsx)의 8100A 왜곡표시 집계표 → 미수정 왜곡표시. 시트가 없으면 null */
+export async function bookMisstate(storagePath: string): Promise<Misstate | null> {
+  return pickMisstatements(readWorkbook(await fileBytes(storagePath), (n) => /^\s*8100[A-C]/.test(n)));
 }
 
 /** 작년 확인서(docx) 본문 xml — 참조용 */

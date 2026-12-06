@@ -10,6 +10,7 @@
 //   · 별첨 1~5 는 「해당사항 없음」이면 그 별첨 쪽을 빼고 목록 줄에 적는다.
 // 전기 확인서는 참조 — 항목마다 비슷한 작년 문장을 찾아 기본 선택을 정하고, 어디에도 안 맞는 작년 문장은 「작년에만 있던 문장」으로 보여 준다.
 import { applyEdits, type Edit } from './repLetter';
+import { fillMisTable, misEmpty, type Misstate } from './repMisstate';
 
 const XML_ENT: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
 const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|apos);/g, (m) => XML_ENT[m]);
@@ -172,6 +173,7 @@ export interface StOpts {
   /** 덧붙일 회사 고유 문장(작년에서 가져온 것) — 「기타」 끝에 번호를 이어 붙인다 */ extras: string[];
   /** 완성본 — 색 글씨를 검정으로 */ final: boolean;
   /** 「또한 우리는 … 질문을 수행하였습니다」 문구 넣기 */ questionLine?: boolean;
+  /** 일반조서 8100A 에서 읽은 미수정 왜곡표시 — 별첨 표를 채운다(undefined = 읽지 않음, 표는 빈칸) */ misstate?: Misstate | null;
 }
 export interface StResult { xml: string; checks: string[]; count: number }
 
@@ -256,9 +258,14 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
 
   // 조립
   const out: string[] = [];
+  const filled = new Set<'bs' | 'note'>();
   base.els.forEach((e, i) => {
     if (drop.has(i)) return;
     let x = e.xml;
+    if (e.kind === 'tbl' && o.misstate && !misEmpty(o.misstate)) {
+      const f2 = fillMisTable(x, o.misstate);
+      if (f2.hit) { x = f2.xml; filled.add(f2.hit); }
+    }
     const es = edits.get(i);
     if (es) x = editPara(x, es);
     out.push(x);
@@ -267,6 +274,13 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     }
   });
   let xml = base.head + out.join('') + base.tail;
+  const ms = o.misstate;
+  if (ms && !misEmpty(ms)) {
+    checks.push(`미수정 왜곡표시 — 일반조서 ${ms.sheet} 에서 재무제표 ${ms.bs.length}건 · 주석 ${ms.notes.length}건을 별첨 표에 넣었습니다.${ms.unit ? ` (단위: ${ms.unit})` : ''}`);
+    if (ms.bs.some((b) => b.revenue || b.expense)) checks.push('미수정 왜곡표시 수익·비용 칸은 차변=비용 과소, 대변=수익 과소로 나눴습니다 — 수익을 줄이는 차변이면 Word 에서 옮겨 주세요.');
+    if ((ms.bs.length && !filled.has('bs')) || (ms.notes.length && !filled.has('note'))) checks.push('미수정 왜곡표시 별첨 표를 찾지 못했거나 별첨을 뺐습니다 — 별첨 넣기를 확인해 주세요.');
+  }
+  if (ms?.samples.length) checks.push(`일반조서 ${ms.sheet} 에 한공회 예시 줄이 남아 있어 뺐습니다: ${ms.samples.join(' · ')}`);
   if (o.final) xml = xml.replace(/<w:color w:val="(?:0000FF|00B0F0|0303BD|FF0000)"\/>/gi, '');
 
   // 채울 곳 — 남은 자리표시
