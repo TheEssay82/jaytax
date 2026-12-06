@@ -26,6 +26,9 @@ test('점검 — 외감은 주총 7일 전 넘긴 심리요청 · 다트 만료�
   assert.deepEqual(warningsOf('임의', r, '2026-05-01').map((w) => w.key), []);
   assert.deepEqual(warningsOf('외감', { ...EMPTY_REC, invNa: false, invSent: 2, invRecv: 1 }, '2026-05-01').map((w) => w.text), ['타처재고 1곳 미수령']);
   assert.deepEqual(warningsOf('외감', { ...EMPTY_REC, invNa: true, invSent: 2 }, '2026-05-01'), []);
+  // 미정(null)은 경고하지 않는다
+  assert.deepEqual(warningsOf('외감', { ...EMPTY_REC, invSent: 2 }, '2026-05-01'), []);
+  assert.equal(EMPTY_REC.invNa, null);
 });
 
 test('단계 — 임의는 인쇄로 발행 끝, 외감은 다트공시까지', () => {

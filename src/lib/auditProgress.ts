@@ -11,12 +11,21 @@ import { usesLobby, type AuditKind } from './auditKind';
 export type ConfAr = '해당없음' | '요청' | '리스트수령' | '발송요청' | '수령완료';
 export const CONF_AR: ConfAr[] = ['해당없음', '요청', '리스트수령', '발송요청', '수령완료'];
 
+/**
+ * 담당 칸 고르기 후보(사용자 2026-12-07 「보고서 담당에 정우철밖에 안 된다」) — 감사팀 회계사 + 심리 쪽.
+ * 목록에 없는 이름도 「직접 입력」으로 적을 수 있고, 한 번 적힌 이름은 화면이 후보에 더한다.
+ */
+export const AUDIT_PEOPLE = ['정우철', '조현규', '김준성', '윤영미'];
+export const REVIEWERS = ['품질관리실', '자체리뷰', '추원식', '박태욱', '황민'];
+
 /** audit_progress 한 줄(사람이 적는 것) */
 export interface ProgressRec {
   reportOwner: string | null; reviewOwner: string | null;
+  /** 금융기관조회서 · 채권채무조회서 안내담당(0228, 엑셀 「관리총괄」 L·M) */ bankGuide: string | null; arGuide: string | null;
   confAr: ConfAr | null;
-  invNa: boolean; invSent: number | null; invRecv: number | null;
-  lawNa: boolean; lawSent: number | null; lawRecv: number | null;
+  /** 타처재고 · 변호사 — null 미정(처음) · true 해당없음 · false 해당 (0228) */
+  invNa: boolean | null; invSent: number | null; invRecv: number | null;
+  lawNa: boolean | null; lawSent: number | null; lawRecv: number | null;
   boardDate: string | null; agmDate: string | null; reviewReq: string | null; reviewDone: string | null;
   reportDate: string | null; printedOn: string | null; dartOn: string | null;
   na: string[];
@@ -26,8 +35,8 @@ export interface ProgressRec {
   /** 감사계약서 날짜 — 경영자확인서 본문에 들어간다(0226) */ contractDate: string | null;
 }
 export const EMPTY_REC: ProgressRec = {
-  reportOwner: null, reviewOwner: null, confAr: null,
-  invNa: true, invSent: null, invRecv: null, lawNa: true, lawSent: null, lawRecv: null,
+  reportOwner: null, reviewOwner: null, bankGuide: null, arGuide: null, confAr: null,
+  invNa: null, invSent: null, invRecv: null, lawNa: null, lawSent: null, lawRecv: null,
   boardDate: null, agmDate: null, reviewReq: null, reviewDone: null, reportDate: null, printedOn: null, dartOn: null,
   na: [], repLetter: null, printCopies: null, priorCopies: null, firmCopy: true, note: null, contractDate: null,
 };
@@ -86,8 +95,8 @@ export function warningsOf(kind: AuditKind, r: ProgressRec, today: string): Warn
   if (rd && (r.reviewReq ? r.reviewReq > rd : today > rd)) out.push({ key: 'reviewReq', text: `심리요청은 주총 7일 전(${rd})까지` });
   const dd = dartDue(r.agmDate);
   if (dd && dartApplies(kind, r.na) && (r.dartOn ? r.dartOn > dd : today > dd)) out.push({ key: 'dartOn', text: `다트공시는 주총 + 14일(${dd})까지` });
-  if (!r.invNa && r.invSent != null && (r.invRecv ?? 0) < r.invSent) out.push({ key: 'inv', text: `타처재고 ${r.invSent - (r.invRecv ?? 0)}곳 미수령` });
-  if (!r.lawNa && r.lawSent != null && (r.lawRecv ?? 0) < r.lawSent) out.push({ key: 'law', text: `변호사 조회서 ${r.lawSent - (r.lawRecv ?? 0)}곳 미수령` });
+  if (r.invNa === false && r.invSent != null && (r.invRecv ?? 0) < r.invSent) out.push({ key: 'inv', text: `타처재고 ${r.invSent - (r.invRecv ?? 0)}곳 미수령` });
+  if (r.lawNa === false && r.lawSent != null && (r.lawRecv ?? 0) < r.lawSent) out.push({ key: 'law', text: `변호사 조회서 ${r.lawSent - (r.lawRecv ?? 0)}곳 미수령` });
   return out;
 }
 

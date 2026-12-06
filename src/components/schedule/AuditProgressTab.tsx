@@ -8,10 +8,11 @@ import { useAuth } from '../../context/AuthContext';
 import { defaultAuditFy } from '../../lib/dsdNotes';
 import { kindLabel, usesLobby, type AuditKind } from '../../lib/auditKind';
 import {
-  CONF_AR, STEPS, countBy, dartApplies, dartDue, fieldParts, reportDateOf, reviewDue, stepOf, warningsOf,
+  AUDIT_PEOPLE, REVIEWERS, CONF_AR, STEPS, countBy, dartApplies, dartDue, fieldParts, reportDateOf, reviewDue, stepOf, warningsOf,
   type ProgressRec,
 } from '../../lib/auditProgress';
 import { loadProgress, saveProgress, type ProgressRow } from '../../lib/auditProgressApi';
+import { requestConfFocus } from '../../lib/confFocus';
 
 const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const md = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '');
@@ -24,7 +25,7 @@ type KindFilter = 'all' | 'lobby' | '임의' | 'paper';
 const KIND_FILTERS: [KindFilter, string][] = [['all', '전체'], ['lobby', '외감·상장'], ['임의', '임의'], ['paper', 'PAPER']];
 const kindIn = (k: AuditKind, f: KindFilter) => f === 'all' || (f === 'lobby' ? usesLobby(k) : f === '임의' ? k === '임의' : k === 'PEF' || k === 'SPC');
 
-export default function AuditProgressTab() {
+export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: string) => void }) {
   const { role, readonly } = useAuth();
   const canWrite = !readonly && (role === 'superuser' || role === 'accountant' || role === 'per_head_accountant');
   const [fy, setFy] = useState(defaultAuditFy());
@@ -47,13 +48,25 @@ export default function AuditProgressTab() {
   }), [rows, t]);
   const shown = view.filter((r) => kindIn(r.kind, kf) && (!who || r.rec.reportOwner === who || r.cpa === who));
   const people = useMemo(() => [...new Set(view.flatMap((r) => [r.rec.reportOwner, r.cpa]).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'ko')), [view]);
+  // 고르기 후보 — 감사팀 회계사(늘 보임) + 이 해에 이미 적힌 이름. 「법인(지정)」은 책임회계사 표기라 뺀다.
+  const pickPeople = useMemo(() => {
+    const seen = view.flatMap((r) => [r.rec.reportOwner, r.rec.bankGuide, r.rec.arGuide, r.cpa]).filter((x): x is string => !!x && !x.startsWith('법인'));
+    return [...new Set([...AUDIT_PEOPLE, ...seen])];
+  }, [view]);
+  const pickReview = useMemo(() => [...new Set([...REVIEWERS, ...pickPeople, ...view.map((r) => r.rec.reviewOwner).filter((x): x is string => !!x)])], [view, pickPeople]);
+  /** 금융기관 칸 — 📊 조회현황으로 그 해 · 그 회사를 걸러서 */
+  const openBank = (r: ProgressRow) => {
+    if (!onNavigate) return;
+    requestConfFocus({ year: fy, company: r.bank?.company || r.company });
+    onNavigate('conf-status');
+  };
 
   async function save(r: ProgressRow, patch: Partial<ProgressRec>) {
     setErr(null);
     setRows((p) => p?.map((x) => (x.entityId === r.entityId ? { ...x, rec: { ...x.rec, ...patch }, saved: true } : x)) ?? null);
     try {
       // 처음 적는 줄은 처음 값(임의·PAPER 의 다트공시 n/a, 작년에서 이어받은 담당·전기 부수)도 함께 남긴다.
-      await saveProgress(fy, r.entityId, r.saved ? patch : { na: r.rec.na, reportOwner: r.rec.reportOwner, reviewOwner: r.rec.reviewOwner, priorCopies: r.rec.priorCopies, ...patch });
+      await saveProgress(fy, r.entityId, r.saved ? patch : { na: r.rec.na, reportOwner: r.rec.reportOwner, reviewOwner: r.rec.reviewOwner, bankGuide: r.rec.bankGuide, arGuide: r.rec.arGuide, priorCopies: r.rec.priorCopies, ...patch });
     } catch (e) {
       // 못 남겼으면 화면도 되돌린다(남은 것처럼 보이지 않게).
       setRows((p) => p?.map((x) => (x.entityId === r.entityId ? { ...x, rec: r.rec, saved: r.saved } : x)) ?? null);
@@ -98,12 +111,12 @@ export default function AuditProgressTab() {
                 <th rowSpan={2} style={{ ...STICKY, background: 'var(--surface-2)', zIndex: 3 }}>회사</th>
                 <th colSpan={4} style={GH}>담당</th>
                 <th colSpan={2} style={GH}>필드 · 조서</th>
-                <th colSpan={4} style={GH}>조회서</th>
+                <th colSpan={6} style={GH}>조회서</th>
                 <th colSpan={9} style={GH}>보고서 발행</th>
                 <th colSpan={3} style={GH}>인쇄</th>
               </tr>
               <tr style={{ background: 'var(--surface-2)' }}>
-                {['단계', '보고서', '심리', '책임', '필드(일정)', '일반조서', '금융기관', '채권채무', '타처재고', '변호사',
+                {['단계', '보고서', '심리', '책임', '필드(일정)', '일반조서', '금융 안내', '금융기관', '채권 안내', '채권채무', '타처재고', '변호사',
                   '이사회', '주총', '심리요청', '심리완료', '보고서일', '인쇄', '다트공시', '다트만료', '경영자확인서', '부수', '전기', '법인보관'].map((h) => <th key={h}>{h}</th>)}
               </tr>
             </thead>
@@ -125,15 +138,24 @@ export default function AuditProgressTab() {
                       {r.warns.length > 0 && <span style={{ marginLeft: 6, color: 'var(--bad)', fontWeight: 700 }} title={r.warns.map((x) => x.text).join('\n')}>⚠ {r.warns.length}</span>}
                     </td>
                     <td><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: STEP_COLOR[r.step], marginRight: 5 }} />{STEP_NAME[r.step]}</td>
-                    <td><TextIn value={rc.reportOwner} list="ap-people" ro={ro} onSave={(v) => set({ reportOwner: v })} w={62} /></td>
-                    <td><TextIn value={rc.reviewOwner} list="ap-review" ro={ro} onSave={(v) => set({ reviewOwner: v })} w={74} /></td>
+                    <td><PickIn value={rc.reportOwner} options={pickPeople} ro={ro} onSave={(v) => set({ reportOwner: v })} /></td>
+                    <td><PickIn value={rc.reviewOwner} options={pickReview} ro={ro} onSave={(v) => set({ reviewOwner: v })} /></td>
                     <td>{r.cpa ?? <span style={{ color: 'var(--ink-4)' }}>—</span>}</td>
                     <td>{r.field.length ? r.field.map((f) => (
                       <span key={f.key} title={`${f.key} ${f.from} ~ ${f.to}`} style={{ marginRight: 6, color: f.done ? 'var(--good)' : f.started ? 'var(--navy)' : 'var(--ink-3)', fontWeight: f.done ? 700 : 400 }}>
                         {f.done ? '✓' : ''}{f.key} {md(f.from)}{f.to !== f.from ? `~${md(f.to)}` : ''}
                       </span>)) : <span style={{ color: 'var(--ink-4)' }}>일정 없음</span>}</td>
                     <td>{gwpText(r)}</td>
-                    <td>{r.bank ? <span style={{ color: r.bank.total && r.bank.recv === r.bank.total ? 'var(--good)' : undefined }} title={`조회처 ${r.bank.total} · 발송 ${r.bank.sent} · 회수 ${r.bank.recv}`}>회수 {r.bank.recv}/{r.bank.total}</span> : <span style={{ color: 'var(--ink-4)' }}>없음</span>}</td>
+                    <td><PickIn value={rc.bankGuide} options={pickPeople} ro={ro} onSave={(v) => set({ bankGuide: v })} title="금융기관조회서 안내담당" /></td>
+                    <td>
+                      <button type="button" onClick={() => openBank(r)} disabled={!onNavigate}
+                        title={`${r.bank ? `조회처 ${r.bank.total} · 발송 ${r.bank.sent} · 회수 ${r.bank.recv}\n` : ''}눌러서 📊 조회현황(조회서 발송관리)에서 보기`}
+                        style={{ border: 0, background: 'none', padding: 0, font: 'inherit', cursor: onNavigate ? 'pointer' : 'default', textDecoration: onNavigate ? 'underline dotted' : undefined, textUnderlineOffset: 3,
+                          color: r.bank ? (r.bank.total && r.bank.recv === r.bank.total ? 'var(--good)' : 'var(--navy)') : 'var(--ink-4)' }}>
+                        {r.bank ? `회수 ${r.bank.recv}/${r.bank.total}` : '없음'} ↗
+                      </button>
+                    </td>
+                    <td><PickIn value={rc.arGuide} options={pickPeople} ro={ro} onSave={(v) => set({ arGuide: v })} title="채권채무조회서 안내담당" /></td>
                     <td>
                       <select value={rc.confAr ?? ''} disabled={ro} onChange={(e) => set({ confAr: (e.target.value || null) as ProgressRec['confAr'] })} style={{ width: 'auto', fontSize: 'var(--fs-1)', color: rc.confAr === '수령완료' ? 'var(--good)' : undefined }}>
                         <option value="">—</option>{CONF_AR.map((c) => <option key={c}>{c}</option>)}
@@ -164,12 +186,10 @@ export default function AuditProgressTab() {
               })}
             </tbody>
           </table>
-          <datalist id="ap-people">{people.map((p) => <option key={p} value={p} />)}</datalist>
-          <datalist id="ap-review"><option value="품질관리실" /><option value="자체리뷰" />{people.map((p) => <option key={p} value={p} />)}</datalist>
         </div>
       )}
       <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 8, lineHeight: 1.7 }}>
-        구분은 📅 기말감사일정, 필드 날짜도 기말감사일정에서 가져오며 마지막 날이 지나면 ✓ 입니다. 금융기관은 조회서 메뉴의 회수 현황, 일반조서는 📘 일반조서 관리의 확정·마감입니다.
+        구분은 📅 기말감사일정, 필드 날짜도 기말감사일정에서 가져오며 마지막 날이 지나면 ✓ 입니다. 금융기관은 조회서 메뉴의 회수 현황(누르면 📊 조회현황으로), 안내담당은 회사에 조회서를 안내하는 사람, 타처재고·변호사는 처음엔 <b>미정</b>, 일반조서는 📘 일반조서 관리의 확정·마감입니다.
         <br />점검: 외감·상장은 <b>심리요청 ≤ 주총 − 7일</b>, <b>다트공시 ≤ 주총 + 14일</b>(다트만료). 임의·PAPER 는 다트공시가 없습니다. 보고서일을 비우면 심리완료일로 봅니다(흐린 글자).
         인쇄 부수는 회사 필요 부수에 법인보관용 1부를 더한 수입니다.
       </div>
@@ -245,13 +265,33 @@ function Pills<T extends string | number>({ value, onChange, items }: { value: T
   );
 }
 
-/** 글 칸 — 칸을 떠날 때 바뀌었으면 저장 */
-function TextIn({ value, onSave, ro, list, w }: { value: string | null; onSave: (v: string | null) => void; ro: boolean; list?: string; w: number }) {
-  const [v, setV] = useState(value ?? '');
-  useEffect(() => setV(value ?? ''), [value]);
-  if (ro) return <>{value ?? ''}</>;
-  return <input value={v} list={list} onChange={(e) => setV(e.target.value)} style={{ ...INP, width: w }}
-    onBlur={() => { const n = v.trim() || null; if (n !== value) onSave(n); }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />;
+/**
+ * 담당 고르기 — 후보 목록에서 고르고, 목록에 없으면 「직접 입력…」으로 적는다.
+ * (전에는 datalist 입력칸이라 이미 적힌 이름으로 후보가 걸러져 다른 사람을 고를 수 없었다 — 사용자 2026-12-07)
+ */
+const TYPE_OWN = '__own__';
+function PickIn({ value, options, onSave, ro, title }: { value: string | null; options: string[]; onSave: (v: string | null) => void; ro: boolean; title?: string }) {
+  const [typing, setTyping] = useState(false);
+  const [v, setV] = useState('');
+  if (ro) return <span title={title}>{value ?? ''}</span>;
+  if (typing) {
+    const done = () => { setTyping(false); const n = v.trim() || null; if (n !== value) onSave(n); };
+    return <input autoFocus value={v} title={title} onChange={(e) => setV(e.target.value)} style={{ ...INP, width: 74 }}
+      onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setTyping(false); }} />;
+  }
+  const opts = value && !options.includes(value) ? [value, ...options] : options;
+  return (
+    <select value={value ?? ''} title={title} style={{ width: 'auto', fontSize: 'var(--fs-1)', color: value ? undefined : 'var(--ink-4)' }}
+      onChange={(e) => {
+        const n = e.target.value;
+        if (n === TYPE_OWN) { setV(value ?? ''); setTyping(true); return; }
+        if ((n || null) !== value) onSave(n || null);
+      }}>
+      <option value="">—</option>
+      {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+      <option value={TYPE_OWN}>직접 입력…</option>
+    </select>
+  );
 }
 
 /** 수 칸 */
@@ -288,12 +328,19 @@ function DateIn({ value, onSave, ro, na, onNa, bad, hint, placeholder }: {
   );
 }
 
-/** 타처재고 · 변호사 — 해당없음이 기본, 해당하면 보낸·받은 곳 수 */
+/** 타처재고 · 변호사 — 처음은 미정(null). 「없음」= 해당사항없음, 「해당」이면 보낸·받은 곳 수 */
 function SentRecv({ na, sent, recv, ro, bad, onSave }: {
-  na: boolean; sent: number | null; recv: number | null; ro: boolean; bad: boolean;
-  onSave: (p: { na: boolean; sent: number | null; recv: number | null }) => void;
+  na: boolean | null; sent: number | null; recv: number | null; ro: boolean; bad: boolean;
+  onSave: (p: { na: boolean | null; sent: number | null; recv: number | null }) => void;
 }) {
-  if (na) return <span style={{ color: 'var(--ink-3)' }}>해당없음{!ro && <button type="button" className="btn-sm" style={{ padding: '0 5px', marginLeft: 3, fontSize: 'var(--fs-0)' }} onClick={() => onSave({ na: false, sent, recv })}>해당</button>}</span>;
+  const small: CSSProperties = { padding: '0 5px', marginLeft: 3, fontSize: 'var(--fs-0)' };
+  if (na == null) return (
+    <span style={{ color: 'var(--warn)' }} title="아직 정하지 않음 — 해당 여부를 정해 주세요">미정
+      {!ro && <><button type="button" className="btn-sm" style={small} onClick={() => onSave({ na: false, sent, recv })}>해당</button>
+        <button type="button" className="btn-sm" style={small} onClick={() => onSave({ na: true, sent: null, recv: null })}>없음</button></>}
+    </span>
+  );
+  if (na) return <span style={{ color: 'var(--ink-3)' }}>해당없음{!ro && <button type="button" className="btn-sm" style={small} title="미정으로 되돌리기" onClick={() => onSave({ na: null, sent: null, recv: null })}>미정</button>}</span>;
   if (ro) return <span style={{ color: bad ? 'var(--bad)' : undefined }}>{sent == null ? '—' : `보냄 ${sent} · 받음 ${recv ?? 0}`}</span>;
   return (
     <span style={{ display: 'inline-flex', gap: 3, alignItems: 'center', color: bad ? 'var(--bad)' : undefined }}>

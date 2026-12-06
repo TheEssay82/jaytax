@@ -1,7 +1,7 @@
 // 조회서발송관리 › 조회현황
 // 2025 control sheet 의 '총괄시트' 자리. 다만 숫자를 손으로 적지 않고 조회처에서 집계한다.
 // 전자/실물을 나눠 발송·회수를 보여주고, 반송 건은 펼쳐서 사유까지 확인한다.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Grid, GridExport, useGrid, type GridCol } from '../billing/grid';
 import { ColumnSettings } from '../clients/tableKit';
 import Empty from '../common/Empty';
@@ -19,6 +19,7 @@ import {
 import { exportConfirmationSheet, exportYearSummary } from '../../lib/confirmExcel';
 import TrackingLink from '../docsend/TrackingLink';
 import ConfirmAuditModal from './ConfirmAuditModal';
+import { takeConfFocus, onConfFocus } from '../../lib/confFocus';
 
 export default function ConfirmStatusTab() {
   const [rows, setRows] = useState<Confirmation[]>([]);
@@ -121,6 +122,21 @@ export default function ConfirmStatusTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [total, items]);
   const grid = useGrid('confirm-status', cols, perClient, { key: 'collRate', dir: 'asc' });
+
+  // 📊 감사 진행 현황의 금융기관 칸에서 건너오면 — 그 해로 바꾸고 그 회사만 걸러 보인다(2026-12-07).
+  // grid.setFilter 는 그릴 때마다 새 함수라 ref 로 들고 알림은 한 번만 붙인다.
+  const setFilterRef = useRef(grid.setFilter);
+  setFilterRef.current = grid.setFilter;
+  useEffect(() => {
+    const take = () => {
+      const f = takeConfFocus();
+      if (!f) return;
+      setYear(f.year);
+      setFilterRef.current('company', f.company);
+    };
+    take();
+    return onConfFocus(take);
+  }, []);
   const tblH = Math.max(260, Math.round(window.innerHeight * 0.52));
 
 

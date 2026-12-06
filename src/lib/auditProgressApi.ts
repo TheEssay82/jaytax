@@ -16,8 +16,8 @@ export interface ProgressRow {
   hasContract: boolean;
   /** 기말감사일정 작업 줄 — 작업 이름과 배정한 날 */
   schedule: { task: string; days: string[] }[];
-  /** 금융기관 조회서 — 조회처 수 · 발송 · 회수 (세트가 없으면 null) */
-  bank: { total: number; sent: number; recv: number } | null;
+  /** 금융기관 조회서 — 조회처 수 · 발송 · 회수 (세트가 없으면 null). company = 조회서에 적힌 거래처명(📊 조회현황으로 건너갈 때 거르는 글자) */
+  bank: { total: number; sent: number; recv: number; company: string } | null;
   /** 일반조서 — 작업 건이 없으면 null. confirmed = 확정한 단계, closed = 3차 마감(외감: Lobby 3차 / 임의·PAPER: IBCENTER 첨부) */
   gwp: { engagementId: string; confirmed: number[]; closed3: boolean } | null;
   rec: ProgressRec;
@@ -27,9 +27,10 @@ export interface ProgressRow {
 type Rec = Record<string, unknown>;
 const toRec = (r: Rec): ProgressRec => ({
   reportOwner: (r.report_owner as string) ?? null, reviewOwner: (r.review_owner as string) ?? null,
+  bankGuide: (r.bank_guide as string) ?? null, arGuide: (r.ar_guide as string) ?? null,
   confAr: (r.conf_ar as ConfAr) ?? null,
-  invNa: r.inv_na !== false, invSent: (r.inv_sent as number) ?? null, invRecv: (r.inv_recv as number) ?? null,
-  lawNa: r.law_na !== false, lawSent: (r.law_sent as number) ?? null, lawRecv: (r.law_recv as number) ?? null,
+  invNa: (r.inv_na as boolean | null) ?? null, invSent: (r.inv_sent as number) ?? null, invRecv: (r.inv_recv as number) ?? null,
+  lawNa: (r.law_na as boolean | null) ?? null, lawSent: (r.law_sent as number) ?? null, lawRecv: (r.law_recv as number) ?? null,
   boardDate: (r.board_date as string) ?? null, agmDate: (r.agm_date as string) ?? null,
   reviewReq: (r.review_req as string) ?? null, reviewDone: (r.review_done as string) ?? null,
   reportDate: (r.report_date as string) ?? null, printedOn: (r.printed_on as string) ?? null, dartOn: (r.dart_on as string) ?? null,
@@ -38,7 +39,7 @@ const toRec = (r: Rec): ProgressRec => ({
   note: (r.note as string) ?? null, contractDate: (r.contract_date as string) ?? null,
 });
 const COLS: Record<keyof ProgressRec, string> = {
-  reportOwner: 'report_owner', reviewOwner: 'review_owner', confAr: 'conf_ar',
+  reportOwner: 'report_owner', reviewOwner: 'review_owner', bankGuide: 'bank_guide', arGuide: 'ar_guide', confAr: 'conf_ar',
   invNa: 'inv_na', invSent: 'inv_sent', invRecv: 'inv_recv', lawNa: 'law_na', lawSent: 'law_sent', lawRecv: 'law_recv',
   boardDate: 'board_date', agmDate: 'agm_date', reviewReq: 'review_req', reviewDone: 'review_done',
   reportDate: 'report_date', printedOn: 'printed_on', dartOn: 'dart_on', na: 'na', repLetter: 'rep_letter',
@@ -51,14 +52,15 @@ function must<T>(r: { data: T | null; error: { message: string } | null }): T {
 }
 
 /**
- * 아직 적지 않은 줄의 처음 값 — 임의·PAPER 는 다트공시 n/a, 작년 줄이 있으면 보고서담당 · 심리담당을 이어받고
+ * 아직 적지 않은 줄의 처음 값 — 임의·PAPER 는 다트공시 n/a, 작년 줄이 있으면 보고서·심리·조회서 안내담당을 이어받고
  * 작년 인쇄부수를 전기 부수로. (처음 저장할 때 함께 남는다)
  */
 function firstRec(kind: AuditKind, prev: Rec | undefined): ProgressRec {
   const p = prev ? toRec(prev) : null;
   return {
     ...EMPTY_REC, na: usesLobby(kind) ? [] : ['dart'],
-    reportOwner: p?.reportOwner ?? null, reviewOwner: p?.reviewOwner ?? null, priorCopies: p?.printCopies ?? null,
+    reportOwner: p?.reportOwner ?? null, reviewOwner: p?.reviewOwner ?? null,
+    bankGuide: p?.bankGuide ?? null, arGuide: p?.arGuide ?? null, priorCopies: p?.printCopies ?? null,
   };
 }
 
@@ -86,7 +88,7 @@ export async function loadProgress(fy: number): Promise<ProgressRow[]> {
   const [ents, days, conf, ev, lob] = await Promise.all([
     supabase.from('biz_entity').select('id, name').in('id', ids),
     sRows.length ? supabase.from('audit_schedule_day').select('item_id, day').in('item_id', sRows.map((s) => s.id)) : Promise.resolve({ data: [], error: null }),
-    supabase.from('confirmations').select('id, doc_clients(entity_id), confirmation_items(sent, collect_status)').eq('fiscal_year', fy),
+    supabase.from('confirmations').select('id, company_name, doc_clients(entity_id), confirmation_items(sent, collect_status)').eq('fiscal_year', fy),
     engIds.length ? supabase.from('gwp_stage_event').select('engagement_id, stage, action').in('engagement_id', engIds.map((e) => e.id)).order('created_at') : Promise.resolve({ data: [], error: null }),
     engIds.length ? supabase.from('gwp_lobby').select('engagement_id, stage, uploaded_on').in('engagement_id', engIds.map((e) => e.id)) : Promise.resolve({ data: [], error: null }),
   ]);
@@ -94,12 +96,12 @@ export async function loadProgress(fy: number): Promise<ProgressRow[]> {
   const dayBy = new Map<string, string[]>();
   for (const d of must(days) as { item_id: string; day: string }[]) dayBy.set(d.item_id, [...(dayBy.get(d.item_id) ?? []), d.day]);
   // 조회서는 기장팀도 쓰는 표라 못 읽으면 비운다.
-  const bankBy = new Map<string, { total: number; sent: number; recv: number }>();
+  const bankBy = new Map<string, { total: number; sent: number; recv: number; company: string }>();
   if (!conf.error) {
-    for (const c of (conf.data ?? []) as unknown as { doc_clients: { entity_id: string | null } | null; confirmation_items: { sent: boolean; collect_status: string | null }[] }[]) {
+    for (const c of (conf.data ?? []) as unknown as { company_name: string | null; doc_clients: { entity_id: string | null } | null; confirmation_items: { sent: boolean; collect_status: string | null }[] }[]) {
       const id = c.doc_clients?.entity_id; if (!id) continue;
       const it = c.confirmation_items ?? [];
-      bankBy.set(id, { total: it.length, sent: it.filter((x) => x.sent).length, recv: it.filter((x) => x.collect_status === '회수완료').length });
+      bankBy.set(id, { total: it.length, sent: it.filter((x) => x.sent).length, recv: it.filter((x) => x.collect_status === '회수완료').length, company: c.company_name ?? '' });
     }
   }
   // 확정 = 단계별 마지막 사건이 「확정」(「확정 취소」가 뒤에 오면 아님)
