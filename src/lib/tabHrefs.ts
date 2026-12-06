@@ -42,3 +42,8 @@ export function hrefOf(tab: string): string | undefined {
 export function forgetHref(tab: string): void {
   if (map.delete(tab)) save();
 }
+/** 다른 사람이 로그인했을 때 — 앞사람이 보던 자리(거래처·작업 건 id)를 넘겨받지 않게 모두 지운다. */
+export function clearTabHrefs(): void {
+  map.clear();
+  try { sessionStorage.removeItem(KEY); } catch { /* 무시 */ }
+}

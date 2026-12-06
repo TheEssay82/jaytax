@@ -25,7 +25,7 @@ import { useFitTableHeights } from '../lib/fillHeight';
 import { logAccess } from '../lib/accessLogApi';
 import { unsavedLabels, useBeforeUnloadGuard } from '../lib/unsaved';
 import { TabActiveContext, TabIdContext } from '../lib/tabActive';
-import { noteHref, hrefOf, forgetHref } from '../lib/tabHrefs';
+import { noteHref, hrefOf, forgetHref, clearTabHrefs } from '../lib/tabHrefs';
 import { setMineOnly, useMineOnly } from '../lib/mineOnly';
 import ReceivableOpeningTab from './billing/ReceivableOpeningTab';
 import SettingsTab from './settings/SettingsTab';
@@ -110,8 +110,19 @@ function tabHref(id: string): string {
  */
 const MAX_TABS = 8;
 const TABS_KEY = 'jaytax.tabs';
-function readTabs(): string[] {
+/**
+ * 탭 줄의 주인(로그인한 사람 id). 같은 브라우저 창에서 로그아웃하고 **다른 사람**이 들어오면 앞사람의
+ * 탭·보던 자리를 넘겨받지 않고 빈 탭 줄로 시작한다(2026-12-06 팀원 계정으로 확인하다 발견).
+ */
+const TABS_OWNER_KEY = 'jaytax.tabsOwner';
+function readTabs(uid?: string): string[] {
   try {
+    if (uid && sessionStorage.getItem(TABS_OWNER_KEY) !== uid) {
+      sessionStorage.setItem(TABS_OWNER_KEY, uid);
+      sessionStorage.removeItem(TABS_KEY);
+      clearTabHrefs();
+      return [];
+    }
     const v = JSON.parse(sessionStorage.getItem(TABS_KEY) ?? '[]');
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, MAX_TABS) : [];
   } catch { return []; }
@@ -123,7 +134,7 @@ function Shell() {
   const [curTab, setCurTab] = useState(tabFromUrl);
   const [reloadKey, setReloadKey] = useState(0);
   // 탭 줄 — 열린 탭(차례대로)·그려 둔 탭(한 번이라도 본 것 — 새로고침 뒤엔 누를 때 그린다)·탭별 다시 열기 번호.
-  const [openTabs, setOpenTabs] = useState<string[]>(readTabs);
+  const [openTabs, setOpenTabs] = useState<string[]>(() => readTabs(user?.id));
   const [alive, setAlive] = useState<string[]>([]);
   const [tabKeys, setTabKeys] = useState<Record<string, number>>({});
   const lastUsed = useRef<Record<string, number>>({});
@@ -267,7 +278,13 @@ function Shell() {
     // 탭을 옮겨 돌아오면 그 탭이 마지막에 적은 주소로(화면 안 위치 `&gwp=…` 포함) — 화면이 그 자리에 그대로 있다.
     const href = hrefOf(cur) ?? tabHref(cur);
     if (!navMounted.current) { navMounted.current = true; return; } // 초기 렌더는 replaceState가 처리
-    if (fromPop.current) { fromPop.current = false; return; } // 뒤로가기로 인한 변경은 push 안 함
+    if (fromPop.current) {   // 뒤로가기로 인한 변경은 push 안 함
+      fromPop.current = false;
+      // 다만 되돌아간 곳이 못 보는 화면(권한 없음 — 앞사람이 열어 둔 탭 등)이면 주소를 보이는 화면으로 덮어쓴다.
+      // 안 그러면 주소는 `?tab=gwp&gwp=…` 인데 화면은 거래처등록으로 어긋난다(2026-12-06).
+      if (cur !== curTab && profileReady && tabFromUrl() !== cur) { history.replaceState({ jaytab: cur }, '', href); noteHref(); }
+      return;
+    }
     // 고른 화면(curTab)을 못 보여 줘 다른 화면(cur)이 떠 있을 때:
     //  · 역할을 아직 읽는 중이면 주소를 건드리지 않는다 — 고치면 링크에 실린 화면 안 위치(`&gwp=…`)가 지워지고
     //    기록이 헛칸으로 쌓인다(2026-12-06).
