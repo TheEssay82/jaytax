@@ -157,9 +157,14 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
             </tr></thead>
             <tbody>
               {shown.map(({ r, c, lb, cells, done }) => (
-                <tr key={r.id} style={done ? { background: '#F0FDF4' } : undefined}>
+                // 완료 줄은 한눈에 갈리게 — 칸마다 초록을 칠하고(줄에만 칠하면 표의 마우스 올림 흰색에 덮인다)
+                // 왼쪽 초록 띠·「✓ 완료」를 붙인다. 아직인 줄은 흰 바탕에 남은 칸 수(사용자 2026-12-06 「배경색이 분명하지 않다」).
+                <tr key={r.id} className={done ? 'qc-done' : undefined}>
                   <td>
                     <b>{r.clientName}</b> <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-0)' }}>{r.detail}</span>
+                    {done
+                      ? <span className="qc-badge qc-badge-done">✓ 완료</span>
+                      : <span className="qc-badge qc-badge-left">남은 {cells.filter((x) => x.mark !== 'O' && x.mark !== '해당없음').length}칸</span>}
                     {!r.engagementId && canWrite && (
                       <div><select style={{ fontSize: 'var(--fs-0)' }} value="" onChange={(e) => void match(r.id, e.target.value)}>
                         <option value="">JAYTAX 작업 건 고르기…</option>

@@ -121,6 +121,13 @@ input:focus,select:focus,textarea:focus{border-color:var(--navy);box-shadow:0 0 
 /* 문서명 등 긴 텍스트 셀: 상한을 넓혀 덜 잘리게(마우스 오버 시 title 툴팁으로 전체 표시) */
 .tbl td.doc-name{max-width:340px}
 .tbl tr:hover td{background:#FDFCFA}
+/* 품질관리실 진행 — 완료 줄을 아직인 줄과 한눈에 가른다(GwpQcBoard) */
+.tbl tr.qc-done td{background:#DCF5E4}
+.tbl tr.qc-done:hover td{background:#CDEFD8}
+.tbl tr.qc-done td:first-child{box-shadow:inset 4px 0 0 var(--good)}
+.qc-badge{display:inline-block;margin-left:6px;padding:0 6px;border-radius:9px;font-size:var(--fs-0);font-weight:700;vertical-align:1px}
+.qc-badge-done{background:var(--good);color:#fff}
+.qc-badge-left{background:#FFF4E5;color:#9A3412;border:1px solid #FED7AA}
 .tbl .tot td{background:var(--surface-3);font-weight:700}
 .cl-row{display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--rule);border-radius:8px;cursor:pointer;background:#fff;margin-bottom:5px}
 .cl-row:hover{background:var(--bg);border-color:var(--navy)}

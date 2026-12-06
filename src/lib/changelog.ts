@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.112.3',
+    date: '2026-12-06',
+    title: '품질관리실 진행 — 완료한 회사가 한눈에',
+    highlights: [
+      '계획조서 표에서 다 끝난 회사 줄은 분명한 초록 바탕·왼쪽 초록 띠·「✓ 완료」로, 아직인 회사는 흰 바탕에 「남은 n칸」으로 보입니다. 전에는 완료 줄의 초록이 너무 옅어 잘 갈리지 않았습니다.',
+    ],
+  },
+  {
     version: '3.112.2',
     date: '2026-12-06',
     title: '탭 줄 — 다른 사람이 로그인하면 빈 탭 줄로',
