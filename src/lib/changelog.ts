@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.127.2',
+    date: '2026-12-07',
+    title: '📎 경영자확인서 — 미수정 왜곡표시가 없으면 「미수정왜곡표시는 없습니다.」',
+    highlights: [
+      '미수정 왜곡표시 별첨이 「해당사항 없음」 이면(일반조서 8100A 에 줄이 없으면 기본) 본문 문장 「…재무제표에 그 영향이 중요하지 않습니다.」 를 「미수정왜곡표시는 없습니다.」 로 바꿉니다.',
+    ],
+  },
+  {
     version: '3.127.1',
     date: '2026-12-07',
     title: '📎 경영자확인서 — 본문이 가리키는 별첨도 해당없음에 맞춤',

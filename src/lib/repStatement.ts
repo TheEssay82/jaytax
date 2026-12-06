@@ -319,6 +319,15 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     const uniq = eds.filter((e, k) => !eds.some((x, j) => j < k && x.start < e.end && e.start < x.end));
     if (uniq.length) { add(i, uniq); citeDrop += uniq.length; }
   }
+  // 미수정 왜곡표시가 없으면(미수정 별첨 = 해당사항 없음) 「…영향이 중요하지 않습니다.」 → 「미수정왜곡표시는 없습니다.」(사용자 2026-12-07)
+  const misAt = base.attach.find((x) => /미수정/.test(x.title));
+  if (misAt && o.attach[misAt.n] === false) {
+    for (let i = 0; i < base.mainEnd; i++) {
+      if (!texts[i] || drop.has(i)) continue;
+      const ed = regexEdits(texts[i], /미수정\s*왜곡표시는\s*개별적으로나\s*집합적으로\s*재무제표에\s*그\s*영향이\s*중요하지\s*않습니다\./, '미수정왜곡표시는 없습니다.');
+      if (ed.length) { add(i, ed); break; }
+    }
+  }
   if (citeDrop) checks.push(`본문에서 「해당사항 없음」 별첨을 가리키던 말 ${citeDrop}곳을 고쳤습니다(예: 「미수정된 왜곡표시의 목록은 별첨3에 첨부되었습니다.」 문장 빼기 · 「별첨1과 2」 → 「별첨1」).`);
   for (const at of base.attach) {
     if (inPage(at.n)) continue;

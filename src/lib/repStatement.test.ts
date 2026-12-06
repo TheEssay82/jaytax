@@ -109,6 +109,11 @@ test('본문이 가리키는 별첨 — 해당사항 없음이면 그 문장·�
   assert.equal(none.item, '3. 우리는 영업활동이 이루어지는 주된 경제 환경을 고려하여 기능통화를 한국원화로 결정하였습니다.');
   assert.equal(none.access, '● 모든 정보에 대한 접근');
   assert.match(none.checks, /가리키던 말 2곳을 고쳤습니다/);
+  // 미수정 없음 — 5번 문장도 「없습니다」
+  const mis = XML.replace('로 결정하였습니다.', '로 결정하였습니다. 미수정왜곡표시는 개별적으로나 집합적으로 재무제표에 그 영향이 중요하지 않습니다. 미수정된 왜곡표시의 목록은 별첨2에 첨부되었습니다.');
+  const tm = (attach: Record<number, boolean | 'file'>) => texts(buildStatement(parseStatement(mis), { fills: FILLS, picks: {}, attach, extras: [], final: true }).xml).find((x) => /기능통화/.test(x))!;
+  assert.ok(tm({ 2: false }).endsWith('결정하였습니다. 미수정왜곡표시는 없습니다.'));
+  assert.ok(tm({}).endsWith('그 영향이 중요하지 않습니다. 미수정된 왜곡표시의 목록은 별첨2에 첨부되었습니다.'));
   // 「별첨1과 2」 — 하나만 남으면 그것만, 둘 다 없으면 괄호째 · 「…의 항목을 제외하고는」 은 그 말만
   const two = XML.replace('로 결정하였습니다.', '로 결정하였습니다. 재무제표에 대해 별첨1과 2의 항목을 제외하고는 담보로 제공된 자산이 없습니다.').replace('● 모든 정보에 대한 접근 (의사록 목록 - 별첨5) (*1)', '● 지급보증(별첨1과 2로 첨부)');
   const b2 = parseStatement(two);
