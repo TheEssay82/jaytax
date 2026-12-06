@@ -17,10 +17,10 @@ import {
 } from '../../lib/repStatement';
 import {
   bankItems, buildBankXlsx, listRepFiles, repBytes, uploadRepFile, loadBaseStatement, letterXml, statementDocx,
-  getLetterStates, saveLetterState, EMPTY_LETTER, bookMisstate, relatedFromDsd, type RepFile, type LetterState, type StForm,
+  getLetterStates, saveLetterState, EMPTY_LETTER, bookMisstate, dsdFacts, type RepFile, type LetterState, type StForm, type DsdFacts,
 } from '../../lib/repLetterApi';
 import { misEmpty, type Misstate } from '../../lib/repMisstate';
-import type { Related } from '../../lib/repRelated';
+import GwpRepMinutes from './GwpRepMinutes';
 import GwpRepLetterSend, { type SendFile } from './GwpRepLetterSend';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -43,6 +43,8 @@ function companyFromPrior(paras: string[]): string | null {
   }
   return null;
 }
+/** 결산일 → 사업연도 개시일(12-31 → 같은 해 01-01, 06-30 → 전년 07-01) */
+const fyStartOf = (end: string) => { const d = new Date(`${end}T00:00:00`); d.setFullYear(d.getFullYear() - 1); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const legalName = (n: string) => (/주식회사|㈜|\(주\)|유한|합자|합명|조합|펀드|사모/.test(n) ? n : `주식회사 ${n}`);
 
 /** 일반조서 단계 한 칸 — 고른 것을 저장하지 않은 줄이면 작년 고른 것·작년 문장 닮음으로 처음 값 */
@@ -82,7 +84,8 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
   const [result, setResult] = useState<{ checks: string[]; count: number; what: string } | null>(null);
   const [showAllPrior, setShowAllPrior] = useState(false);
   const [mis, setMis] = useState<{ m: Misstate | null; version: number; err?: string } | null>(null);
-  const [rel, setRel] = useState<{ v: { r: Related; from: '당기DSD' | '전기DSD'; file: string } | null; err?: string } | null>(null);
+  /** 감사보고서 DSD 에서 읽은 별첨 1·2·4 거리 */
+  const [dsd, setDsd] = useState<{ v: DsdFacts | null; err?: string } | null>(null);
   const bookPath = book?.storagePath ?? null; const bookVer = book?.version ?? 0;
   const [open, setOpen] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
@@ -110,7 +113,7 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
     if (bookPath) {
       try { setMis({ m: await bookMisstate(bookPath), version: bookVer }); } catch (e) { setMis({ m: null, version: bookVer, err: err(e, '일반조서를 읽지 못했습니다.') }); }
     } else setMis(null);
-    try { setRel({ v: await relatedFromDsd(engagementId, fy) }); } catch (e) { setRel({ v: null, err: err(e, 'DSD 를 읽지 못했습니다.') }); }
+    try { setDsd({ v: await dsdFacts(engagementId, fy) }); } catch (e) { setDsd({ v: null, err: err(e, 'DSD 를 읽지 못했습니다.') }); }
     const s0 = ls.cur ?? (bs ? derive(bs, ls.prev, pr?.match ?? null, (pr && companyFromPrior(pr.paras)) || legalName(company)) : null);
     setSt(s0 ? { ...s0, fills: { ...s0.fills, form } } : null);
   }, [fy, entityId, engagementId, kind, basis, company, bookPath, bookVer, formPick, setErr]);
@@ -152,9 +155,18 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
   }
 
   // 미수정 왜곡표시 별첨 — 고른 적 없으면 일반조서 8100A 에 줄이 있을 때만 넣는다
+  // 담보(별첨1)·견질어음(별첨2) — DSD 주석에 회사가 제공한 것이 없으면 「해당사항 없음」
   const misN = base?.attach.find((a) => /미수정/.test(a.title))?.n ?? null;
-  const attachOf = (s: LetterState) => (misN != null && s.attach[misN] === undefined && mis && !mis.err
-    ? { ...s.attach, [misN]: !misEmpty(mis.m) } : s.attach);
+  const pledN = base?.attach.find((a) => /담보/.test(a.title))?.n ?? null;
+  const billN = base?.attach.find((a) => /견질/.test(a.title))?.n ?? null;
+  const dv = dsd?.v ?? null;
+  const attachOf = (s: LetterState) => {
+    const a = { ...s.attach };
+    if (misN != null && a[misN] === undefined && mis && !mis.err) a[misN] = !misEmpty(mis.m);
+    if (pledN != null && a[pledN] === undefined && dv?.pledges) a[pledN] = !dv.pledges.none;
+    if (billN != null && a[billN] === undefined && dv) a[billN] = dv.bills.pieces.length > 0;
+    return a;
+  };
 
   function build(final: boolean) {
     if (!base || !st) throw new Error(baseErr ?? '기본양식을 아직 읽지 못했습니다.');
@@ -162,7 +174,10 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
       fills: { company: st.fills.company || legalName(company), firm: '인덕회계법인', fyEnd, priorEnd, letterDate, contractDate: rec?.contractDate ?? null, currency: st.fills.currency || '한국원화' },
       picks: st.picks, attach: attachOf(st), extras: st.extras, final, questionLine: st.questionLine,
       misstate: mis?.m ?? null,
-      related: rel?.v ?? null,
+      related: dv?.related ? { r: dv.related, from: dv.from, file: dv.file } : null,
+      pledges: dv?.pledges ? { p: dv.pledges, from: dv.from, file: dv.file } : null,
+      bills: dv ? { b: dv.bills, from: dv.from, file: dv.file } : null,
+      minutes: st.fills.minutes ?? [],
     });
   }
 
@@ -364,14 +379,30 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
                     : `별첨${misN} 미수정 왜곡표시 ← 일반조서 v${mis.version} ${mis.m.sheet}: 재무제표 ${mis.m.bs.length}건 · 주석 ${mis.m.notes.length}건${misEmpty(mis.m) ? ' — 없으므로 기본은 「해당사항 없음」' : ' 을 표에 넣습니다'}${mis.m.samples.length ? ` (한공회 예시 줄 ${mis.m.samples.length}개는 뺌)` : ''}.`)}
           </span>
           <span style={{ ...small, flexBasis: '100%' }}>
-            {!rel ? 'DSD 읽는 중…'
-              : rel.err ? `별첨4 특수관계자: ${rel.err}`
-                : !rel.v ? '별첨4 특수관계자: 일반조서에 올린 감사보고서 DSD(전기·당기)에 특수관계자 주석이 없어 Word 에서 채웁니다.'
-                  : rel.v.from === '당기DSD' ? `별첨4 특수관계자 ← 당기 DSD 「${rel.v.r.note}」: 목록 ${rel.v.r.list.rows.length}곳 · 거래 명세 표 ${rel.v.r.trade.filter((t) => t.kind === 't').length}개.`
-                    : `별첨4 특수관계자 ← 작년(전기) DSD 「${rel.v.r.note}」: 목록 ${rel.v.r.list.rows.length}곳만 — 거래 명세서는 일반조서 3차에 당기 감사보고서 DSD 를 올리면 채웁니다.`}
-            {' '}별첨 1·2·5 표는 Word 에서 채웁니다.
+            {!dsd ? 'DSD 읽는 중…'
+              : dsd.err ? `별첨 1·2·4: ${dsd.err}`
+                : !dv ? '별첨 1·2·4: 일반조서에 감사보고서 DSD(전기·당기)를 올리지 않아 Word 에서 채웁니다.'
+                  : <>
+                    {`별첨1 담보·채무보증 ← ${dv.from === '당기DSD' ? '당기' : '작년(전기)'} DSD `}
+                    {!dv.pledges ? '— 담보·우발 주석이 없어 Word 에서 채웁니다.'
+                      : dv.pledges.none ? `— 회사가 제공한 담보·보증이 없어(${dv.pledges.notes.join('·') || '제공받은 것만 있음'}) 기본은 「해당사항 없음」.`
+                        : dv.from === '당기DSD' ? `「${dv.pledges.notes.join('」·「')}」 의 문단·표 ${dv.pledges.pieces.length}개를 옮깁니다.`
+                          : `「${dv.pledges.notes.join('」·「')}」 에 있지만 작년 금액이라 비워 둡니다 — 당기 DSD 를 올리면 채웁니다.`}
+                    <br />
+                    {`별첨2 견질어음·수표 ← ${dv.bills.pieces.length ? `「${dv.bills.notes.join('」·「')}」${dv.from === '당기DSD' ? ' 를 옮깁니다.' : ' — 작년 것이라 당기 DSD 를 올리면 채웁니다.'}` : 'DSD 주석에 견질 언급이 없어 기본은 「해당사항 없음」.'}`}
+                    <br />
+                    {!dv.related ? '별첨4 특수관계자: DSD 에 특수관계자 주석이 없어 Word 에서 채웁니다.'
+                      : dv.from === '당기DSD' ? `별첨4 특수관계자 ← 당기 DSD 「${dv.related.note}」: 목록 ${dv.related.list.rows.length}곳 · 거래 명세 표 ${dv.related.trade.filter((t) => t.kind === 't').length}개.`
+                        : `별첨4 특수관계자 ← 작년(전기) DSD 「${dv.related.note}」: 목록 ${dv.related.list.rows.length}곳만 — 거래 명세서는 일반조서 3차에 당기 감사보고서 DSD 를 올리면 채웁니다.`}
+                  </>}
+            <br />별첨5 의사록 ← 아래 「별첨5 의사록 목록」{st.fills.minutes?.length ? ` ${st.fills.minutes.length}건` : '(비어 있음)'}.
           </span>
         </div>
+      )}
+
+      {base && st && (
+        <GwpRepMinutes rows={st.fills.minutes ?? []} ro={!canWrite} fyStart={fyStartOf(fyEnd)} letterDate={letterDate}
+          onSave={(rows) => void patchSt({ fills: { ...st.fills, minutes: rows } })} />
       )}
 
       {/* 따로 붙이는 파일 */}

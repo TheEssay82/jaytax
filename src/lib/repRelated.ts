@@ -18,7 +18,7 @@ export interface Related {
 
 const clean = (s: string) => (s ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 /** 문단 덩이의 조각 — 한 조각 안 줄바꿈((*1)·(*2) 각주)도 따로 */
-const lines = (parts: string[]) => parts.flatMap((p) => p.split(/\r?\n+/)).map(clean).filter(Boolean);
+export const lines = (parts: string[]) => parts.flatMap((p) => p.split(/\r?\n+/)).map(clean).filter(Boolean);
 const isLeadIn = (t: string) => /다음과\s*같습니다\.?\s*$/.test(t) && !/\(\*/.test(t);
 const sectionNo = (t: string) => /^\s*\((\d{1,2})\)/.exec(t)?.[1];
 /** 「(단위: 천원)」 한 칸만 있는 첫 줄 — DSD 는 표 안 첫 줄에 단위를 적기도 한다(에스씨티) */
@@ -28,6 +28,43 @@ const isPrior = (b: TableBlock) => b.period === '전기' || /^전/.test(b.period
 const markIsPrior = (b: TableBlock) => /[<〈(（[]\s*전\s*(?:반\s*)?기|(?:^|\s)\d{1,2}\)\s*전\s*기/.test(b.rows.flat().map((c) => c.text).join(' '));
 /** 「단위: 천원)」 처럼 괄호가 깨진 한 칸 표지판(에이치앤아비즈) */
 const looseUnit = (b: TableBlock) => b.rows.length === 1 && b.rows[0].length <= 2 && /^\(?\s*단\s*위\s*[:：]\s*([^)]{1,10})\)?\s*$/.exec(clean(b.rows[0].map((c) => c.text).join('')))?.[1]?.trim();
+
+/**
+ * 주석 블록들 → 옮길 조각(문단·표). 전기 두 벌 표와 그 (*) 각주·「2) 전기」 문단은 뺀다.
+ * 별첨4 거래 명세서 · 별첨1 담보 · 별첨2 견질어음이 같이 쓴다.
+ */
+export function toPieces(rest: Block[], keepLine: (t: string) => boolean = () => true): RpPiece[] {
+  const out: RpPiece[] = [];
+  let unit: string | null = null;
+  let skipFoot = false;
+  for (let i = 0; i < rest.length; i++) {
+    const b = rest[i];
+    if (b.kind === 'para') {
+      for (const p of lines(b.parts)) {
+        if (/^\s*(?:\d{1,2}\)|[①-⑩])?\s*[<(]?\s*전\s*기\s*말?\s*[>)]?\s*$/.test(p)) { skipFoot = false; continue; }
+        if (skipFoot && /^\(\*/.test(p)) continue;
+        skipFoot = false;
+        if (keepLine(p)) out.push({ kind: 'p', text: p });
+      }
+      continue;
+    }
+    if (b.isUnitMark) {
+      unit = unitMark(b.rows) ?? unit;
+      // 「<전기>」 표지판 바로 다음 표는 전기 — 표 블록의 period 가 이미 잡지만 「<전기말>」 은 잡지 않는다
+      if (markIsPrior(b)) { const nx = rest[i + 1]; if (nx?.kind === 'table') { i++; skipFoot = true; } }
+      continue;
+    }
+    if (isPrior(b)) { skipFoot = true; continue; }
+    const lu = looseUnit(b);
+    if (lu) { unit = lu; continue; }
+    const body = b.rows.filter((r) => !unitRow(r));
+    const u = b.rows.find(unitRow);
+    const own = u ? unitMark([u]) : null;          // 표 안 단위 줄이 앞 표지판보다 먼저
+    if (own) unit = own;
+    if (body.length) out.push({ kind: 't', rows: body, unit: own ?? b.unit ?? unit });
+  }
+  return out;
+}
 
 /** 감사보고서 DSD 본문에서 특수관계자 주석 — 없으면 null */
 export function readRelated(contentsXml: string): Related | null {
@@ -75,35 +112,7 @@ export function readRelated(contentsXml: string): Related | null {
   }
 
   // ── 거래 명세서 — (2) 부터, 전기 두 벌 표와 그 각주·「2) 전기」 문단은 뺀다
-  const trade: RpPiece[] = [];
-  let unit: string | null = null;
-  let skipFoot = false;
-  for (let i = 0; i < rest.length; i++) {
-    const b = rest[i];
-    if (b.kind === 'para') {
-      for (const p of lines(b.parts)) {
-        if (/^\s*(?:\d{1,2}\)|[①-⑩])?\s*[<(]?\s*전\s*기\s*말?\s*[>)]?\s*$/.test(p)) { skipFoot = false; continue; }
-        if (skipFoot && /^\(\*/.test(p)) continue;
-        skipFoot = false;
-        trade.push({ kind: 'p', text: p });
-      }
-      continue;
-    }
-    if (b.isUnitMark) {
-      unit = unitMark(b.rows) ?? unit;
-      // 「<전기>」 표지판 바로 다음 표는 전기 — 표 블록의 period 가 이미 잡지만 「<전기말>」 은 잡지 않는다
-      if (markIsPrior(b)) { const nx = rest[i + 1]; if (nx?.kind === 'table') { i++; skipFoot = true; } }
-      continue;
-    }
-    if (isPrior(b)) { skipFoot = true; continue; }
-    const lu = looseUnit(b);
-    if (lu) { unit = lu; continue; }
-    const body = b.rows.filter((r) => !unitRow(r));
-    const u = b.rows.find(unitRow);
-    const own = u ? unitMark([u]) : null;          // 표 안 단위 줄이 앞 표지판보다 먼저
-    if (own) unit = own;
-    if (body.length) trade.push({ kind: 't', rows: body, unit: own ?? b.unit ?? unit });
-  }
+  const trade = toPieces(rest);
   // 거래 표가 하나도 없고 「없습니다」 문장뿐이어도 그대로 둔다
   return { note: `${note.no}. ${note.title}`, list: { rows, paras }, trade };
 }
@@ -154,11 +163,11 @@ export function listXml(r: Related, rPr: string): string {
   return out.join('');
 }
 
-/** 상자 안에 넣을 거래 명세서 xml — 표마다 단위가 바뀌면 그 위에 「(단위: …)」 */
-export function tradeXml(r: Related, rPr: string, headUnit: string | null = null): string {
+/** 옮긴 조각(문단·표) xml — 표마다 단위가 바뀌면 그 위에 「(단위: …)」 */
+export function piecesXml(pieces: RpPiece[], rPr: string, headUnit: string | null = null): string {
   const out: string[] = [];
   let shown: string | null = headUnit;
-  for (const x of r.trade) {
+  for (const x of pieces) {
     if (x.kind === 'p') { out.push(para(x.text, rPr, undefined, false, /^\(\d/.test(x.text) ? 120 : 0)); continue; }
     if (x.unit && x.unit !== shown) { out.push(para(`(단위: ${x.unit})`, rPr, 'right')); shown = x.unit; }
     out.push(tableXml(x.rows, rPr));
@@ -166,6 +175,8 @@ export function tradeXml(r: Related, rPr: string, headUnit: string | null = null
   if (!out.length) out.push(para('해당사항 없음', rPr));
   return out.join('');
 }
+/** 상자 안에 넣을 거래 명세서 xml */
+export const tradeXml = (r: Related, rPr: string, headUnit: string | null = null) => piecesXml(r.trade, rPr, headUnit);
 
 /** 기본양식의 한 칸짜리 상자 표에 내용을 넣는다 — 제목 문단 뒤, 칸은 문단으로 끝나야 한다 */
 export function fillBox(boxXml: string, inner: string): string {

@@ -11,7 +11,8 @@
 // 전기 확인서는 참조 — 항목마다 비슷한 작년 문장을 찾아 기본 선택을 정하고, 어디에도 안 맞는 작년 문장은 「작년에만 있던 문장」으로 보여 준다.
 import { applyEdits, type Edit } from './repLetter';
 import { fillMisTable, misEmpty, type Misstate } from './repMisstate';
-import { fillBox, listXml, tradeXml, bodyRpr, type Related } from './repRelated';
+import { fillMinutesTable, type Pledges, type Bills, type Minute } from './repCollateral';
+import { fillBox, listXml, tradeXml, piecesXml, bodyRpr, type Related, type RpPiece } from './repRelated';
 
 const XML_ENT: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
 const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|apos);/g, (m) => XML_ENT[m]);
@@ -193,6 +194,12 @@ export interface StOpts {
    * 전기 DSD 뿐이면 목록만(특수관계자는 해마다 크게 안 바뀐다) · 거래 명세서는 당기 DSD 가 있어야(작년 금액을 올해 것으로 적지 않게).
    */
   related?: { r: Related; from: '당기DSD' | '전기DSD'; file: string } | null;
+  /** 별첨1 — DSD 담보 주석 중 회사가 제공한 것. 당기 DSD 일 때만 표 자리에 옮긴다(담보·보증은 해마다 바뀐다) */
+  pledges?: { p: Pledges; from: '당기DSD' | '전기DSD'; file: string } | null;
+  /** 별첨2 — DSD 의 견질어음·수표 문단·표. 당기 DSD 일 때만 옮긴다 */
+  bills?: { b: Bills; from: '당기DSD' | '전기DSD'; file: string } | null;
+  /** 별첨5 — 카드에 적은 주주총회·이사회 의사록 목록 */
+  minutes?: Minute[];
 }
 export interface StResult { xml: string; checks: string[]; count: number }
 
@@ -287,16 +294,35 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
 
   // 별첨4 머리 「(단위：원)」 — 당기 DSD 거래 명세서를 넣으면 첫 표의 단위로(표마다 다르면 그 표 위에 따로 적는다)
   const tradeUnit = o.related?.from === '당기DSD' ? (o.related.r.trade.find((t) => t.kind === 't' && t.unit) as { unit: string } | undefined)?.unit ?? null : null;
-  if (tradeUnit) {
-    const a4 = attStarts.findIndex((x) => x.n === 4);
-    if (a4 >= 0) {
-      const stop = attStarts[a4 + 1]?.i ?? texts.length;
-      for (let j = attStarts[a4].i; j < stop; j++) {
-        const m = /\(\s*단\s*위\s*[：:]\s*([^)]*)\)/.exec(texts[j]);
-        if (m && base.els[j].kind === 'p') { add(j, [{ start: m.index + m[0].indexOf(m[1], m[0].search(/[：:]/)), end: m.index + m[0].length - 1, text: tradeUnit }]); break; }
-      }
+  const rangeOf = (n: number) => { const k = attStarts.findIndex((x) => x.n === n); return k < 0 ? null : { from: attStarts[k].i, to: attStarts[k + 1]?.i ?? texts.length }; };
+  const setUnit = (n: number, unit: string | null) => {
+    const r = rangeOf(n);
+    if (!unit || !r) return;
+    for (let j = r.from; j < r.to; j++) {
+      const m = /\(\s*단\s*위\s*[：:]\s*([^)]*)\)/.exec(texts[j]);
+      if (m && base.els[j].kind === 'p') { add(j, [{ start: m.index + m[0].indexOf(m[1], m[0].search(/[：:]/)), end: m.index + m[0].length - 1, text: unit }]); break; }
     }
-  }
+  };
+  setUnit(4, tradeUnit);
+
+  // 별첨 1·2 — 당기 DSD 주석을 양식 표 자리에 그대로 옮긴다(양식 표 아래 「(주) 1. …」 쓰는 법 안내는 뺀다)
+  const firstUnit = (ps: RpPiece[]) => (ps.find((x) => x.kind === 't' && x.unit) as { unit: string } | undefined)?.unit ?? null;
+  const swap = new Map<number, string>();   // 표 el → 넣을 조각
+  const moveIn = (n: number, ps: RpPiece[] | null) => {
+    const r = rangeOf(n);
+    if (!r || !ps?.length || o.attach[n] === false) return false;
+    const ti = base.els.findIndex((e, j) => j >= r.from && j < r.to && e.kind === 'tbl');
+    if (ti < 0) return false;
+    const u = firstUnit(ps);
+    swap.set(ti, piecesXml(ps, bodyRpr(/<w:r[ >][\s\S]*?(<w:rPr>[\s\S]*?<\/w:rPr>)/.exec(base.els[ti].xml)?.[1] ?? ''), u));
+    setUnit(n, u);
+    for (let j = ti + 1; j < r.to; j++) if (/^\s*(?:\(주\)|\d\.\s)/.test(texts[j])) drop.add(j);
+    return true;
+  };
+  const pl = o.pledges; const bl = o.bills;
+  const movedPl = pl?.from === '당기DSD' && !pl.p.none ? moveIn(1, pl.p.pieces) : false;
+  const movedBl = bl?.from === '당기DSD' ? moveIn(2, bl.b.pieces) : false;
+  let minutesHit = false;
 
   // 조립
   const out: string[] = [];
@@ -305,6 +331,11 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
   base.els.forEach((e, i) => {
     if (drop.has(i)) return;
     let x = e.xml;
+    if (swap.has(i)) { out.push(swap.get(i)!); return; }
+    if (e.kind === 'tbl' && o.minutes?.length && !minutesHit) {
+      const f5 = fillMinutesTable(x, o.minutes);
+      if (f5) { x = f5; minutesHit = true; }
+    }
     if (e.kind === 'tbl' && o.misstate && !misEmpty(o.misstate)) {
       const f2 = fillMisTable(x, o.misstate);
       if (f2.hit) { x = f2.xml; filled.add(f2.hit); }
@@ -318,6 +349,16 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     const es = edits.get(i);
     if (es) x = editPara(x, es);
     if (unNum.has(i)) x = x.replace(/<w:numPr>[\s\S]*?<\/w:numPr>/, '');
+    // 별첨 쪽 — 양식의 쪽나눔은 빠질 수 있는 문단(서명 뒤 안내·빈 줄·해당없는 별첨)에 들어 있다.
+    // 떠도는 쪽나눔은 지우고, 남은 「(별첨n)」 마다 새 쪽에서 시작한다.
+    if (attStarts.length && i >= attStarts[0].i - 1 && e.kind === 'p') {
+      x = x.replace(/<w:br w:type="page"\/>/g, '');
+      if (/^\s*\(별첨[1-9]\)/.test(texts[i])) {
+        x = /<w:pPr>/.test(x)
+          ? x.replace(/<w:pPr>((?:<w:pStyle[^>]*\/>)?(?:<w:keepNext[^>]*\/>)?(?:<w:keepLines[^>]*\/>)?)/, '<w:pPr>$1<w:pageBreakBefore/>')
+          : x.replace(/<w:p( [^>]*)?>/, (m) => `${m}<w:pPr><w:pageBreakBefore/></w:pPr>`);
+      }
+    }
     out.push(x);
     if (lastKept && i === lastKept.els[lastKept.els.length - 1]) {
       for (const ex of o.extras) { n++; out.push(cloneItemPara(base.els[lastKept.els[0]].xml, `${n}. ${ex.trim()}`)); }
@@ -335,6 +376,11 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     checks.push(`별첨4 특수관계자 — ${rl.from === '당기DSD' ? '당기' : '작년(전기)'} 감사보고서 DSD 「${rl.r.note}」 에서 넣었습니다 — 목록 ${rl.r.list.rows.length}곳${related.has('trade') ? ` · 거래 명세 표 ${rl.r.trade.filter((t) => t.kind === 't').length}개` : ''}.`);
     if (rl.from === '전기DSD') checks.push('별첨4 거래 명세서는 비워 두었습니다 — 일반조서 3차에 당기 감사보고서 DSD 를 올리면 당기 금액으로 채웁니다. 목록도 작년 말 기준이니 올해 바뀐 곳을 확인해 주세요.');
   }
+  if (movedPl) checks.push(`별첨1 담보·채무보증 — 당기 감사보고서 DSD 「${pl!.p.notes.join('」·「')}」 에서 회사가 제공한 것만 옮겼습니다(제공받은 담보·보증은 뺌).`);
+  else if (pl && pl.from === '전기DSD' && !pl.p.none && o.attach[1] !== false) checks.push('별첨1 담보·채무보증 표는 비워 두었습니다 — 담보·보증은 해마다 바뀌어 작년 DSD 로 채우지 않습니다. 일반조서 3차에 당기 감사보고서 DSD 를 올리면 채웁니다.');
+  if (movedBl) checks.push(`별첨2 견질어음·수표 — 당기 감사보고서 DSD 「${bl!.b.notes.join('」·「')}」 에서 옮겼습니다.`);
+  if (o.minutes?.length) checks.push(minutesHit ? `별첨5 의사록 목록 — 주주총회 ${o.minutes.filter((m) => m.kind === '주주총회').length}건 · 이사회 ${o.minutes.filter((m) => m.kind === '이사회').length}건을 넣었습니다. 서면진술 일자까지의 회의가 다 들었는지 확인해 주세요.` : '별첨5 의사록 표를 찾지 못했거나 별첨을 뺐습니다.');
+  else if (o.minutes && o.attach[5] !== false && rangeOf(5)) checks.push('별첨5 의사록 목록을 아직 적지 않았습니다 — 카드 「별첨5 의사록 목록」 에 적거나 엑셀에서 붙여 넣으면 채웁니다.');
   if (ms?.samples.length) checks.push(`일반조서 ${ms.sheet} 에 한공회 예시 줄이 남아 있어 뺐습니다: ${ms.samples.join(' · ')}`);
   if (o.final) xml = xml.replace(/<w:color w:val="(?:0000FF|00B0F0|0303BD|FF0000|7030A0)"\/>/gi, '');
 

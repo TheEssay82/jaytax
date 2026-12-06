@@ -6,6 +6,7 @@ import type { AuditBasis } from './gwpSetup';
 import { bankRows, type RepKind } from './repLetter';
 import { readWorkbook } from './xlsxRead';
 import { pickMisstatements, type Misstate } from './repMisstate';
+import { readPledges, readBills, type Pledges, type Bills, type Minute } from './repCollateral';
 import { readRelated, type Related } from './repRelated';
 import { listFiles, latestFile } from './gwpStageApi';
 
@@ -121,18 +122,26 @@ export async function bookMisstate(storagePath: string): Promise<Misstate | null
 }
 
 /**
- * 별첨4 특수관계자 — 일반조서 건에 올린 감사보고서 DSD 의 특수관계자 주석.
- * 당기 DSD(3차, 심리 뒤) 가 있으면 그것, 없으면 전기 DSD(1차) — 전기면 목록만 쓴다(repStatement).
+ * 별첨 1·2·4 — 일반조서 건에 올린 감사보고서 DSD 의 담보·견질·특수관계자 주석.
+ * 당기 DSD(3차, 심리 뒤) 가 있으면 그것, 없으면 전기 DSD(1차) — 전기면 별첨4 목록만 쓴다(repStatement).
  */
-export async function relatedFromDsd(engagementId: string, fy: number): Promise<{ r: Related; from: '당기DSD' | '전기DSD'; file: string } | null> {
+export type DsdFrom = '당기DSD' | '전기DSD';
+export interface DsdFacts {
+  file: string; from: DsdFrom;
+  /** 별첨4 */ related: Related | null;
+  /** 별첨1 */ pledges: Pledges | null;
+  /** 별첨2 */ bills: Bills;
+}
+/** 일반조서에 올린 감사보고서 DSD(당기 먼저, 없으면 전기) 한 번 읽어 별첨 1·2·4 거리를 */
+export async function dsdFacts(engagementId: string, fy: number): Promise<DsdFacts | null> {
   const files = await listFiles(engagementId);
   const f = latestFile(files, '당기DSD', fy) ?? latestFile(files, '전기DSD', fy);
   if (!f) return null;
   const { unzipSync, strFromU8 } = await import('fflate');
   const body = unzipSync(await fileBytes(f.storagePath), { filter: (z) => z.name === 'contents.xml' })['contents.xml'];
   if (!body) throw new Error(`${f.fileName} 에 본문(contents.xml)이 없습니다.`);
-  const r = readRelated(strFromU8(body));
-  return r ? { r, from: f.kind as '당기DSD' | '전기DSD', file: f.fileName } : null;
+  const xml = strFromU8(body);
+  return { file: f.fileName, from: f.kind as DsdFrom, related: readRelated(xml), pledges: readPledges(xml), bills: readBills(xml) };
 }
 
 /** 작년 확인서(docx) 본문 xml — 참조용 */
@@ -156,7 +165,7 @@ export interface LetterState {
   picks: Record<string, boolean>;
   extras: string[];
   attach: Record<number, boolean>;
-  fills: { company?: string; currency?: string; form?: StForm };
+  fills: { company?: string; currency?: string; form?: StForm; /** 별첨5 의사록 목록 — 해마다 새로(내년으로 넘기지 않는다) */ minutes?: Minute[] };
   questionLine: boolean;
   finalAt: string | null;
 }

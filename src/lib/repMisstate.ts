@@ -149,7 +149,7 @@ const T_RE = /<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g;
 const cellText = (x: string) => [...x.matchAll(T_RE)].map((m) => m[1]).join('');
 
 /** 빈 칸 하나에 글자 — 문단 pPr 의 rPr 를 빌려 run 을 넣는다. right = 숫자 오른쪽 맞춤 */
-function fillCell(tc: string, text: string, right: boolean): string {
+export function fillCell(tc: string, text: string, right: boolean): string {
   if (!text) return tc;
   const end = tc.lastIndexOf('</w:p>');
   if (end < 0) return tc;
