@@ -24,6 +24,8 @@ import { DangerConfirmHost } from './common/DangerConfirm';
 import { useFitTableHeights } from '../lib/fillHeight';
 import { logAccess } from '../lib/accessLogApi';
 import { unsavedLabels, useBeforeUnloadGuard } from '../lib/unsaved';
+import { TabActiveContext, TabIdContext } from '../lib/tabActive';
+import { noteHref, hrefOf, forgetHref } from '../lib/tabHrefs';
 import { setMineOnly, useMineOnly } from '../lib/mineOnly';
 import ReceivableOpeningTab from './billing/ReceivableOpeningTab';
 import SettingsTab from './settings/SettingsTab';
@@ -102,11 +104,29 @@ function tabHref(id: string): string {
   return u.pathname + u.search + u.hash;
 }
 
+/**
+ * 앱 안 탭 줄(사용자 2026-12-06 「메뉴를 탭으로 병렬로」) — 메뉴를 누르면 새 탭으로 열리고, 옮겨 다녀도
+ * 열어 둔 화면은 숨겨 둘 뿐 그대로 남는다(고르던 회사·입력하던 칸). 너무 많이 쌓이면 가장 오래 안 본 것부터 닫는다.
+ */
+const MAX_TABS = 8;
+const TABS_KEY = 'jaytax.tabs';
+function readTabs(): string[] {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(TABS_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, MAX_TABS) : [];
+  } catch { return []; }
+}
+
 function Shell() {
   const { user, signOut, role, readonly, sandbox, profileName, profileReady } = useAuth();
   const { resetNew } = useWizard();
   const [curTab, setCurTab] = useState(tabFromUrl);
   const [reloadKey, setReloadKey] = useState(0);
+  // 탭 줄 — 열린 탭(차례대로)·그려 둔 탭(한 번이라도 본 것 — 새로고침 뒤엔 누를 때 그린다)·탭별 다시 열기 번호.
+  const [openTabs, setOpenTabs] = useState<string[]>(readTabs);
+  const [alive, setAlive] = useState<string[]>([]);
+  const [tabKeys, setTabKeys] = useState<Record<string, number>>({});
+  const lastUsed = useRef<Record<string, number>>({});
   const [showPw, setShowPw] = useState(false);
   const [showMfa, setShowMfa] = useState(false);
   const [showDevNotes, setShowDevNotes] = useState(false);
@@ -168,6 +188,10 @@ function Shell() {
   const firstAllowed = (firstItem?.children ? firstItem.children[0]?.id : firstItem?.id) ?? 'wizard';
   const cur = allowedIds.has(curTab) ? curTab : firstAllowed;
 
+  useEffect(() => {
+    try { sessionStorage.setItem(TABS_KEY, JSON.stringify(openTabs)); } catch { /* 저장 못 해도 그만 */ }
+  }, [openTabs]);
+
   // 현재 탭이 속한 대분류 (버튼 강조용). 옛 주소로 들어왔으면 이어진 화면으로 찾는다.
   const curCanon = TAB_ALIAS[cur] ?? cur;
   const activeGroupId = visibleGroups.find((g) => g.items.some((it) => it.id === curCanon || it.children?.some((c) => c.id === curCanon)))?.id ?? null;
@@ -202,11 +226,13 @@ function Shell() {
     // 첫 렌더에서는 **주소를 건드리지 않는다.** 아직 역할이 안 와서 `cur` 이 첫 화면으로
     // 잡혀 있을 수 있는데, 그때 주소를 고치면 링크로 받은 `?tab=` 이 지워진다.
     history.replaceState({ jaytab: curTab }, '');
+    noteHref();
     const onPop = (e: PopStateEvent) => {
+      noteHref();
       const t = (e.state as { jaytab?: string } | null)?.jaytab;
       if (!t || t === curTabRef.current) return;
       fromPop.current = true;
-      setCurTab(t);
+      setCurTab(t);   // 열어 둔 탭이면 그대로 보여 주고, 닫은 탭이면 새로 연다
       setReloadKey((k) => k + 1);
       setOpenMenu(null);
     };
@@ -220,7 +246,26 @@ function Shell() {
   // 적어 보냈을 때 주소와 화면이 어긋나지 않는다.
   useEffect(() => {
     curTabRef.current = cur;
-    const href = tabHref(cur);
+    // 탭 줄 — 지금 화면을 열린 탭에 넣고(없으면 끝에), 그려 둔다. 넘치면 가장 오래 안 본 탭(저장 안 한 것 없는)을 닫는다.
+    //   역할을 아직 읽는 중에 잠깐 뜬 첫 화면(cur ≠ curTab)은 탭으로 넣지 않는다 — 새로고침마다 헛탭이 생겼다.
+    const temp = cur !== curTab && !profileReady;
+    if (!temp) lastUsed.current[cur] = Date.now();
+    if (!temp) setAlive((a) => (a.includes(cur) ? a : [...a, cur]));
+    if (!temp) setOpenTabs((o) => {
+      if (o.includes(cur)) return o;
+      let next = [...o, cur];
+      while (next.length > MAX_TABS) {
+        const drop = next.filter((t) => t !== cur && unsavedLabels(t).length === 0)
+          .sort((a, b) => (lastUsed.current[a] ?? 0) - (lastUsed.current[b] ?? 0))[0];
+        if (!drop) break;
+        next = next.filter((t) => t !== drop);
+        forgetHref(drop);
+        setAlive((a) => a.filter((t) => t !== drop));
+      }
+      return next;
+    });
+    // 탭을 옮겨 돌아오면 그 탭이 마지막에 적은 주소로(화면 안 위치 `&gwp=…` 포함) — 화면이 그 자리에 그대로 있다.
+    const href = hrefOf(cur) ?? tabHref(cur);
     if (!navMounted.current) { navMounted.current = true; return; } // 초기 렌더는 replaceState가 처리
     if (fromPop.current) { fromPop.current = false; return; } // 뒤로가기로 인한 변경은 push 안 함
     // 고른 화면(curTab)을 못 보여 줘 다른 화면(cur)이 떠 있을 때:
@@ -229,7 +274,7 @@ function Shell() {
     //  · 역할을 다 읽었는데도 못 보는 화면이면(권한 없음) 주소를 보이는 화면으로 덮어쓴다 — 안 그러면 주소가 엉뚱한
     //    화면을 가리킨 채 남아 그 화면의 뒤로가기 기록이 멈춘다.
     if (cur !== curTab) {
-      if (profileReady && tabFromUrl() !== cur) history.replaceState({ jaytab: cur }, '', href);
+      if (profileReady && tabFromUrl() !== cur) { history.replaceState({ jaytab: cur }, '', href); noteHref(); }
       return;
     }
     // 주소가 이미 그 화면을 가리키면 **쌓지 않고 덮어쓴다.** 링크로 들어온 첫 걸음에서
@@ -238,6 +283,7 @@ function Shell() {
     const same = tabFromUrl() === cur;
     if (same) history.replaceState({ ...(history.state ?? {}), jaytab: cur }, '');
     else history.pushState({ jaytab: cur }, '', href);
+    noteHref();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cur, curTab, profileReady]);
 
@@ -251,22 +297,57 @@ function Shell() {
   // (2026-09-10). 화면 안쪽 상태(열어 둔 글·펼친 것)는 화면이 들고 있으므로, 메뉴에서
   // 되돌리는 길은 다시 그리는 것뿐이다.
   function goTab(id: string) {
-    const pending = unsavedLabels();
-    if (pending.length > 0
-      && !confirm(`저장하지 않은 것이 있습니다 — ${pending.join(' · ')}.
-화면을 옮기면 사라집니다. 그래도 옮길까요?`)) {
-      setOpenMenu(null); setOpenSub(null);
-      return;
-    }
-    if (id === 'wizard') resetNew();
-    // 지금 화면을 메뉴로 다시 누르면 처음부터 — 화면 안 위치를 뗀 주소를 한 칸 쌓는다(뒤로가기로 보던 자리에 돌아감).
-    if (id === cur && window.location.pathname + window.location.search + window.location.hash !== tabHref(id)) {
-      history.pushState({ jaytab: id }, '', tabHref(id));
-    }
+    setOpenMenu(null); setOpenSub(null);
+    if (id === cur) { reopenTab(id); return; }
+    // 다른 탭으로 — 지금 화면은 숨겨 둘 뿐 그대로 남는다(앱 안 탭 줄). 그래서 묻지 않는다.
+    // 청구서 작성은 처음 열 때만 새 청구서부터(열어 둔 탭이면 쓰던 것 그대로).
+    if (id === 'wizard' && !alive.includes('wizard')) resetNew();
+    if (tabFromUrl() === cur) noteHref();
     setCurTab(id);
     setReloadKey((k) => k + 1);
-    setOpenMenu(null);
-    setOpenSub(null);
+  }
+
+  /** 지금 화면을 메뉴로 다시 누름 — 그 탭만 처음부터 새로 연다(화면 안 위치를 뗀 주소를 한 칸 쌓는다). */
+  function reopenTab(id: string) {
+    const pending = unsavedLabels(id);
+    if (pending.length > 0
+      && !confirm(`저장하지 않은 것이 있습니다 — ${pending.join(' · ')}.
+화면을 처음부터 다시 열면 사라집니다. 그래도 열까요?`)) return;
+    if (id === 'wizard') resetNew();
+    forgetHref(id);
+    if (window.location.pathname + window.location.search + window.location.hash !== tabHref(id)) {
+      history.pushState({ jaytab: id }, '', tabHref(id));
+      noteHref();
+    }
+    setTabKeys((k) => ({ ...k, [id]: (k[id] ?? 0) + 1 }));
+    setReloadKey((k) => k + 1);
+  }
+
+  /** 탭 닫기 — 저장 안 한 것이 있으면 묻는다. 보던 탭이면 옆 탭으로 옮긴다. */
+  function closeTab(id: string) {
+    const pending = unsavedLabels(id);
+    if (pending.length > 0
+      && !confirm(`저장하지 않은 것이 있습니다 — ${pending.join(' · ')}.
+탭을 닫으면 사라집니다. 그래도 닫을까요?`)) return;
+    const shown = openTabs.filter((t) => t === cur || allowedIds.has(t));
+    const i = shown.indexOf(id);
+    const rest = openTabs.filter((t) => t !== id);
+    setOpenTabs(rest);
+    setAlive((a) => a.filter((t) => t !== id));
+    forgetHref(id);
+    delete lastUsed.current[id];
+    if (id === cur) {
+      const next = shown.filter((t) => t !== id)[Math.min(i, shown.length - 2)] ?? 'home';
+      setCurTab(next);
+      setReloadKey((k) => k + 1);
+    }
+  }
+
+  /** 화면 안에서 다른 화면으로 넘김(청구서 목록 → 작성) — 넘긴 쪽이 이미 상태를 채워 두므로 새로 비우지 않는다. */
+  function switchTo(id: string) {
+    if (tabFromUrl() === cur) noteHref();
+    setCurTab(id);
+    setReloadKey((k) => k + 1);
   }
 
   /**
@@ -316,10 +397,12 @@ function Shell() {
     return () => window.removeEventListener('resize', onResize);
   }, [hdrWrap]);
 
-  const curLabel =
-    navItems.find((it) => it.id === curCanon)?.label ??
-    visibleIcons.find((it) => it.id === curCanon)?.label ??
-    '';
+  const labelOf = (id: string) => {
+    const c = TAB_ALIAS[id] ?? id;
+    if (c === 'home') return '🏠 홈';
+    return navItems.find((it) => it.id === c)?.label ?? visibleIcons.find((it) => it.id === c)?.label ?? '';
+  };
+  const curLabel = curCanon === 'home' ? '' : labelOf(cur);
 
   // 화면 열람 기록(사용자 2026-11-23 「테스트-팀장이 뭘 봤는지」) — 화면을 열 때마다 접속기록에 한 줄.
   //   같은 화면을 메뉴로 다시 눌러 새로 열어도(reloadKey) 남긴다. IP 는 서버가 적는다.
@@ -538,9 +621,39 @@ function Shell() {
         </div>
       )}
 
-      <main id="main" key={`${cur}-${reloadKey}`}>
-        <TabContent cur={cur} setCurTab={setCurTab} curLabel={curLabel} onNavigate={goTab}
-          onOpenDevNotes={canDevNotes ? () => setShowDevNotes(true) : null} />
+      {/* 앱 안 탭 줄 — 두 개 이상 열렸을 때만 보인다. 가운데 버튼으로도 닫는다. */}
+      {(() => {
+        const shown = openTabs.filter((t) => t === cur || allowedIds.has(t));
+        if (shown.length < 2) return null;
+        return (
+          <div className="app-tabs" role="tablist" aria-label="열어 둔 화면">
+            {shown.map((t) => (
+              <div key={t} role="tab" aria-selected={t === cur} className={`app-tab${t === cur ? ' on' : ''}`}
+                title={t === cur ? '지금 보는 화면 — 메뉴로 다시 누르면 처음부터' : '누르면 그 화면으로 — 보던 자리 그대로'}
+                onClick={() => { if (t !== cur) goTab(t); }}
+                onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+                onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t); } }}>
+                <span className="app-tab-t">{labelOf(t) || t}</span>
+                <button type="button" className="app-tab-x" aria-label={`${labelOf(t) || t} 닫기`} title="탭 닫기"
+                  onClick={(e) => { e.stopPropagation(); closeTab(t); }}>×</button>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
+      <main id="main">
+        {/* 지금 화면은 처음 그릴 때부터 같은 자리(같은 key)에 — 그려 둔 목록에 들기 전 한 번 따로 그리면 두 번 열린다. */}
+        {(alive.includes(cur) ? alive : [...alive, cur]).filter((t) => t === cur || allowedIds.has(t)).map((t) => (
+          <div key={`${t}-${tabKeys[t] ?? 0}`} style={t === cur ? undefined : { display: 'none' }}>
+            <TabIdContext.Provider value={t}>
+              <TabActiveContext.Provider value={t === cur}>
+                <TabContent cur={t} setCurTab={switchTo} curLabel={labelOf(t)} onNavigate={goTab}
+                  onOpenDevNotes={canDevNotes ? () => setShowDevNotes(true) : null} />
+              </TabActiveContext.Provider>
+            </TabIdContext.Provider>
+          </div>
+        ))}
       </main>
 
       {/* 어디서든 찾기 — Ctrl+K. 화면 어디에 있든 뜨도록 맨 바깥에 둔다. */}

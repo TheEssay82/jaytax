@@ -6,6 +6,7 @@ import { Grid, GridExport, useGrid, type GridCol } from '../billing/grid';
 import { ColumnSettings } from '../clients/tableKit';
 import Empty from '../common/Empty';
 import { createPortal } from 'react-dom';
+import { useTabActive } from '../../lib/tabActive';
 import type { BillingRecord } from '../../types';
 import { useBillingData } from '../../hooks/useBillingData';
 import { useWizard } from '../../context/WizardContext';
@@ -35,11 +36,12 @@ export default function HistoryTab({ onSwitchTab }: { onSwitchTab: (id: string) 
     ? allRecords.filter((r) => isOwnRecord(r, user?.id ?? '', profileName))
     : allRecords;
   const [printRec, setPrintRec] = useState<BillingRecord | null>(null);
+  const tabOn = useTabActive();   // 숨은 탭이면 인쇄 창을 body 에 띄우지 않는다(앱 안 탭 줄)
   // 청구서 인쇄 모달이 열리면 body에 print-mode를 걸어 인쇄 시 앱(#root) 대신 청구서만 출력한다.
   useEffect(() => {
-    document.body.classList.toggle('print-mode', !!printRec);
+    document.body.classList.toggle('print-mode', !!printRec && tabOn);
     return () => document.body.classList.remove('print-mode');
-  }, [printRec]);
+  }, [printRec, tabOn]);
   const [filter, setFilter] = useState('');
   const [year, setYear] = useState('');
   const [biz, setBiz] = useState('');
@@ -219,7 +221,7 @@ export default function HistoryTab({ onSwitchTab }: { onSwitchTab: (id: string) 
               ? { label: '조건 지우기', onClick: () => { setFilter(''); setYear(''); setBiz(''); } }
               : undefined} />} />
 
-      {printRec &&
+      {printRec && tabOn &&
         createPortal(
           <div className="inv-print-modal" onClick={() => setPrintRec(null)}>
             <div className="inv-print-sheet" onClick={(e) => e.stopPropagation()}>

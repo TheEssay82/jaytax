@@ -470,3 +470,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--navy);box-shadow:0 0 
 .coach-off{flex:none;background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;padding:1px 6px;font-size:var(--fs-0);cursor:pointer}
 @keyframes coach-pop{from{opacity:0;transform:translateY(6px) scale(.96)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.coach-bubble{animation:none}}
+/* 앱 안 탭 줄(2026-12-06) — 열어 둔 화면들. 두 개 이상일 때만 보인다. */
+.app-tabs{display:flex;gap:4px;padding:6px 16px 0;max-width:1800px;margin:0 auto;overflow-x:auto;border-bottom:1px solid var(--rule)}
+.app-tab{display:flex;align-items:center;gap:4px;flex:0 1 200px;min-width:90px;padding:5px 6px 5px 12px;border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;background:var(--surface-2,#f1f3f6);color:var(--ink-3);font-size:var(--fs-1);cursor:pointer;user-select:none}
+.app-tab:hover{color:var(--ink-1,#222);background:#fff}
+.app-tab.on{background:#fff;color:var(--navy);font-weight:700;border-color:var(--navy);box-shadow:0 -2px 0 var(--navy) inset;cursor:default;margin-bottom:-1px}
+.app-tab-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-tab-x{flex:none;border:none;background:transparent;color:var(--ink-4,#999);font-size:15px;line-height:1;padding:0 4px;border-radius:4px;cursor:pointer}
+.app-tab-x:hover{background:rgba(0,0,0,.08);color:var(--bad,#c00)}
+@media print{.app-tabs{display:none!important}}

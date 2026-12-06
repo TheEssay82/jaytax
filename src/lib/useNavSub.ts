@@ -10,6 +10,7 @@
 //   · 처음 값은 readNavSub(key) 로 — 주소로 들어온 위치에서 시작한다.
 import { useEffect, useRef } from 'react';
 import { unsavedLabels } from './unsaved';
+import { noteHref } from './tabHrefs';
 
 export function readNavSub(key: string): string | null {
   return new URLSearchParams(window.location.search).get(key);
@@ -47,6 +48,7 @@ export function useNavSub(tab: string, key: string, value: string | null, apply:
     if (href === here) { pushNext.current = false; return; }
     if (pushNext.current) history.pushState(history.state, '', href);
     else history.replaceState(history.state, '', href);
+    noteHref();   // 탭을 옮겼다 돌아올 때 이 주소로(앱 안 탭 줄)
     pushNext.current = false;
   }, [tab, key, value]);
 
@@ -56,10 +58,11 @@ export function useNavSub(tab: string, key: string, value: string | null, apply:
       const v = readNavSub(key);
       if (v === valueRef.current) return;
       // 고치던 폼이 있으면 묻는다 — 그만두면 주소를 지금 위치로 되돌려 한 칸 다시 쌓는다(앞으로 가기 기록은 사라짐).
-      const pending = unsavedLabels();
+      const pending = unsavedLabels(tab);
       if (pending.length && !confirm(`저장하지 않은 것이 있습니다 — ${pending.join(' · ')}.
 뒤로 가면 사라집니다. 그래도 갈까요?`)) {
         history.pushState(history.state, '', hrefWithSub(window.location.href, key, valueRef.current));
+        noteHref();
         return;
       }
       target.current = v;

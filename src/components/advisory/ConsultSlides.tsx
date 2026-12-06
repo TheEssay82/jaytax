@@ -28,6 +28,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type CSSPr
 import { toSlides, type Slide } from '../../lib/consultSlides';
 import type { SectionKey } from '../../lib/consultDoc';
 import { useEscape } from '../../lib/useEscape';
+import { useTabActive } from '../../lib/tabActive';
 
 /**
  * 슬라이드 팔레트 — 판을 이루는 값이 **여기 한 곳**에 다 있다.
@@ -296,7 +297,10 @@ export default function ConsultSlides({ md, meta = '', onClose }: { md: string; 
 
   // 화살표·스페이스로 넘긴다. 발표하며 리모컨을 쓰는 사람이 있어 PageUp/PageDown 도
   // 받는다(무선 프리젠터가 그 키를 보낸다).
+  // 숨은 탭이면 쉰다 — 아니면 다른 화면에서 띄어쓰기·화살표가 먹힌다(앱 안 탭 줄).
+  const tabOn = useTabActive();
   useEffect(() => {
+    if (!tabOn) return;
     const onKey = (e: KeyboardEvent) => {
       if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); go(1); }
       else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
@@ -305,7 +309,7 @@ export default function ConsultSlides({ md, meta = '', onClose }: { md: string; 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, last]);
+  }, [go, last, tabOn]);
 
   if (!slides.length) return null;
 

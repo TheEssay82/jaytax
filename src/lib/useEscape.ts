@@ -7,6 +7,7 @@
 // **가장 나중에 뜬 창만** 닫는다. 창 위에 창이 뜬 자리(제안 → 발행요청)에서 ESC 한 번에
 // 둘 다 닫히면 하던 일을 통째로 잃는다.
 import { useEffect } from 'react';
+import { useTabActive } from './tabActive';
 
 /** 지금 떠 있는 창들. 마지막이 맨 위. */
 const stack: symbol[] = [];
@@ -22,8 +23,11 @@ export function drop(me: symbol, s: symbol[] = stack): void {
 }
 
 export function useEscape(onClose: () => void, active = true): void {
+  // 숨은 탭의 창은 ESC 를 받지 않는다 — 보이는 화면의 창이 닫혀야 한다(앱 안 탭 줄).
+  const visible = useTabActive();
+  const on = active && visible;
   useEffect(() => {
-    if (!active) return;
+    if (!on) return;
     const me = Symbol('modal');
     stack.push(me);
     const onKey = (e: KeyboardEvent) => {
@@ -38,5 +42,5 @@ export function useEscape(onClose: () => void, active = true): void {
       window.removeEventListener('keydown', onKey, true);
       drop(me);
     };
-  }, [onClose, active]);
+  }, [onClose, on]);
 }

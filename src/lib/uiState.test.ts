@@ -28,6 +28,16 @@ test('같은 이름이 여러 곳이어도 한 번만 말한다 — 경고문이
   clearUnsaved('a'); clearUnsaved('b');
 });
 
+test('탭별로 묻는다 — 닫는 탭의 것만, 다른 탭에서 고치던 것은 묻지 않는다(앱 안 탭 줄)', () => {
+  markUnsaved('a', '새 매출계약', 'sales');
+  markUnsaved('b', '조서 메모', 'gwp');
+  assert.deepEqual(unsavedLabels('sales'), ['새 매출계약']);
+  assert.deepEqual(unsavedLabels('gwp'), ['조서 메모']);
+  assert.deepEqual(unsavedLabels('home'), []);
+  assert.deepEqual(unsavedLabels().sort(), ['새 매출계약', '조서 메모']);   // 창을 닫을 때는 전부
+  clearUnsaved('a'); clearUnsaved('b');
+});
+
 test('없는 것을 지워도 탈이 없다 — 화면이 사라질 때 두 번 불릴 수 있다', () => {
   clearUnsaved('없는것');
   assert.deepEqual(unsavedLabels(), []);

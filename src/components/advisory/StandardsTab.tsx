@@ -6,6 +6,7 @@
 // 근거 문단은 요지 정리본이므로 인용 시 "(요지)"·원문 대조 권고를 함께 노출한다.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTabActive } from '../../lib/tabActive';
 import {
   queryStandards,
   loadedStandardKeys,
@@ -597,12 +598,16 @@ function QnaModal({ item, onClose }: { item: QnaIndexItem; onClose: () => void }
     return () => { alive = false; };
   }, [item.id]);
 
+  // 숨은 탭이면 ESC 도 안 받고 창도 띄우지 않는다(앱 안 탭 줄) — 돌아오면 그대로 다시 뜬다.
+  const tabOn = useTabActive();
   useEffect(() => {
+    if (!tabOn) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, tabOn]);
 
+  if (!tabOn) return null;
   return createPortal(
     <div onClick={onClose} style={qnaBackdrop}>
       <div onClick={(e) => e.stopPropagation()} style={qnaSheet}>

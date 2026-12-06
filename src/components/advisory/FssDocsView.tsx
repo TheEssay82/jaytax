@@ -3,6 +3,7 @@
 // 본문은 요약뿐인 것이 많다 — 실내용은 첨부(hwp/pdf)라 첨부 링크와 금감원 원문을 함께 보여 준다.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTabActive } from '../../lib/tabActive';
 import { listFssDocs, fssSummary, FSS_APIS, FSS_LABEL, FSS_COLOR, type FssApi, type FssDoc } from '../../lib/fssApi';
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) : '');
@@ -87,15 +88,19 @@ export default function FssDocsView() {
 }
 
 function FssModal({ d, onClose }: { d: FssDoc; onClose: () => void }) {
+  // 숨은 탭이면 ESC 도 안 받고 창도 띄우지 않는다(앱 안 탭 줄).
+  const tabOn = useTabActive();
   useEffect(() => {
+    if (!tabOn) return;
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', k);
     return () => document.removeEventListener('keydown', k);
-  }, [onClose]);
+  }, [onClose, tabOn]);
   const meta = [
     FSS_LABEL[d.api], `등록 ${day(d.regDate)}`, d.relStand && `관련기준서 ${d.relStand}`, d.issRealm && `쟁점분야 ${d.issRealm}`,
     d.dcsnYr && `결정 ${d.dcsnYr}`, d.sprvisnTrgtYr && `감리대상 ${d.sprvisnTrgtYr}`, d.rlsNo && `공개번호 ${d.rlsNo}`, d.deptNm,
   ].filter(Boolean).join(' · ');
+  if (!tabOn) return null;
   return createPortal(
     <div onClick={onClose} style={backdrop}>
       <div onClick={(e) => e.stopPropagation()} style={sheet}>

@@ -7,23 +7,26 @@
 // 폼이 떠 있다고 다 세지 않는다 — **손을 댄 것만** 센다. 열어만 보고 나가는 것까지
 // 붙잡으면 경고가 잦아져 아무도 안 읽게 된다.
 import { useEffect } from 'react';
+import { useTabId } from './tabActive';
 
-const marks = new Map<string, string>();   // id → 사람이 읽을 이름
+// id → 사람이 읽을 이름 · 어느 탭의 것인가(앱 안 탭 줄 — 탭을 닫거나 새로 열 때 그 탭 것만 묻는다)
+const marks = new Map<string, { label: string; tab: string }>();
 const listeners = new Set<() => void>();
 
 function notify() { for (const f of listeners) f(); }
 
-export function markUnsaved(id: string, label: string): void {
-  if (marks.get(id) === label) return;
-  marks.set(id, label);
+export function markUnsaved(id: string, label: string, tab = ''): void {
+  const m = marks.get(id);
+  if (m && m.label === label && m.tab === tab) return;
+  marks.set(id, { label, tab });
   notify();
 }
 export function clearUnsaved(id: string): void {
   if (marks.delete(id)) notify();
 }
-/** 지금 저장 안 한 것들의 이름. 비었으면 나가도 된다. */
-export function unsavedLabels(): string[] {
-  return [...new Set(marks.values())];
+/** 지금 저장 안 한 것들의 이름. 비었으면 나가도 된다. `tab` 을 주면 그 탭의 것만. */
+export function unsavedLabels(tab?: string): string[] {
+  return [...new Set([...marks.values()].filter((m) => tab == null || m.tab === tab).map((m) => m.label))];
 }
 export function onUnsavedChange(f: () => void): () => void {
   listeners.add(f);
@@ -35,9 +38,10 @@ export function onUnsavedChange(f: () => void): () => void {
  * 지우지 않으면 이미 없는 폼 때문에 영영 못 나가게 된다.
  */
 export function useUnsaved(id: string, dirty: boolean, label: string): void {
+  const tab = useTabId();
   useEffect(() => {
-    if (dirty) markUnsaved(id, label); else clearUnsaved(id);
-  }, [id, dirty, label]);
+    if (dirty) markUnsaved(id, label, tab); else clearUnsaved(id);
+  }, [id, dirty, label, tab]);
   useEffect(() => () => clearUnsaved(id), [id]);
 }
 
