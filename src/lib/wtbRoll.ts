@@ -23,7 +23,7 @@
 import { strFromU8, strToU8 } from 'fflate';
 import { readWorkbook, type SheetData } from './xlsxRead';
 import { setCells, excelSerial, isoOfSerial, type CellEdit } from './xlsxCells';
-import { sheetEntries, dropCalcChain, forceRecalc } from './xlsxTransplant';
+import { sheetEntries, dropCalcChain, forceRecalc, removeSheets } from './xlsxTransplant';
 import { colName, colNum, insertColumns, insertRowsBook, mapFormulas, mapRefs, moveRelative, shiftColsInRef, unshareFormulas } from './xlsxCols';
 import { insertRowsAfter } from './xlsxRows';
 import { renameSheetRefs } from './gwpRoll';
@@ -600,6 +600,10 @@ export function rollWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Uint8
   const report: WtbRollReport = { term: 0, tables: [], filled: [], unmatched: [], renamed: [], notes: [...report0] };
   const closing = excelSerial(o.closing)!, prevEnd = excelSerial(o.prevEnd)!, yearEnd = excelSerial(o.yearEnd)!;
   const prevEndOld = excelSerial(`${Number(o.prevEnd.slice(0, 4)) - 1}${o.prevEnd.slice(4)}`)!;
+  // 회사 재무제표를 붙여 둔 시트 — 이월 전 모습을 잡아 두고 끝에서 새 묶음을 끼운다(rollPbcSheets).
+  const pbc = pbcSheets(before);
+  const pbcOrig = new Map(pbc.map((p) => [p.sheet, dec(files[partOf(p.sheet)])]));
+  for (const p of pbc) { const m = /<mergeCell ref="B1:([A-Z]+)1"/.exec(pbcOrig.get(p.sheet)!); if (m) p.width = colNum(m[1]) - 1; }
 
   // 표 — WBS·WPL 과 같은 모양(「DR | CR」 묶음 + 과목 머리)의 모든 시트: 제조원가명세서(WMS-CSI·WMS-sys·WMS-디텍 …)도 같게 민다.
   const tables: Planned[] = [];
@@ -763,6 +767,22 @@ export function rollWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Uint8
     }
   }
 
+  // ⑥-4 회사 재무제표 붙인 시트(명진 「제조원가명세(PBC)」) — 맨 앞에 올해 묶음.
+  rollPbcSheets(files, entries, pbc, pbcOrig, o, term, report);
+
+  // ⑥-5 분석적 검토 8110 시트는 일반조서(일반관리조서) 것 — 정산표에서 뺀다(명진 「8110ARP_BS·PL」, 사용자 2026-12-07).
+  //     정산표의 다른 시트가 가리키면 #REF! 가 되니 그때는 남기고 알린다.
+  {
+    const gone = entries().filter((e) => /^8110/.test(e.name)).map((e) => e.name);
+    if (gone.length) {
+      const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const refBy = entries().filter((e) => !gone.includes(e.name)
+        && gone.some((g) => new RegExp(`(?:'${esc(g)}'|${esc(g)})!`).test(dec(files[e.part])))).map((e) => e.name);
+      if (refBy.length) report.notes.push(`${gone.join(' · ')}: 일반조서 시트지만 ${refBy.join(' · ')} 가 가리켜 남겨 두었습니다.`);
+      else { const done = removeSheets(files, gone); if (done.length) report.notes.push(`${done.join(' · ')} 시트를 뺐습니다 — 분석적 검토는 일반조서(8110)에서 합니다.`); }
+    }
+  }
+
   // ⑦ 시트 이름 _FY25 → _FY26
   const yy = (n: number) => String(n % 100).padStart(2, '0');
   const fromY = yy(Number(o.prevEnd.slice(0, 4))), toY = yy(Number(o.closing.slice(0, 4)));
@@ -855,11 +875,112 @@ export function refreshWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Ui
 }
 
 /**
+ * 회사 재무제표를 그대로 붙여 둔 시트(명진 「제조원가명세(PBC)」, 2026-12-07) — 정산표 표(DR | CR)가 아니라
+ * A1 「과 목」, B1 「제 18 (당)기 [2025/01/01 ~ 2025/12/31]」, 그 오른쪽으로 해마다 같은 너비의 묶음이 쌓인 더존 모양.
+ * 해마다 맨 왼쪽(B)에 새 묶음을 끼우고 회사 자료를 붙였다 — 이월도 그렇게 한다.
+ */
+interface PbcSheet { sheet: string; sh: SheetData; width: number; kind: 'MC' | 'BS' | 'PL' }
+const PBC_HEAD = /제\s*\d+\s*\((?:당|전)\)\s*기\s*\[\s*\d{4}[./-]\d{1,2}[./-]\d{1,2}\s*~\s*\d{4}[./-]\d{1,2}[./-]\d{1,2}\s*\]/;
+function pbcSheets(sheets: SheetData[]): PbcSheet[] {
+  const out: PbcSheet[] = [];
+  for (const sh of sheets) {
+    if (readLayout(sh) || norm(sh.cells.get('A1')?.text) !== '과목' || !PBC_HEAD.test(sh.cells.get('B1')?.text ?? '')) continue;
+    // 묶음 너비 — 바로 앞 해(기수 −1) 머리가 있는 열까지. 병합된 B1:C1 의 C1 에 옛 글자(「제 13 기」)가 숨어 있기도 하다(명진) — 기수로 가린다.
+    //   rollWtb 가 병합(B1:C1)으로 한 번 더 맞춘다.
+    const t0 = termOf(sh.cells.get('B1')?.text);
+    let width = 0;
+    for (let c = 3; c <= 8; c++) if (t0 != null && termOf(sh.cells.get(`${colName(c)}1`)?.text) === t0 - 1) { width = c - 2; break; }
+    if (!width) width = 2;
+    const n = sh.name.replace(/\s/g, '');
+    const kind = /원가/.test(n) ? 'MC' : /손익|PL/i.test(n) ? 'PL' : /재무상태|대차|BS/i.test(n) ? 'BS' : null;
+    if (kind) out.push({ sheet: sh.name, sh, width, kind });
+  }
+  return out;
+}
+
+function rollPbcSheets(files: Record<string, Uint8Array>, list: () => { name: string; part: string }[], pbc: PbcSheet[], orig: Map<string, string>,
+  o: WtbRollOptions, term: number | null, report: WtbRollReport): void {
+  const slash = (iso: string) => iso.replace(/-/g, '/');
+  const start = (() => { const d = new Date(`${o.prevEnd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+  for (const p of pbc) {
+    const part = list().find((e) => e.name === p.sheet)?.part;
+    const before = orig.get(p.sheet);
+    if (!part || before == null) continue;
+    // 이월이 민 수식(다른 시트 참조가 올해 열로 간 것)은 새 묶음의 수식이 된다 — 옛 묶음은 원래 수식 그대로(작년 열을 가리켜야 한다).
+    const rolled = readSheetXml(dec(files[part]));
+    files[part] = enc(before);
+    insertColumns(files, list().map((e) => ({ name: e.name, part: e.part })), p.sheet, 2, p.width, dec, enc);
+    // 회사 자료 — 짝(pair)이 있으면 그것, 없으면 이름이 가장 많이 맞는 시트.
+    const labels = new Map<number, string>();
+    for (const [ref, v] of p.sh.cells) if (colOf(ref) === 'A' && v.text) labels.set(rowOf(ref), bare(v.text));
+    const pool = (o.tb ?? []).filter((t) => (p.kind === 'MC' ? t.section === '원가' : t.src === p.kind));
+    const srcs = [...new Set(pool.map((t) => t.src ?? ''))];
+    const want = o.pair?.[p.sheet];
+    const score = (s: string) => pool.filter((t) => (t.src ?? '') === s && [...labels.values()].includes(bare(t.name))).length;
+    const src = want && srcs.includes(want) ? want : srcs.sort((a, b) => score(b) - score(a))[0];
+    const lines = src != null ? pool.filter((t) => (t.src ?? '') === src) : [];
+    const valOf = new Map<string, number>();
+    const subtotal = new Set<string>();
+    for (const t of lines) { if (!valOf.has(bare(t.name))) valOf.set(bare(t.name), t.bal); if (t.subtotal) subtotal.add(bare(t.name)); }
+    const edits: CellEdit[] = [
+      { ref: 'B1', text: `제 ${term ?? '?'} (당)기   [${slash(start)} ~ ${slash(o.closing)}]` },
+    ];
+    const head2 = p.sh.cells.get('B2')?.text; if (head2) edits.push({ ref: 'B2', text: head2 });
+    let filled = 0;
+    const used = new Set<string>();
+    const maxRow = Math.max(...[...p.sh.cells.keys()].map(rowOf));
+    for (let r = 3; r <= maxRow; r++) {
+      const key = labels.get(r);
+      const v = key ? valOf.get(key) : undefined;
+      let placed = false, byFormula = false;
+      for (let k = 0; k < p.width; k++) {
+        const ref = `${colName(2 + k)}${r}`;
+        const f = rolled.get(ref)?.formula, old = p.sh.cells.get(ref);
+        if (f) { edits.push({ ref, formula: f }); byFormula = true; continue; }
+        if (old?.num != null) { if (v != null) { edits.push({ ref, num: v }); placed = true; filled++; } }
+      }
+      if (byFormula && key) used.add(key);   // 식으로 나오는 합계 줄(당기총공사비용) — 회사 값을 덮지 않는다
+      // 작년엔 빈 줄인데 올해 금액이 있으면 — 들여쓴 세목은 안쪽 열, 머리 줄은 바깥 열. 합계 줄(「ⅩⅠ. 합계」)은 작년처럼 비워 둔다.
+      if (key && subtotal.has(key) && !placed && !byFormula) { used.add(key); continue; }
+      if (!placed && v && !byFormula) {
+        const inner = /^\s/.test(p.sh.cells.get(`A${r}`)?.text ?? '');
+        edits.push({ ref: `${colName(inner ? 2 : 1 + p.width)}${r}`, num: v }); placed = true; filled++;
+      }
+      if (placed && key) used.add(key);
+    }
+    let xml = setCells(dec(files[part]), edits);
+    // 새 묶음의 서식 — 끼운 칸은 모두 B 서식을 받는다. 바깥 열들은 옛 묶음의 같은 열 서식으로.
+    for (let k = 1; k < p.width; k++) {
+      const to = colName(2 + k), from = colName(2 + k + p.width);
+      const styles = new Map<string, string>();
+      for (const m of xml.matchAll(new RegExp(`<c\\b[^>]*\\br="${from}(\\d+)"[^>]*>`, 'g'))) styles.set(m[1], /\bs="(\d+)"/.exec(m[0])?.[1] ?? '');
+      xml = xml.replace(new RegExp(`(<c\\b[^>]*\\br="${to}(\\d+)")([^>]*>|[^>]*/>)`, 'g'), (m, head: string, r: string, rest: string) => {
+        const s = styles.get(r); if (s == null) return m;
+        const h = head.replace(/\s+s="\d+"/, '') + (s ? ` s="${s}"` : '');
+        return `${h}${rest.replace(/\s+s="\d+"/, '')}`;
+      });
+    }
+    files[part] = enc(xml);
+    const miss = lines.filter((t) => !used.has(bare(t.name)) && t.bal).map((t) => t.name.trim());
+    report.notes.push(!lines.length
+      ? `${p.sheet}: 회사 ${p.kind === 'MC' ? '원가명세서' : p.kind === 'BS' ? '재무상태표' : '손익계산서'} 자료가 없어 새 묶음(B열)을 머리만 두고 비워 두었습니다.`
+      : `${p.sheet}: 맨 앞(B열)에 제${term ?? '?'}기 묶음을 끼우고 회사 자료 ${filled}칸을 붙였습니다(작년 묶음은 오른쪽으로).`
+        + (miss.length ? ` 줄을 못 찾은 회사 과목 — ${miss.slice(0, 5).join(' · ')}${miss.length > 5 ? ' …' : ''}.` : ''));
+  }
+}
+
+/** A500 시트 — 이름 「A500…」·「수정집계」·「수정사항집계」·「수정사항」(명진 2026-12-07), 아니면 A1 제목으로. */
+const A500_NAME = /^A500|수정(사항)?집계|^수정사항$/;
+const A500_TITLE = /^A500|수정사항집계/;
+
+/**
  * A500(수정사항집계표) — 머리 「계정과목」~「합계」 사이 분개를 비우고, B2 = 올해 연말, 작성자·검토자(회사 담당).
  * 수정집계 시트가 여럿이면(인코어 「수정집계_FY25」·「수정집계_FY26」) 올해 연도(FY26·2026)가 이름에 든 것 — 없으면 첫 장.
  */
 function clearA500(files: Record<string, Uint8Array>, list: { name: string; part: string }[], o: WtbRollOptions, yearEnd: number, report: WtbRollReport): void {
-  const all = list.filter((e) => /^A500|수정(사항)?집계/.test(e.name));
+  let all = list.filter((e) => A500_NAME.test(e.name));
+  // 시트 이름이 달라도 A1 제목이 「A500 수정사항집계표」면 그것(명진 「수정사항」).
+  if (!all.length) { const s = sharedStrings(files); all = list.filter((e) => A500_TITLE.test(cellText(dec(files[e.part]), 'A1', s).replace(/\s/g, ''))); }
   const yy = o.yearEnd.slice(2, 4), yyyy = o.yearEnd.slice(0, 4);
   const yearRe = new RegExp(`(?:FY\\s*(?:${yyyy}|${yy})|${yyyy})(?!\\d)`, 'i');
   const a500 = all.find((e) => yearRe.test(e.name)) ?? all[0];
@@ -1073,7 +1194,8 @@ function fillPriorLinks(xml: string, sstr: string[] | null, adjToPrior: Map<stri
 
 /** 화면용 — 작년 A500 의 작성자·검토자(회사 담당). */
 export function wtbA500People(bytes: Uint8Array): { author: string | null; reviewer: string | null } {
-  const sh = readWorkbook(bytes, (n) => /^A500|수정(사항)?집계/.test(n))[0];
+  const all = readWorkbook(bytes);
+  const sh = all.find((x) => A500_NAME.test(x.name)) ?? all.find((x) => A500_TITLE.test((x.cells.get('A1')?.text ?? '').replace(/\s/g, '')));
   let author: string | null = null, reviewer: string | null = null;
   for (const v of sh?.cells.values() ?? []) {
     const a = /작성자\s*:\s*([^님]*?)\s*(님|$)/.exec(v.text ?? ''); if (a && !author) author = a[1].trim() || null;
@@ -1116,7 +1238,8 @@ const GENERIC_CONTRA = /^(감가상각누계액|대손충당금|정부보조금|
 const CONTRA_SALES = /매출(할인|에누리|환입)|에누리와?환입$/;
 const PAGE_HEAD = /^(재무상태표|대차대조표|손익계산서|포괄손익계산서|제조원가명세서|계정과목|과목|회계단위명.*|회사명.*|\(단위.*)$|^제\d+기/;
 /** 합계·이익 같은 계산 줄 — 정산표에 받을 줄이 없어도 「넣을 곳」으로 묻지 않는다. */
-const SUBTOTAL = /총계|합계|총이익|영업이익|영업손실|차감전|순이익|순손실|순손익|총포괄|기타포괄손익$/;
+// 매출총손실(명진 FY26 중간 — 손실 회사)도 계산 줄이다. 새 계정으로 묻다 WPL 에 「매출총손실」 줄이 생겼다(2026-12-07).
+const SUBTOTAL = /총계|합계|총이익|총손실|총손익|영업이익|영업손실|영업손익|차감전|순이익|순손실|순손익|총포괄|기타포괄손익$/;
 export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: string): TbLine[] {
   let headRow = 0, labelCol = 0;
   for (const [ref, v] of sh.cells) {

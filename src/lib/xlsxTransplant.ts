@@ -501,7 +501,8 @@ export function removeSheets(files: Record<string, Uint8Array>, names: string[])
     return loc ? m.replace(/\blocalSheetId="(\d+)"/, `localSheetId="${newIdx.get(Number(loc[1])) ?? 0}"`) : m;
   });
   wb = wb.replace(/<definedNames>\s*<\/definedNames>/, '');
-  wb = wb.replace(/<workbookView\b[^>]*?\/?>/, (v) => v
+  // 창(workbookView)이 여럿인 파일도 있다(명진 — 둘째 창 activeTab="15" 가 시트 수를 넘어 엑셀이 파일을 못 엶, 2026-12-07). 모두 맞춘다.
+  wb = wb.replace(/<workbookView\b[^>]*?\/?>/g, (v) => v
     .replace(/\bactiveTab="(\d+)"/, (_m, k: string) => `activeTab="${newIdx.get(Number(k)) ?? 0}"`)
     .replace(/\bfirstSheet="(\d+)"/, 'firstSheet="0"'));
   files['xl/workbook.xml'] = strToU8(wb);

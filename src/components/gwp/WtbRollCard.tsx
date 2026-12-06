@@ -47,11 +47,16 @@ function dateOf(sh: SheetData): string | null {
 const has = (sh: SheetData, re: RegExp) => re.test(sh.name.replace(/\s/g, ''))
   || [...sh.cells.values()].slice(0, 60).some((v) => { const t = (v.text ?? '').replace(/\s/g, ''); return t.length <= 30 && re.test(t); });
 /** 시트 종류 — 제목(앞쪽 칸 글자)·시트 이름으로. */
-function kindOf(sh: SheetData): SrcKind {
+function kindOf(sh: SheetData, file = ''): SrcKind {
   if (has(sh, /합계잔액시산표|^시산표$/)) return 'TB';
   if (has(sh, /원가명세서|^WMS/i)) return 'MC';   // 제조원가 · 도급원가(에스씨티 공사원가) · 공사원가 명세서
   if (has(sh, /재무상태표|대차대조표/)) return 'BS';
   if (has(sh, /손익계산서|포괄손익/)) return 'PL';
+  // 시트에 제목이 없는 더존 내려받기(명진 「제조원가명세서(과목별)_20261207.xlsx」의 Sheet1) — 파일 이름으로.
+  const f = file.replace(/\s/g, '');
+  if (/원가명세서/.test(f)) return 'MC';
+  if (/재무상태표|대차대조표/.test(f)) return 'BS';
+  if (/손익계산서/.test(f)) return 'PL';
   return 'skip';
 }
 const nameKey = (s: string) => s.replace(/[\s_\-.()]/g, '').toUpperCase();
@@ -193,7 +198,7 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
       try {
         for (const sh of readWorkbook(new Uint8Array(await f.arrayBuffer()))) {
           if (!sh.cells.size) continue;
-          add.push({ key: `${f.name}::${sh.name}`, file: f.name, sheet: sh, kind: kindOf(sh) });
+          add.push({ key: `${f.name}::${sh.name}`, file: f.name, sheet: sh, kind: kindOf(sh, f.name) });
         }
       } catch (e) { setErr(`「${f.name}」: ${e instanceof Error ? e.message : '읽지 못했습니다.'}`); }
     }
