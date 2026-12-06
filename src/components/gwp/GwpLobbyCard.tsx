@@ -1,7 +1,7 @@
 // Audit Lobby 올리기 — 지금 판을 섹션 묶음 파일로 나눠 내려받는다(사용자 2026-12-01).
 // 섹션 하나씩 / 계획단계(1000·2000) 묶음 ZIP / 전체 ZIP. 별도 파일(감사전략계획서 docx·8900 아카이브 체크리스트 등)은
 // 이 워크북에 없으니 전기 Audit Lobby 폴더를 보고 따로 챙긴다.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { zipSync } from 'fflate';
 import { fileBytes, type GwpBook } from '../../lib/gwpApi';
 import { LOBBY_SECTIONS, lobbyPart, lobbyPlan, type LobbyKey, type LobbyPart } from '../../lib/gwpLobby';
@@ -18,7 +18,8 @@ function save(bytes: Uint8Array, name: string, type: string) {
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
-export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUploaded, setMsg, setErr }: {
+export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUploaded, setMsg, setErr, coach }: {
+  /** 말풍선(일반조서 단계 안내) — 올림 완료 칸 바로 위에 둔다 */ coach?: ReactNode;
   book: GwpBook;
   company: string;
   fy: number;
@@ -95,6 +96,7 @@ export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUpl
           {busy === `AuditLobby_${fy}_${company}.zip` ? '묶는 중…' : '⬇ 전체 묶음 ZIP'}
         </button>
       </div>
+      {coach && <div style={{ marginTop: 8 }}>{coach}</div>}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8, padding: '6px 8px', borderRadius: 6,
         background: upOn ? 'var(--good-bg)' : '#fff', border: `1px solid ${upOn ? 'var(--good)' : 'var(--line)'}`, fontSize: 'var(--fs-1)' }}>
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: canWrite ? 'pointer' : 'default', fontWeight: 700, color: upOn ? 'var(--good)' : 'var(--ink-2)' }}>

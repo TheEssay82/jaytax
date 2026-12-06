@@ -853,6 +853,15 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   </div>
                 )}
                 {/* 진행 순서 — 감사 순서대로, 눌러서 그 화면으로(사용자 2026-12-04) */}
+                {(() => {
+                  const go = cstep && needView && view !== needView ? needView : null;
+                  const label = go === 'prep' ? '준비' : go === 'final' ? '최종본' : go ? STAGES[Number(go.slice(1)) - 1].title : '';
+                  return (
+                    <CoachBubble show={!!go} n={cstep ? COACH_N[cstep] : undefined} of={COACH_OF} onOff={coachOff}>
+                      다음 할 일은 <b>{label}</b> — 아래 진행줄의 점선 칸을 누르거나 <button type="button" className="coach-go" onClick={() => go && goView(go)}>{label} 화면으로 →</button>
+                    </CoachBubble>
+                  );
+                })()}
                 <div style={{ display: 'flex', gap: 6, alignItems: 'stretch', flexWrap: 'wrap' }}>
                   {([
                     { k: 'prep' as const, t: '준비', d: latest ? `v${latest.version} · 세팅·이월본` : '세팅 → 이월본', done: !!latest, off: false },
@@ -865,20 +874,15 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   ]).map((s, i) => (
                     <Fragment key={s.k}>
                       {i > 0 && <span style={{ alignSelf: 'center', color: 'var(--ink-4)' }}>→</span>}
-                      <CoachSpot style={{ flex: '1 1 120px', display: 'flex' }}>
-                      <CoachBubble show={!!cstep && needView === s.k && view !== s.k} n={cstep ? COACH_N[cstep] : undefined} of={COACH_OF} onOff={coachOff}
-                        align={s.k === 'final' || s.k === 's3' ? 'right' : 'left'}>
-                        다음 할 일은 <b>{s.t}</b> — 이 칸을 눌러 그 화면으로 가세요.
-                      </CoachBubble>
                       <button onClick={() => goView(s.k)} disabled={s.off} style={{
                         flex: '1 1 120px', textAlign: 'left', cursor: s.off ? 'default' : 'pointer', fontFamily: 'inherit',
                         border: `1.5px solid ${view === s.k ? 'var(--navy)' : 'var(--rule)'}`, background: view === s.k ? 'var(--navy-bg)' : s.done ? 'var(--good-bg)' : '#fff',
                         borderRadius: 10, padding: '7px 10px', opacity: s.off ? 0.5 : 1,
+                        outline: cstep && needView === s.k && view !== s.k ? '2px dashed var(--info, #2563eb)' : undefined, outlineOffset: 2,
                       }}>
                         <div style={{ fontWeight: 700, color: 'var(--navy)' }}>{s.t}{s.done ? ' ✓' : ''}</div>
                         <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 2 }}>{s.d}</div>
                       </button>
-                      </CoachSpot>
                     </Fragment>
                   ))}
                 </div>
@@ -1240,7 +1244,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     partner={year.partner} author={year.authorDefault} onBooks={onBooks} setMsg={setMsg} setErr={setErr}
                     tools={<GwpMarksCard key={`m-${latest.id}:${no}`} stage={no} engagementId={picked.id} latest={latest} basis={year.auditBasis} fy={picked.fy} partner={year.partner} canWrite={canWrite}
                       onBooks={onBooks} setMsg={setMsg} setErr={setErr} />}
-                    after={<GwpLobbyCard key={`l-${latest.id}:${no}`} book={latest} company={picked.entityName} fy={picked.fy} stage={no} canWrite={canWrite}
+                    after={(coachNote) => <GwpLobbyCard key={`l-${latest.id}:${no}`} coach={coachNote} book={latest} company={picked.entityName} fy={picked.fy} stage={no} canWrite={canWrite}
                       onUploaded={(n, on) => setLobbyUp((p) => (on ? [...new Set([...p, n])] : p.filter((x) => x !== n)))} setMsg={setMsg} setErr={setErr} />} />
                 );
               })()}

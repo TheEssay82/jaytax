@@ -49,7 +49,7 @@ type Props = {
   /** 한 단계만 — 일반조서 화면이 단계별 탭이 됐다(사용자 2026-12-04 「메뉴를 직관적으로」). 없으면 세 단계 모두. */
   only?: StageNo;
   /** ② 엑셀 손보기 — 웹 조서 목록과 확정 사이에 끼운다(only 일 때) */ tools?: ReactNode;
-  /** ③ 확정 뒤 — Audit Lobby 올리기 등(only 일 때) */ after?: ReactNode;
+  /** ③ 확정 뒤 — Audit Lobby 올리기 등(only 일 때) — 함수면 말풍선을 받아 제자리(올림 완료 칸 위)에 둔다 */ after?: ReactNode | ((coach: ReactNode) => ReactNode);
   /** 지금 판에 사람이 엑셀에서 고친 내용이 들어 있나 — 부모가 판 기록을 거슬러 본다(정리 판이 위에 쌓여도). 없으면 지금 판 메모로. */
   handEdited?: boolean;
   /** 「취소 → 정리 → 다시 확정」 한 버튼(팀원 UI 점검 ⑨) — 정리 뒤 이 단계 확정 창을 바로 연다(엑셀 손본 판이면 열지 않고 안내만). */
@@ -426,10 +426,9 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                   </>
                 )}
               </CoachSpot>
-              {only && after && (s.confirmed ? <CoachSpot>
-                {cb('lobby', 2, <>확정했습니다. 이 판을 <b>Audit Lobby</b> 에 올리고 「올림 완료」를 표시하세요 — 그러면 다음 단계로 안내합니다.</>)}
-                {after}
-              </CoachSpot> : (
+              {only && after && (s.confirmed ? (typeof after === 'function'
+                ? after(cb('lobby', 2, <>확정했습니다. 위 단추로 묶음을 받아 <b>Audit Lobby</b> 에 올린 뒤, 아래 칸을 체크해 「올림 완료」를 표시하세요 — 그러면 다음 단계로 안내합니다.</>))
+                : after) : (
                 <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 8 }}>📤 Audit Lobby 올리기는 {st.label} 뒤에 여기 나타납니다 — 확정한 판을 올립니다.</div>
               ))}
             </div>

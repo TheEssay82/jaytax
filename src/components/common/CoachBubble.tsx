@@ -7,9 +7,9 @@
 // JAYTAX 전체로 넓힐 수 있게 화면에 묶이지 않게 만든다:
 //   const step = useCoach('wtb-half', [{ id: 'pick', done: !!prior }, { id: 'fs', done: srcs.length > 0 }, …]);
 //   <CoachBubble show={step === 'pick'} n={1} of={6}>반기 정산표를 고르세요</CoachBubble>
-// 말풍선은 감싼 요소의 **바로 위**에 붙는다(감싼 쪽이 position: relative 를 가진다 — CoachSpot).
+// 말풍선은 감싼 요소의 **바로 위 한 줄**에 끼워 넣는다(떠서 가리지 않음, 2026-12-06) — CoachSpot.
 // 「안내 끄기」는 사람마다 그 브라우저에 남는다(localStorage — 막혀 있어도 화면은 그대로).
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { Children, isValidElement, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
 const KEY = 'jaytax.coach.';
 
@@ -38,23 +38,47 @@ export function useCoach(tour: string, steps: CoachStep[]): { step: string | nul
   return { step: off ? null : currentStep(steps), off, setOff };
 }
 
-/** 말풍선이 붙을 자리 — 감싼 요소 위에 말풍선을 띄운다. */
+/**
+ * 말풍선이 붙을 자리. 말풍선은 화면 위에 떠서 가리지 않고 **자리를 차지해 끼워 넣는다**(사용자 2026-12-06 「기존 화면을 가린다」).
+ * 그래서 감싼 쪽이 가로 줄(display:flex)이어도 말풍선은 그 줄 **위 한 줄**에 따로 놓이고, style 은 나머지(원래 내용)에만 준다.
+ */
 export function CoachSpot({ children, style }: { children: ReactNode; style?: CSSProperties }) {
-  return <div style={{ position: 'relative', ...style }}>{children}</div>;
+  const bubbles: ReactNode[] = [];
+  const rest: ReactNode[] = [];
+  Children.forEach(children, (c) => { (isValidElement(c) && c.type === CoachBubble ? bubbles : rest).push(c); });
+  return <div>{bubbles}<div style={style}>{rest}</div></div>;
 }
 
-/** 말풍선 하나. `show` 가 참일 때만 그린다(나타날 때 살짝 튀어 오른다). */
+/**
+ * 말풍선 하나. `show` 가 참일 때만 그린다(나타날 때 살짝 튀어 오른다).
+ * 「접기」를 누르면 「💬 6/13」 작은 점으로 줄고, 누르면 다시 펼친다. 다음 걸음(n 이 바뀜)으로 가면 다시 펼쳐진다.
+ */
 export function CoachBubble({ show, n, of, children, onOff, align = 'left' }: {
   show: boolean; n?: number; of?: number; children: ReactNode; onOff?: () => void;
-  /** 오른쪽 끝의 단추를 가리킬 때 'right' — 말풍선이 오른쪽에 붙어 왼쪽 입력란을 가리지 않는다 */ align?: 'left' | 'right';
+  /** 오른쪽 끝의 단추를 가리킬 때 'right' — 말풍선이 오른쪽에 붙고 꼬리도 오른쪽 */ align?: 'left' | 'right';
 }) {
+  const [folded, setFolded] = useState(false);
+  useEffect(() => { setFolded(false); }, [n]);
   if (!show) return null;
+  const right = align === 'right';
+  if (folded) {
+    return (
+      <div className={`coach-wrap${right ? ' coach-right' : ''}`}>
+        <button type="button" className="coach-pill" title="단계 안내를 다시 펼칩니다" onClick={() => setFolded(false)}>
+          💬 {n != null ? `${n}${of ? `/${of}` : ''}` : '안내'}
+        </button>
+      </div>
+    );
+  }
   return (
-    <div role="status" aria-live="polite" className={`coach-bubble${align === 'right' ? ' coach-right' : ''}`}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-        {n != null && <span className="coach-no">{n}{of ? `/${of}` : ''}</span>}
-        <div style={{ flex: 1 }}>{children}</div>
-        {onOff && <button type="button" className="coach-off" title="이 화면의 말풍선 안내를 끕니다(다시 켤 수 있음)" onClick={onOff}>안내 끄기</button>}
+    <div className={`coach-wrap${right ? ' coach-right' : ''}`}>
+      <div role="status" aria-live="polite" className="coach-bubble">
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+          {n != null && <span className="coach-no">{n}{of ? `/${of}` : ''}</span>}
+          <div style={{ flex: 1 }}>{children}</div>
+          <button type="button" className="coach-off" title="작은 점으로 접습니다(누르면 다시 펼침)" onClick={() => setFolded(true)}>접기</button>
+          {onOff && <button type="button" className="coach-off" title="이 화면의 말풍선 안내를 끕니다(다시 켤 수 있음)" onClick={onOff}>안내 끄기</button>}
+        </div>
       </div>
     </div>
   );
