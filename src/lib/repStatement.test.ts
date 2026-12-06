@@ -97,6 +97,13 @@ test('만들기 — 값 채우기 · 고른 것만 · 번호 다시 · 안내 �
   assert.ok(r.xml.includes('<w:sectPr>'), '쪽 설정은 남는다');
 });
 
+test('별첨 따로 파일 — 쪽은 빼고 목록 줄에 「별도 파일 첨부」', () => {
+  const b = parseStatement(XML);
+  const t = texts(buildStatement(b, { fills: FILLS, picks: {}, attach: { 1: 'file' }, extras: [], final: true }).xml);
+  assert.ok(!t.some((x) => /\(별첨1\)|담보권자/.test(x)), '별첨1 쪽은 빠진다');
+  assert.ok(t.includes('별 첨 : 1. 타인을 위하여 제공한 담보제공 및 채무보증내용명세서 : 별도 파일 첨부'));
+});
+
 test('초안 — 날짜를 모르면 빈칸·알림, 색은 그대로, 조건부 딸린 문단 넣기', () => {
   const b = parseStatement(XML);
   const it5 = b.items.find((i) => i.no === 5)!;

@@ -41,20 +41,27 @@ export function bankRows(items: { seq: number; institution: string; is_electroni
 }
 
 // ── 파일 이름 — 작년 실물 그대로 ─────────────────────────────
-export type RepKind = 'letter' | 'bank' | 'rp' | 'adj' | 'fs' | 'signed';
+/**
+ * 확인서 묶음 파일 — 실무에서 받는 「경영자확인서 별첨파일_…」 에 맞춘다(2026-12-07 정비).
+ * pledge 담보및지급보증 · adjNa 미반영수정사항집계표(없으면 _NA) · adjCo 회사제시수정사항집계표. adj 는 작년(FY25) 한 파일로 받던 것(작년 칸에만).
+ */
+export type RepKind = 'letter' | 'bank' | 'rp' | 'adj' | 'fs' | 'signed' | 'pledge' | 'adjNa' | 'adjCo';
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').replace(/^(주식회사|㈜|\(주\))\s*/, '').trim();
 const yy = (fy: number) => String(fy % 100).padStart(2, '0');
 
 /** 묶음 안 파일 이름 — 작년 「경영자확인서(국문)_일반기업회계기준_<회사>_FY25.docx」 · 「FS감사_경영자확인서 별첨파일_…」 */
-export function repFileName(kind: RepKind, company: string, fy: number, std: string, ext: string): string {
+export function repFileName(kind: RepKind, company: string, fy: number, std: string, ext: string, na = false): string {
   const co = safe(company);
   const tail = `_${co}_FY${yy(fy)}.${ext}`;
   switch (kind) {
     case 'letter': return `경영자확인서(국문)_${std}${tail}`;
     case 'bank': return `FS감사_경영자확인서 별첨파일_금융기관명세서${tail}`;
     case 'rp': return `FS감사_경영자확인서 별첨파일_특수관계자명세서${tail}`;
+    case 'pledge': return `FS감사_경영자확인서 별첨파일_담보및지급보증명세서${tail}`;
     case 'adj': return `FS감사_경영자확인서 별첨파일_수정사항집계표${tail}`;
-    case 'fs': return `FS감사_경영자확인서 별첨파일_재무제표및주석${tail}`;
+    case 'adjNa': return `FS감사_경영자확인서 별첨파일_미반영수정사항집계표${na ? '_NA' : ''}${tail}`;
+    case 'adjCo': return `FS감사_경영자확인서 별첨파일_회사제시수정사항집계표${tail}`;
+    case 'fs': return `FS감사_경영자확인서 별첨파일_재무제표&주석${tail}`;
     case 'signed': return `경영자확인서(날인본)_${co}_FY${yy(fy)}.${ext}`;
   }
 }

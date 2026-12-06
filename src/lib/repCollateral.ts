@@ -198,3 +198,52 @@ export function fillMinutesTable(tblXml: string, rows: Minute[]): string | null 
   const first = body[0].at; const last = body[body.length - 1];
   return tblXml.slice(0, first) + xmls.join('') + tblXml.slice(last.at + last.xml.length);
 }
+
+/**
+ * 별첨파일 「담보 및 지급보증 명세서」 — 당기 감사보고서 DSD 의 담보·보증 주석 중 회사가 제공한 것(readPledges)을
+ * 문단은 한 줄, 표는 칸 그대로 옮긴다. 제공한 것이 없으면 「해당사항 없음」 한 줄.
+ */
+export async function buildPledgeXlsx(company: string, fyEnd: string, p: Pledges): Promise<Uint8Array> {
+  const mod = await import('exceljs');
+  const ExcelJS = ((mod as unknown as { default?: unknown }).default ?? mod) as typeof import('exceljs');
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet1', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const tables = p.pieces.filter((x): x is Extract<RpPiece, { kind: 't' }> => x.kind === 't');
+  const width = Math.max(4, ...tables.map((t) => Math.max(...t.rows.map((r) => Math.max(0, ...r.map((c) => c.col + c.colspan))))));
+  ws.columns = Array.from({ length: width }, (_, i) => ({ width: i === 0 ? 24 : 18 }));
+  const font = { name: '맑은 고딕', size: 10 };
+  const thin = { style: 'thin' as const };
+  const box = { top: thin, left: thin, bottom: thin, right: thin };
+  const last = String.fromCharCode(64 + width);
+  ws.mergeCells(`A1:${last}1`);
+  Object.assign(ws.getCell('A1'), { value: '담보 및 지급보증 명세서', font: { ...font, size: 16, bold: true }, alignment: { horizontal: 'center' } });
+  ws.getRow(1).height = 30;
+  ws.mergeCells(`A2:${last}2`);
+  Object.assign(ws.getCell('A2'), { value: `${company} · ${fyEnd.replace(/-/g, '.')} 현재`, font, alignment: { horizontal: 'right' } });
+  let r = 4;
+  const line = (text: string, bold = false) => {
+    ws.mergeCells(`A${r}:${last}${r}`);
+    Object.assign(ws.getCell(`A${r}`), { value: text, font: { ...font, bold }, alignment: { wrapText: true, vertical: 'top' } });
+    ws.getRow(r).height = Math.max(15, Math.ceil(text.length / (width * 9)) * 15);
+    r++;
+  };
+  if (p.none || !p.pieces.length) { line('해당사항 없음'); return new Uint8Array(await wb.xlsx.writeBuffer()); }
+  for (const x of p.pieces) {
+    if (x.kind === 'p') { line(x.text); continue; }
+    if (x.unit) { Object.assign(ws.getCell(r, width), { value: `(단위: ${x.unit})`, font, alignment: { horizontal: 'right' } }); r++; }
+    for (const tr of x.rows) {
+      const head = tr.every((c) => c.tag === 'TH');
+      for (const c of tr) {
+        const cell = ws.getCell(r, c.col + 1);
+        const t = c.text.replace(/\s+/g, ' ').trim();
+        const num = /^\(?-?[\d,]+(\.\d+)?\)?$/.test(t);
+        Object.assign(cell, { value: t, font: { ...font, bold: head }, border: box, alignment: { wrapText: true, vertical: 'middle', horizontal: head ? 'center' : num ? 'right' : 'left' } });
+        if (head) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
+        if (c.colspan > 1) { try { ws.mergeCells(r, c.col + 1, r, c.col + c.colspan); } catch { /* 겹친 병합은 그대로 */ } }
+      }
+      r++;
+    }
+    r++;
+  }
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}

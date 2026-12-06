@@ -13,8 +13,9 @@ import { reportDateOf, type ProgressRec } from '../../lib/auditProgress';
 import { getProgressRec, saveProgress } from '../../lib/auditProgressApi';
 import { repFileName, extOf, type RepKind } from '../../lib/repLetter';
 import {
-  parseStatement, buildStatement, matchPrior, priorParas, picked, defaultPick, MATCH_ON, type StBase, type PriorMatch,
+  parseStatement, buildStatement, matchPrior, priorParas, picked, defaultPick, MATCH_ON, type StBase, type PriorMatch, type AttachMode,
 } from '../../lib/repStatement';
+import { buildPledgeXlsx } from '../../lib/repCollateral';
 import {
   bankItems, buildBankXlsx, listRepFiles, repBytes, uploadRepFile, loadBaseStatement, letterXml, statementDocx,
   getLetterStates, saveLetterState, EMPTY_LETTER, bookMisstate, dsdFacts, type RepFile, type LetterState, type StForm, type DsdFacts,
@@ -34,6 +35,9 @@ function save(bytes: Uint8Array, name: string, type: string) {
 }
 const err = (e: unknown, d: string) => (e instanceof Error ? e.message : d);
 const small = { fontSize: 'var(--fs-1)', color: 'var(--ink-3)' } as const;
+type ModeKey = 'in' | 'file' | 'none';
+const modeKey = (m: AttachMode | undefined): ModeKey => (m === false ? 'none' : m === 'file' ? 'file' : 'in');
+const MODE_OF: Record<ModeKey, AttachMode> = { in: true, file: 'file', none: false };
 
 /** 작년 확인서 첫 문단에서 회사 정식 이름 — 「이 확인서한은 주식회사 더그림엔터테인먼트의 2025년…」 */
 function companyFromPrior(paras: string[]): string | null {
@@ -159,12 +163,16 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
   const misN = base?.attach.find((a) => /미수정/.test(a.title))?.n ?? null;
   const pledN = base?.attach.find((a) => /담보/.test(a.title))?.n ?? null;
   const billN = base?.attach.find((a) => /견질/.test(a.title))?.n ?? null;
+  const minN = base?.attach.find((a) => /의사록|주주총회|이사회/.test(a.title))?.n ?? null;
+  // 별첨 정비(2026-12-07) — 실무는 확인서 안 쪽보다 「경영자확인서 별첨파일_…」 를 따로 받는다.
+  // 담보는 기본 따로 파일(DSD 로 담보및지급보증명세서 엑셀), 의사록은 목록을 적었을 때만 확인서 안에.
   const dv = dsd?.v ?? null;
   const attachOf = (s: LetterState) => {
     const a = { ...s.attach };
     if (misN != null && a[misN] === undefined && mis && !mis.err) a[misN] = !misEmpty(mis.m);
-    if (pledN != null && a[pledN] === undefined && dv?.pledges) a[pledN] = !dv.pledges.none;
+    if (pledN != null && a[pledN] === undefined) a[pledN] = dv?.pledges?.none ? false : 'file';
     if (billN != null && a[billN] === undefined && dv) a[billN] = dv.bills.pieces.length > 0;
+    if (minN != null && a[minN] === undefined) a[minN] = s.fills.minutes?.length ? true : 'file';
     return a;
   };
 
@@ -190,6 +198,7 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
       const name = nameOf('letter', 'docx', final ? '' : '_초안');
       const checks = [...r.checks];
       if (final && !latest('fs', fy)) checks.push('재무제표·주석(날인용) PDF 가 아직 없습니다 — 아래 별첨 파일에 올려 주세요.');
+      if (pledgeMode === 'file' && !latest('pledge', fy) && !pledgeCanMake) checks.push('별첨1 담보는 「별도 파일 첨부」 인데 담보및지급보증명세서가 아직 없습니다 — 회사에서 받아 아래에 올리거나 당기 DSD 를 올려 주세요.');
       if (final && canWrite) {
         await uploadRepFile(fy, entityId, 'letter', { name, bytes, type: DOCX });
         await patchSt({ finalAt: new Date().toISOString() });
@@ -214,6 +223,22 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
       save(b, nameOf('bank', 'xlsx'), XLSX);
     } catch (e) { setErr(err(e, '만들지 못했습니다.')); } finally { setBusy(null); }
   }
+  /** 별첨파일 담보및지급보증명세서 — 회사에서 받아 올린 것, 없으면 당기 DSD 로 만든다(작년 DSD 로는 만들지 않는다) */
+  const pledgeMode = attachOf(st ?? EMPTY_LETTER)[pledN ?? 1];
+  const pledgeCanMake = dv?.from === '당기DSD' && !!dv.pledges;
+  async function pledgeFile(): Promise<SendFile | null> {
+    const up = latest('pledge', fy);
+    if (up) return { name: nameOf('pledge', extOf(up.fileName)), bytes: await repBytes(up), type: '' };
+    if (!pledgeCanMake) return null;
+    return { name: nameOf('pledge', 'xlsx'), bytes: await buildPledgeXlsx(st?.fills.company || legalName(company), fyEnd, dv!.pledges!), type: XLSX };
+  }
+  async function downloadPledge() {
+    setBusy('pledge');
+    try { const f = await pledgeFile(); if (!f) throw new Error('당기 감사보고서 DSD 가 없어 만들 수 없습니다 — 회사에서 받은 명세서를 올려 주세요.'); save(f.bytes, f.name, f.type || 'application/octet-stream'); }
+    catch (e) { setErr(err(e, '만들지 못했습니다.')); } finally { setBusy(null); }
+  }
+  /** 미반영수정사항집계표 — 일반조서 8100A 에 미수정 왜곡표시가 없으면 이름 끝에 _NA */
+  const adjNa = !!mis?.m && misEmpty(mis.m);
   async function downloadFile(f: RepFile) { try { save(await repBytes(f), f.fileName, 'application/octet-stream'); } catch (e) { setErr(err(e, '내려받지 못했습니다.')); } }
 
   /** 보낼·묶을 파일 — 본문(완성본 있으면 그것, 없으면 지금 초안) · 금융기관 명세 · 올려 둔 별첨 파일 */
@@ -223,7 +248,11 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
     if (done && st?.finalAt) got.push({ name: nameOf('letter', 'docx'), bytes: await repBytes(done), type: DOCX });
     else { const r = build(false); got.push({ name: nameOf('letter', 'docx', '_초안'), bytes: await statementDocx(base!.docx, r.xml), type: DOCX }); }
     const b = await bankXlsx(); if (b) got.push({ name: nameOf('bank', 'xlsx'), bytes: b, type: XLSX });
-    for (const k of ['fs', 'rp', 'adj'] as RepKind[]) { const f = latest(k, fy); if (f) got.push({ name: nameOf(k, extOf(f.fileName)), bytes: await repBytes(f), type: '' }); }
+    if (pledgeMode === 'file') { const p = await pledgeFile(); if (p) got.push(p); }
+    for (const k of ['rp', 'adjNa', 'adjCo', 'fs'] as RepKind[]) {
+      const f = latest(k, fy);
+      if (f) got.push({ name: repFileName(k, company, fy, std, extOf(f.fileName), k === 'adjNa' && adjNa), bytes: await repBytes(f), type: '' });
+    }
     return got;
   }
   async function downloadAll() {
@@ -366,11 +395,14 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
           <b style={{ fontSize: 'var(--fs-2)' }}>본문 별첨</b>
           {base.attach.map((a) => (
             <label key={a.n} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }} title={a.title}>
-              <input type="checkbox" checked={attachOf(st)[a.n] !== false} onChange={(e) => void patchSt({ attach: { ...st.attach, [a.n]: e.target.checked } })} />
-              {a.n}. {a.title.replace(/명세서|내역서|목록.*$/, '').slice(0, 14)}{attachOf(st)[a.n] === false && <span style={{ color: 'var(--ink-4)' }}> (해당없음)</span>}
+              {a.n}. {a.title.replace(/명세서|내역서|목록.*$/, '').slice(0, 14)}
+              <select value={modeKey(attachOf(st)[a.n])} disabled={!canWrite} onChange={(e) => void patchSt({ attach: { ...st.attach, [a.n]: MODE_OF[e.target.value as ModeKey] } })}
+                style={{ width: 'auto', fontSize: 'var(--fs-1)', color: attachOf(st)[a.n] === false ? 'var(--ink-4)' : undefined }}>
+                <option value="in">확인서 안에</option><option value="file">따로 파일</option><option value="none">해당없음</option>
+              </select>
             </label>
           ))}
-          <span style={small}>빼면 그 별첨 쪽을 지우고 목록에 「해당사항 없음」.</span>
+          <span style={small}>따로 파일 = 그 쪽을 빼고 목록에 「별도 파일 첨부」(아래 별첨파일로) · 해당없음 = 쪽을 빼고 「해당사항 없음」.</span>
           <span style={{ ...small, flexBasis: '100%' }}>
             {misN != null && (!bookPath ? `별첨${misN} 미수정 왜곡표시: 일반조서 판이 없어 표를 빈칸으로 둡니다.`
               : !mis ? '일반조서 읽는 중…'
@@ -386,8 +418,8 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
                     {`별첨1 담보·채무보증 ← ${dv.from === '당기DSD' ? '당기' : '작년(전기)'} DSD `}
                     {!dv.pledges ? '— 담보·우발 주석이 없어 Word 에서 채웁니다.'
                       : dv.pledges.none ? `— 회사가 제공한 담보·보증이 없어(${dv.pledges.notes.join('·') || '제공받은 것만 있음'}) 기본은 「해당사항 없음」.`
-                        : dv.from === '당기DSD' ? `「${dv.pledges.notes.join('」·「')}」 의 문단·표 ${dv.pledges.pieces.length}개를 옮깁니다.`
-                          : `「${dv.pledges.notes.join('」·「')}」 에 있지만 작년 금액이라 비워 둡니다 — 당기 DSD 를 올리면 채웁니다.`}
+                        : dv.from === '당기DSD' ? `「${dv.pledges.notes.join('」·「')}」 의 문단·표 ${dv.pledges.pieces.length}개 — ${attachOf(st)[pledN ?? 1] === 'file' ? '「담보및지급보증명세서」 엑셀로 따로 만듭니다.' : '확인서 안 표 자리에 옮깁니다.'}`
+                          : `「${dv.pledges.notes.join('」·「')}」 에 있지만 작년 금액이라 쓰지 않습니다 — 회사에서 받은 명세서를 아래에 올리거나 당기 DSD 를 올리면 만듭니다.`}
                     <br />
                     {`별첨2 견질어음·수표 ← ${dv.bills.pieces.length ? `「${dv.bills.notes.join('」·「')}」${dv.from === '당기DSD' ? ' 를 옮깁니다.' : ' — 작년 것이라 당기 DSD 를 올리면 채웁니다.'}` : 'DSD 주석에 견질 언급이 없어 기본은 「해당사항 없음」.'}`}
                     <br />
@@ -395,7 +427,7 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
                       : dv.from === '당기DSD' ? `별첨4 특수관계자 ← 당기 DSD 「${dv.related.note}」: 목록 ${dv.related.list.rows.length}곳 · 거래 명세 표 ${dv.related.trade.filter((t) => t.kind === 't').length}개.`
                         : `별첨4 특수관계자 ← 작년(전기) DSD 「${dv.related.note}」: 목록 ${dv.related.list.rows.length}곳만 — 거래 명세서는 일반조서 3차에 당기 감사보고서 DSD 를 올리면 채웁니다.`}
                   </>}
-            <br />별첨5 의사록 ← 아래 「별첨5 의사록 목록」{st.fills.minutes?.length ? ` ${st.fills.minutes.length}건` : '(비어 있음)'}.
+            <br />별첨5 의사록 ← 아래 「별첨5 의사록 목록」{st.fills.minutes?.length ? ` ${st.fills.minutes.length}건` : '(비어 있음 — 기본은 「별도 파일 첨부」)'}.
           </span>
         </div>
       )}
@@ -416,8 +448,21 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
               <td style={cell}>{latest('bank', fy - 1) ? <span style={small}>{latest('bank', fy - 1)!.fileName}</span> : <span style={small}>—</span>}</td>
               <td style={cell}>{!!bankN && <button type="button" className="btn-sm" disabled={!!busy} onClick={() => void downloadBank()}>만들어 받기</button>}</td>
             </tr>
-            {([['fs', '재무제표·주석(날인용)', '심리 완료 뒤 최종본'], ['rp', '특수관계자 명세(엑셀 등)', '본문 별첨4 외에 따로 받을 때'], ['adj', '수정사항집계표', '미수정 왜곡표시 근거'], ['signed', '날인본(수령)', '올리면 수령완료']] as [RepKind, string, string][]).map(([k, label, hint]) => {
-              const cur = latest(k, fy); const prev = latest(k, fy - 1);
+            <tr>
+              <td style={cell}><b>담보 및 지급보증 명세</b><div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-4)' }}>별첨1 · 회사에서 받은 것을 올리면 그것으로</div></td>
+              <td style={cell}>{latest('pledge', fy)
+                ? <button type="button" onClick={() => void downloadFile(latest('pledge', fy)!)} style={{ background: 'none', border: 0, padding: 0, color: 'var(--good)', cursor: 'pointer', textAlign: 'left' }}>✓ {latest('pledge', fy)!.fileName}</button>
+                : pledgeMode === false ? <span style={{ color: 'var(--ink-4)' }}>해당없음</span>
+                  : pledgeCanMake ? <span>당기 DSD {dv!.pledges!.none ? '— 「해당사항 없음」 한 장' : `「${dv!.pledges!.notes.join('」·「')}」`}으로 만듭니다{pledgeMode !== 'file' && <span style={small}> (지금은 확인서 안에 — 묶음에는 안 넣음)</span>}</span>
+                    : <span style={{ color: 'var(--ink-4)' }}>없음 — 당기 DSD 가 없어 만들 수 없습니다</span>}</td>
+              <td style={cell}>{latest('pledge', fy - 1) ? <button type="button" onClick={() => void downloadFile(latest('pledge', fy - 1)!)} style={{ background: 'none', border: 0, padding: 0, color: 'var(--accent, #1b64be)', textDecoration: 'underline', cursor: 'pointer', fontSize: 'var(--fs-1)', textAlign: 'left' }}>{latest('pledge', fy - 1)!.fileName}</button> : <span style={small}>—</span>}</td>
+              <td style={cell}>
+                {(pledgeCanMake || latest('pledge', fy)) && <button type="button" className="btn-sm" disabled={!!busy} onClick={() => void downloadPledge()}>{busy === 'pledge' ? '…' : latest('pledge', fy) ? '받기' : '만들어 받기'}</button>}{' '}
+                {canWrite && <button type="button" className="btn-sm" disabled={!!busy} onClick={() => askUpload('pledge', fy)}>{busy === 'up-pledge' ? '…' : latest('pledge', fy) ? '다시 올리기' : '올리기'}</button>}
+              </td>
+            </tr>
+            {([['rp', '특수관계자 명세', '회사에서 받은 엑셀'], ['adjNa', '미반영 수정사항 집계표', adjNa ? '미수정 왜곡표시 없음 — 이름 끝에 _NA' : '미수정 왜곡표시(일반조서 8100A)'], ['adjCo', '회사제시 수정사항 집계표', '회사가 반영한 수정사항'], ['fs', '재무제표&주석(날인용)', '심리 완료 뒤 최종본 PDF'], ['signed', '날인본(수령)', '올리면 수령완료']] as [RepKind, string, string][]).map(([k, label, hint]) => {
+              const cur = latest(k, fy); const prev = latest(k, fy - 1) ?? (k === 'adjNa' || k === 'adjCo' ? latest('adj', fy - 1) : null);
               return (
                 <tr key={k}>
                   <td style={cell}><b>{label}</b><div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-4)' }}>{hint}</div></td>

@@ -10,6 +10,7 @@ import type { CheckInput } from './repAttachCheck';
 import { readPledges, readBills, type Pledges, type Bills, type Minute } from './repCollateral';
 import { readRelated, type Related } from './repRelated';
 import { listFiles, latestFile } from './gwpStageApi';
+import type { AttachMode } from './repStatement';
 
 const BUCKET = 'gwp';
 
@@ -165,7 +166,7 @@ export async function statementDocx(baseDocx: Uint8Array, xml: string): Promise<
 export interface LetterState {
   picks: Record<string, boolean>;
   extras: string[];
-  attach: Record<number, boolean>;
+  attach: Record<number, AttachMode>;
   fills: { company?: string; currency?: string; form?: StForm; /** 별첨5 의사록 목록 — 해마다 새로(내년으로 넘기지 않는다) */ minutes?: Minute[] };
   questionLine: boolean;
   finalAt: string | null;
@@ -179,7 +180,7 @@ export async function getLetterStates(fy: number, entityId: string): Promise<{ c
   if (error) throw new Error(error.message);
   const to = (r: Record<string, unknown>): LetterState => ({
     picks: (r.picks as Record<string, boolean>) ?? {}, extras: (r.extras as string[]) ?? [],
-    attach: (r.attach as Record<number, boolean>) ?? {}, fills: (r.fills as LetterState['fills']) ?? {},
+    attach: (r.attach as Record<number, AttachMode>) ?? {}, fills: (r.fills as LetterState['fills']) ?? {},
     questionLine: r.question_line === true, finalAt: (r.final_at as string) ?? null,
   });
   const rows = (data ?? []) as Record<string, unknown>[];

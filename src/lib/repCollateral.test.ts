@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readPledges, readBills, parseMinutes, minutesFromGrid, fillMinutesTable, normDate } from './repCollateral';
+import { readPledges, readBills, parseMinutes, minutesFromGrid, fillMinutesTable, normDate, buildPledgeXlsx } from './repCollateral';
 
 const doc = (notes: string) => `<DOCUMENT><SECTION-2><TITLE>주석</TITLE><P>1. 회사의 개요</P><P>개요입니다.</P>${notes}</SECTION-2></DOCUMENT>`;
 
@@ -90,4 +90,20 @@ test('별첨5 의사록 엑셀 — 머리줄 칸 이름으로(순서 달라도),
   ]);
   // 구분 칸이 없는 시트 — 시트 이름에서 받은 기본 구분
   assert.deepEqual(minutesFromGrid([['일자', '안건'], ['2026.05.02', '차입 승인']], '이사회').map((r) => `${r.kind}|${r.date}|${r.title}`), ['이사회|2026-05-02|차입 승인']);
+});
+
+test('별첨파일 담보및지급보증명세서 — 주석 문단·표 그대로, 없으면 해당사항 없음', async () => {
+  const mod = await import('exceljs');
+  const ExcelJS = ((mod as unknown as { default?: unknown }).default ?? mod) as typeof import('exceljs');
+  const load = async (b: Uint8Array) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(b.buffer as ArrayBuffer); return wb.worksheets[0]; };
+  const ws = await load(await buildPledgeXlsx('가나', '2026-12-31', readPledges(DSD)!));
+  const v = (r: number, c: number) => String(ws.getCell(r, c).value ?? '');
+  assert.equal(v(1, 1), '담보 및 지급보증 명세서');
+  assert.match(v(2, 1), /가나 · 2026\.12\.31 현재/);
+  assert.match(v(4, 1), /^\(1\) 보고기간종료일/);
+  assert.equal(v(5, 4), '(단위: 원)');
+  assert.deepEqual([v(6, 1), v(7, 1), v(7, 2)], ['담보제공자산', '재고자산', '18,900,000,000']);
+  assert.equal(ws.getCell(7, 2).alignment?.horizontal, 'right');
+  const none = await load(await buildPledgeXlsx('가나', '2026-12-31', { notes: [], pieces: [], none: true }));
+  assert.equal(String(none.getCell(4, 1).value), '해당사항 없음');
 });

@@ -6,6 +6,7 @@
 // 판정은 repStatement(실제로 만드는 쪽)와 같은 규칙 — 당기 DSD 일 때만 채우고, 제공한 담보·견질이 없으면 해당없음.
 import type { Pledges, Bills, Minute } from './repCollateral';
 import type { RpPiece } from './repRelated';
+import type { AttachMode } from './repStatement';
 
 export type DsdFrom = '당기DSD' | '전기DSD';
 export interface CheckInput {
@@ -13,7 +14,7 @@ export interface CheckInput {
   /** 사업연도 개시일 YYYY-MM-DD — 의사록 기간 확인 */ fyStart: string;
   dsd: { file: string; from: DsdFrom; pledges: Pledges | null; bills: Bills } | null;
   dsdErr?: string;
-  /** 카드에서 고른 별첨 넣기(없으면 기본) */ attach: Record<number, boolean>;
+  /** 카드에서 고른 별첨 넣기(없으면 기본) */ attach: Record<number, AttachMode>;
   minutes: Minute[];
   /** 완성본을 만든 날 */ finalAt: string | null;
 }
