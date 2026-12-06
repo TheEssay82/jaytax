@@ -303,8 +303,21 @@ function Shell() {
     // 청구서 작성은 처음 열 때만 새 청구서부터(열어 둔 탭이면 쓰던 것 그대로).
     if (id === 'wizard' && !alive.includes('wizard')) resetNew();
     if (tabFromUrl() === cur) noteHref();
+    pushTabHref(id);
     setCurTab(id);
     setReloadKey((k) => k + 1);
+  }
+
+  /**
+   * 옮겨 갈 탭의 주소를 **화면보다 먼저** 적는다(v3.112.1). 새로 그려지는 화면은 처음 그릴 때 주소에서
+   * 화면 안 위치(`&gwp=…`)를 읽는데, 주소를 아래 [cur] 효과에서야 바꾸면 아직 떠나온 탭의 주소라 위치를 못 읽는다.
+   * 새로고침 뒤 뒤에 있던 탭을 처음 누를 때 이 차이로 주소는 더그림인데 화면은 목록이었다(2026-12-06).
+   * 효과는 주소가 이미 그 탭을 가리키므로 쌓지 않고 덮어쓴다.
+   */
+  function pushTabHref(id: string) {
+    if (tabFromUrl() === id) return;
+    history.pushState({ jaytab: id }, '', hrefOf(id) ?? tabHref(id));
+    noteHref();
   }
 
   /** 지금 화면을 메뉴로 다시 누름 — 그 탭만 처음부터 새로 연다(화면 안 위치를 뗀 주소를 한 칸 쌓는다). */
@@ -338,6 +351,7 @@ function Shell() {
     delete lastUsed.current[id];
     if (id === cur) {
       const next = shown.filter((t) => t !== id)[Math.min(i, shown.length - 2)] ?? 'home';
+      pushTabHref(next);
       setCurTab(next);
       setReloadKey((k) => k + 1);
     }
@@ -346,6 +360,7 @@ function Shell() {
   /** 화면 안에서 다른 화면으로 넘김(청구서 목록 → 작성) — 넘긴 쪽이 이미 상태를 채워 두므로 새로 비우지 않는다. */
   function switchTo(id: string) {
     if (tabFromUrl() === cur) noteHref();
+    pushTabHref(id);
     setCurTab(id);
     setReloadKey((k) => k + 1);
   }

@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.112.1',
+    date: '2026-12-06',
+    title: '탭 줄 — 새로고침 뒤에도 뒤에 있던 탭이 보던 자리로',
+    highlights: [
+      '새로고침(F5) 뒤 뒤에 있던 탭을 누르면 그 탭이 마지막에 보던 자리(고른 회사·단계)로 열립니다. 전에는 그 화면의 처음으로 돌아갔습니다. 브라우저 창을 닫으면 함께 지워집니다.',
+    ],
+  },
+  {
     version: '3.112.0',
     date: '2026-12-06',
     title: '앱 안 탭 줄 — 메뉴를 탭으로 나란히',
