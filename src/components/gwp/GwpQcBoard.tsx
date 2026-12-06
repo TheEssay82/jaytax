@@ -7,7 +7,7 @@ import {
   uploadQcFile, listQcFiles, listQcRows, setQcRowEngagement, setQcRowOverride, latestCatalogs, listBasis, listLobby, setLobbyUploaded, fillQcFile, listEngLite,
   type QcFile, type QcRowRec, type LobbyRec, type EngLite,
 } from '../../lib/gwpQcApi';
-import { judge, exportText, codesIn, type Cell, type QcColumn } from '../../lib/gwpQc';
+import { judge, exportText, codesIn, yearEndSummary, type Cell, type QcColumn } from '../../lib/gwpQc';
 import type { Catalog } from '../../lib/gwpCatalog';
 
 const COLUMNS: QcColumn[] = [
@@ -41,6 +41,8 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
   const { profileName } = useAuth();
   // 내 담당만(사용자 2026-12-05) — 품질관리실 파일의 「책임」 회계사가 나인 줄. null = 아직 안 고름(내 줄이 있으면 켬).
   const [mineOnly, setMineOnly] = useState<boolean | null>(null);
+  // 판 — 중간단계(1차 계획·2000번대·Audit Lobby 1차) | 기말단계(판 전체·3차 확정·Audit Lobby 3차). 사용자 2026-12-06.
+  const [phase, setPhase] = useState<'mid' | 'end'>('mid');
   const file = files.find((f) => f.partner === partner) ?? null;
 
   async function load() {
@@ -60,7 +62,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [fy, partner]);
 
-  const lobbyOf = (id: string | null) => (id ? lobby.find((l) => l.engagementId === id && l.stage === 1) ?? null : null);
+  const lobbyOf = (id: string | null, stage: 1 | 3 = 1) => (id ? lobby.find((l) => l.engagementId === id && l.stage === stage) ?? null : null);
   const table = useMemo(() => rows.map((r) => {
     const c = r.engagementId ? cats.get(r.engagementId) ?? null : null;
     const lb = lobbyOf(r.engagementId);
@@ -68,10 +70,22 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
     return { r, c, lb, cells, done: cells.every((x) => x.mark === 'O' || x.mark === '해당없음') };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [rows, cats, lobby]);
-  const doneN = table.filter((t) => t.done).length;
-  const mine = table.filter((t) => !!profileName && t.r.cpa === profileName);
+  // 기말단계 — 기말에는 판 전체가 새로 올라가므로 조서별 칸 대신 판 하나를 센다. 완료 = 3차 확정 + Audit Lobby 3차 올림.
+  const endTable = useMemo(() => rows.map((r) => {
+    const c = r.engagementId ? cats.get(r.engagementId) ?? null : null;
+    const lb = lobbyOf(r.engagementId, 3);
+    const conf = !!r.engagementId && !!prog.get(r.engagementId)?.confirmed.includes(3);
+    const left = !r.engagementId ? ['JAYTAX 작업 건'] : [conf ? '' : '3차 확정', lb?.uploadedOn ? '' : 'Lobby 올림'].filter(Boolean);
+    return { r, c, lb, conf, sum: yearEndSummary(c?.catalog ?? null), left, done: left.length === 0 };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [rows, cats, lobby, prog]);
+  const cur: { r: QcRowRec; done: boolean }[] = phase === 'mid' ? table : endTable;
+  const doneN = cur.filter((t) => t.done).length;
+  const mineOf = <T extends { r: QcRowRec }>(xs: T[]) => xs.filter((t) => !!profileName && t.r.cpa === profileName);
+  const mine = mineOf(cur);
   const mineOn = (mineOnly ?? mine.length > 0) && mine.length > 0;
-  const shown = mineOn ? mine : table;                       // 화면만 거른다 — 「결과 채워 내려받기」는 늘 담당이사 전체 줄
+  const shown = mineOn ? mineOf(table) : table;               // 화면만 거른다 — 「결과 채워 내려받기」는 늘 담당이사 전체 줄
+  const shownEnd = mineOn ? mineOf(endTable) : endTable;
 
   async function onUpload(f: File | undefined) {
     if (!f) return;
@@ -92,9 +106,9 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
       setMsg(`${name} — 「O」(작성+Audit Lobby 업로드)·「해당없음」만 적었습니다. 나머지 칸과 비고는 확인해 채운 뒤 품질관리실에 내세요.`);
     } catch (x) { setErr(x instanceof Error ? x.message : '내려받지 못했습니다.'); } finally { setBusy(''); }
   }
-  async function toggleUp(id: string, on: boolean, date?: string) {
+  async function toggleUp(id: string, on: boolean, date?: string, stage: 1 | 3 = 1) {
     setBusy(`lb:${id}`); setErr(null);
-    try { await setLobbyUploaded(id, 1, on ? date ?? today() : null); setLobby(await listLobby(rows.map((r) => r.engagementId).filter((x): x is string => !!x))); }
+    try { await setLobbyUploaded(id, stage, on ? date ?? today() : null); setLobby(await listLobby(rows.map((r) => r.engagementId).filter((x): x is string => !!x))); }
     catch (x) { setErr(x instanceof Error ? x.message : '저장하지 못했습니다.'); } finally { setBusy(''); }
   }
   /** 「없음」 칸을 눌러 별도 파일(docx)로 갈음 — 다시 누르면 해제. */
@@ -113,7 +127,22 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
 
   return (
     <div className="card">
-      <div className="chdr">품질관리실 진행 — 계획조서 <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>— 2000번대까지 필수 조서 작성 + Audit Lobby 업로드(품질관리실 확인, FY{fy} 기한 {fy + 1}-01-20)</span></div>
+      <div className="chdr" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <span>품질관리실 진행</span>
+        <span style={{ display: 'inline-flex', border: '1px solid var(--navy)', borderRadius: 999, overflow: 'hidden' }}>
+          {([['mid', '중간단계 · 계획조서'], ['end', '기말단계 · 판 전체']] as const).map(([v, t]) => (
+            <button key={v} onClick={() => setPhase(v)} style={{
+              cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)', border: 0, padding: '3px 12px',
+              background: phase === v ? 'var(--navy)' : '#fff', color: phase === v ? '#fff' : 'var(--ink-2)', fontWeight: phase === v ? 700 : 400,
+            }}>{t}</button>
+          ))}
+        </span>
+        <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>
+          {phase === 'mid'
+            ? <>— 2000번대까지 필수 조서 작성 + Audit Lobby 업로드(품질관리실 확인, FY{fy} 기한 {fy + 1}-01-20)</>
+            : <>— 기말에는 일반조서 판 전체를 손봐 다시 올립니다: 3차 기말 완료 확정 + Audit Lobby 3차 업로드</>}
+        </span>
+      </div>
       {err && <div className="alert-w">{err}</div>}
       {msg && <div className="alert-s" style={{ fontSize: 'var(--fs-2)' }}>{msg}</div>}
       <div className="sbar">
@@ -124,7 +153,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
         {file && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{file.fileName} · {file.createdAt.slice(0, 10)}</span>}
         {mine.length > 0 && (
           <span style={{ display: 'inline-flex', border: '1px solid var(--navy)', borderRadius: 999, overflow: 'hidden' }} title="내 담당 = 품질관리실 파일의 「책임」 칸이 나인 회사">
-            {([[true, `👤 내 담당 ${mine.length}`], [false, `모두 ${table.length}`]] as const).map(([v, t]) => (
+            {([[true, `👤 내 담당 ${mine.length}`], [false, `모두 ${cur.length}`]] as const).map(([v, t]) => (
               <button key={String(v)} onClick={() => setMineOnly(v)} style={{
                 cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)', border: 0, padding: '2px 11px',
                 background: mineOn === v ? 'var(--navy)' : '#fff', color: mineOn === v ? '#fff' : 'var(--ink-2)', fontWeight: mineOn === v ? 700 : 400,
@@ -142,11 +171,65 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
               <input type="file" accept=".xlsx" style={{ display: 'none' }} onChange={(e) => { void onUpload(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
           )}
-          <button className="btn-sm btn-p" disabled={!file || !!busy} onClick={() => void onExport()}>{busy === 'ex' ? '채우는 중…' : '⬇ 결과 채워 내려받기'}</button>
+          {phase === 'mid' && <button className="btn-sm btn-p" disabled={!file || !!busy} onClick={() => void onExport()}>{busy === 'ex' ? '채우는 중…' : '⬇ 결과 채워 내려받기'}</button>}
         </span>
       </div>
       {!file ? (
         <div style={{ padding: 16, color: 'var(--ink-3)' }}>품질관리실 메일의 확인 파일을 「품질관리실 파일 올리기」로 올리면 담당이사 <b>{partner}</b>의 회사가 여기 줄로 나옵니다.</div>
+      ) : phase === 'end' ? (
+        <div className="tbl-wide">
+          <table className="tbl" style={{ fontSize: 'var(--fs-1)' }}>
+            <thead><tr style={{ background: 'var(--surface-2)' }}>
+              <th>거래처</th><th style={{ width: 60 }}>책임</th><th style={{ width: 70 }}>조서 기준</th><th style={{ width: 90 }}>판 · 단계</th>
+              <th style={{ width: 70, textAlign: 'center' }}>조서 시트</th>
+              <th style={{ width: 200, textAlign: 'center' }} title="시트 탭 색 — 초록 확인·새로 넣을 것 없음 · 노랑 수정함 · 빨강(색 없음) 손 안 댐">탭 색<div style={{ fontWeight: 400, fontSize: 'var(--fs-0)', color: 'var(--ink-3)' }}>초록 확인 · 노랑 수정 · 빨강 손 안 댐</div></th>
+              <th style={{ width: 80, textAlign: 'center' }} title="조서목록 작성일이 찍힌 시트">작성일</th>
+              <th style={{ width: 80, textAlign: 'center' }}>3차 확정</th>
+              <th style={{ width: 150 }}>Audit Lobby(기말)</th>
+            </tr></thead>
+            <tbody>
+              {shownEnd.map(({ r, c, lb, conf, sum, left, done }) => (
+                <tr key={r.id} className={done ? 'qc-done' : undefined}>
+                  <td>
+                    <b>{r.clientName}</b> <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-0)' }}>{r.detail}</span>
+                    {done ? <span className="qc-badge qc-badge-done">✓ 완료</span> : <span className="qc-badge qc-badge-left">남은 {left.join(' · ')}</span>}
+                  </td>
+                  <td>{r.cpa}</td>
+                  <td style={{ fontSize: 'var(--fs-0)' }}>{r.engagementId ? (basis.get(r.engagementId) ?? '세팅 전').replace('감사기준', '').replace('회계기준', '') : '—'}</td>
+                  <td style={{ fontSize: 'var(--fs-0)' }}>{c ? `v${c.version}` : '—'}{r.engagementId ? ' ' + [1, 2, 3].map((n) => prog.get(r.engagementId!)?.confirmed.includes(n) ? `${n}차✓` : '').filter(Boolean).join(' ') : ''}</td>
+                  <td style={{ textAlign: 'center' }}>{sum ? sum.papers : '—'}</td>
+                  <td style={{ textAlign: 'center' }}>
+                    {sum ? (
+                      <span style={{ display: 'inline-flex', gap: 4 }}>
+                        <span className="qc-tone" style={{ background: 'var(--good-bg)', color: 'var(--good)' }} title="초록 — 확인·새로 넣을 것 없음">초 {sum.green}</span>
+                        <span className="qc-tone" style={{ background: '#FEF9C3', color: '#854D0E' }} title="노랑 — 수정함">노 {sum.yellow}</span>
+                        <span className="qc-tone" style={{ background: sum.red ? 'var(--bad-bg)' : '#F3F4F6', color: sum.red ? 'var(--bad)' : 'var(--ink-4)' }} title="빨강·색 없음 — 손 안 댐">빨 {sum.red}</span>
+                      </span>
+                    ) : <span style={{ color: 'var(--ink-4)' }}>—</span>}
+                  </td>
+                  <td style={{ textAlign: 'center', fontSize: 'var(--fs-0)' }}>{sum ? `${sum.dated} / ${sum.papers}` : '—'}</td>
+                  <td style={{ textAlign: 'center' }}>{r.engagementId ? (conf ? <b style={{ color: 'var(--good)' }}>✓</b> : <span style={{ color: 'var(--ink-4)' }}>—</span>) : '—'}</td>
+                  <td style={{ fontSize: 'var(--fs-0)' }}>
+                    {lb?.downloadedVersion && <div style={{ color: 'var(--ink-3)' }}>내려받음 v{lb.downloadedVersion} · {lb.downloadedAt?.slice(5, 10)}</div>}
+                    {r.engagementId ? (
+                      <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <input type="checkbox" checked={!!lb?.uploadedOn} disabled={!canWrite || busy === `lb:${r.engagementId}`}
+                          onChange={(e) => void toggleUp(r.engagementId!, e.target.checked, undefined, 3)} />
+                        {lb?.uploadedOn ? <input type="date" value={lb.uploadedOn} disabled={!canWrite} style={{ fontSize: 'var(--fs-0)' }}
+                          onChange={(e) => void toggleUp(r.engagementId!, true, e.target.value, 3)} /> : '올림 완료'}
+                      </label>
+                    ) : <span style={{ color: 'var(--ink-4)' }}>JAYTAX 밖</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.7 }}>
+            기말에는 중간에 올린 조서도 고칠 곳이 많아 <b>판 전체</b>를 다시 올립니다. 그래서 조서별 칸 대신 최신 판 하나를 셉니다 —
+            조서 시트(보이는 것) · 탭 색(손 안 댄 빨강이 0 이 될 때까지) · 조서목록 작성일 · 3차 기말 완료 확정 · Audit Lobby 3차 「올림 완료」.
+            <b style={{ color: 'var(--good)' }}> ✓ 완료</b> = 3차 확정 + Audit Lobby 올림. 회사 목록은 중간단계 품질관리실 파일 그대로입니다.
+          </div>
+        </div>
       ) : (
         <div className="tbl-wide">
           <table className="tbl" style={{ fontSize: 'var(--fs-1)' }}>

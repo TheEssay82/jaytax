@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseQc, judge, clientKey, codesIn, colLetter, exportText } from './gwpQc.ts';
+import { parseQc, judge, clientKey, codesIn, colLetter, exportText, yearEndSummary } from './gwpQc.ts';
 import type { Catalog } from './gwpCatalog.ts';
 
 const rows: unknown[][] = [
@@ -50,4 +50,19 @@ test('갈음 — 2110-1 을 별도 파일(docx)로 올리는 회사는 시트가
   assert.equal(judge(col, cat, true).mark, '없음');
   assert.deepEqual(judge(col, cat, true, { '2110-1': 'docx' }), { mark: 'O', note: '2110-1 별도 파일(docx)로 갈음' });
   assert.equal(judge(col, cat, false, { '2110-1': 'docx' }).mark, '작성완료');
+});
+
+test('기말단계 — 판 전체를 센다: 보이는 조서 시트·탭 색·작성일', () => {
+  const cat = {
+    sheets: [
+      { name: '2110-2', code: '2110-2', kind: 'paper', hidden: false, tab: 'FF00B050' },
+      { name: '2511', code: '2511', kind: 'paper', hidden: false, tab: 'FFFFFF00' },
+      { name: '2512', code: '2512', kind: 'paper', hidden: false },
+      { name: '5100', code: '5100', kind: 'paper', hidden: true, tab: 'FF00B050' },
+      { name: '조서목록', code: null, kind: 'index', hidden: false },
+    ],
+    index: [{ row: 16, code: '2110-2', date: '2027-02-10' }, { row: 22, code: '2511', date: '2027-02-11' }],
+  } as unknown as Catalog;
+  assert.deepEqual(yearEndSummary(cat), { papers: 3, green: 1, yellow: 1, red: 1, dated: 3 });   // 2512 는 2511 줄 작성일, 숨은 5100 은 안 셈
+  assert.equal(yearEndSummary(null), null);
 });

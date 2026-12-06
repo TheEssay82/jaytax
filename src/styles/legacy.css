@@ -128,6 +128,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--navy);box-shadow:0 0 
 .qc-badge{display:inline-block;margin-left:6px;padding:0 6px;border-radius:9px;font-size:var(--fs-0);font-weight:700;vertical-align:1px}
 .qc-badge-done{background:var(--good);color:#fff}
 .qc-badge-left{background:#FFF4E5;color:#9A3412;border:1px solid #FED7AA}
+.qc-tone{display:inline-block;min-width:34px;padding:1px 5px;border-radius:6px;font-weight:700;font-size:var(--fs-0)}
 .tbl .tot td{background:var(--surface-3);font-weight:700}
 .cl-row{display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--rule);border-radius:8px;cursor:pointer;background:#fff;margin-bottom:5px}
 .cl-row:hover{background:var(--bg);border-color:var(--navy)}

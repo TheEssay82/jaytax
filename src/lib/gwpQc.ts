@@ -6,6 +6,7 @@
 // 둘 다 됐을 때만 「O」 — 품질관리실 열 머리가 「수행조서화 및 오딧로비 업로드 확인」이다.
 import type { Catalog } from './gwpCatalog';
 import { indexRowResolver } from './gwpRoll';
+import { tabStateOf } from './xlsxMark';
 
 export interface QcColumn { col: number; label: string; codes: string[]; text: string }
 export interface QcRow { rowNo: number; contractNo: string; clientName: string; detail: string; periodFrom: string; periodTo: string; partner: string; cpa: string }
@@ -86,6 +87,27 @@ export function judge(col: QcColumn, cat: Catalog | null, uploaded: boolean, ove
   const note = [undated.length ? `작성일 없음: ${undated.join('·')}` : '', missing.length ? `시트 없음: ${missing.join('·')}` : ''].filter(Boolean).join(' / ');
   if (undated.length) return { mark: '작성중', note };
   return { mark: uploaded ? 'O' : '작성완료', note: uploaded ? note : [note, 'Audit Lobby 업로드 전'].filter(Boolean).join(' / ') };
+}
+
+/**
+ * 기말단계 판(사용자 2026-12-06) — 기말에는 일반조서 **판 전체**가 새로 올라가므로 조서별 칸 대신 판 하나를 센다.
+ *  · papers — 보이는 조서 시트 수
+ *  · green/yellow/red — 시트 탭 색(초록 확인 · 노랑 수정함 · 빨강·색 없음 = 손 안 댐)
+ *  · dated — 조서목록 작성일이 찍힌 시트(부모 줄 작성일을 따름 — judge 와 같은 규칙)
+ */
+export interface YearEndSummary { papers: number; green: number; yellow: number; red: number; dated: number }
+export function yearEndSummary(cat: Catalog | null): YearEndSummary | null {
+  if (!cat) return null;
+  const shown = cat.sheets.filter((x) => !x.hidden && x.kind === 'paper');
+  const rowFor = indexRowResolver(cat);
+  const dated = (code: string) => { const row = rowFor(code); return !!row && cat.index.some((r) => r.row === row && !!r.date); };
+  let green = 0, yellow = 0, red = 0, d = 0;
+  for (const x of shown) {
+    const t = tabStateOf(x.tab);
+    if (t === 'green') green++; else if (t === 'yellow') yellow++; else red++;
+    if (x.code && dated(base(x.code))) d++;
+  }
+  return { papers: shown.length, green, yellow, red, dated: d };
 }
 
 /** 품질관리실 파일에 쓸 글 — 「O」·「해당없음」만 적고 나머지는 비운다(사람이 확인할 것). */
