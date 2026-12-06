@@ -97,6 +97,33 @@ test('만들기 — 값 채우기 · 고른 것만 · 번호 다시 · 안내 �
   assert.ok(r.xml.includes('<w:sectPr>'), '쪽 설정은 남는다');
 });
 
+test('본문이 가리키는 별첨 — 해당사항 없음이면 그 문장·괄호를 빼고, 따로 파일이면 둔다', () => {
+  const cite = XML.replace('로 결정하였습니다.', '로 결정하였습니다. 미수정된 왜곡표시의 목록은 별첨2에 첨부되었습니다.');
+  const b = parseStatement(cite);
+  const t3 = (attach: Record<number, boolean | 'file'>) => {
+    const r = buildStatement(b, { fills: FILLS, picks: {}, attach, extras: [], final: true });
+    const t = texts(r.xml);
+    return { item: t.find((x) => /기능통화/.test(x))!, access: t.find((x) => /모든 정보에 대한 접근/.test(x))!, checks: r.checks.join('\n') };
+  };
+  const none = t3({ 2: false, 5: false });
+  assert.equal(none.item, '3. 우리는 영업활동이 이루어지는 주된 경제 환경을 고려하여 기능통화를 한국원화로 결정하였습니다.');
+  assert.equal(none.access, '● 모든 정보에 대한 접근');
+  assert.match(none.checks, /가리키던 말 2곳을 고쳤습니다/);
+  // 「별첨1과 2」 — 하나만 남으면 그것만, 둘 다 없으면 괄호째 · 「…의 항목을 제외하고는」 은 그 말만
+  const two = XML.replace('로 결정하였습니다.', '로 결정하였습니다. 재무제표에 대해 별첨1과 2의 항목을 제외하고는 담보로 제공된 자산이 없습니다.').replace('● 모든 정보에 대한 접근 (의사록 목록 - 별첨5) (*1)', '● 지급보증(별첨1과 2로 첨부)');
+  const b2 = parseStatement(two);
+  const tx = (attach: Record<number, boolean | 'file'>) => texts(buildStatement(b2, { fills: FILLS, picks: {}, attach, extras: [], final: true }).xml);
+  const one = tx({ 2: false });
+  assert.ok(one.includes('● 지급보증(별첨1로 첨부)'));
+  assert.ok(one.some((x) => x.endsWith('재무제표에 대해 별첨1의 항목을 제외하고는 담보로 제공된 자산이 없습니다.')));
+  const zero = tx({ 1: false, 2: false });
+  assert.ok(zero.includes('● 지급보증'));
+  assert.ok(zero.some((x) => x.endsWith('결정하였습니다. 재무제표에 대해 담보로 제공된 자산이 없습니다.')));
+  const file = t3({ 2: 'file', 5: 'file' });
+  assert.match(file.item, /목록은 별첨2에 첨부되었습니다\.$/);
+  assert.equal(file.access, '● 모든 정보에 대한 접근 (의사록 목록 - 별첨5)');
+});
+
 test('별첨 따로 파일 — 쪽은 빼고 목록 줄에 「별도 파일 첨부」', () => {
   const b = parseStatement(XML);
   const t = texts(buildStatement(b, { fills: FILLS, picks: {}, attach: { 1: 'file' }, extras: [], final: true }).xml);

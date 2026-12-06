@@ -288,6 +288,38 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     // 쪽 나눔이 앞 문단에 있으면 빈 쪽이 남는다 — 바로 앞의 빈 쪽나눔 문단도 뺀다
     if (s.i > 0 && /<w:br w:type="page"\/>/.test(base.els[s.i - 1].xml) && !texts[s.i - 1].trim()) drop.add(s.i - 1);
   }
+  // 본문에서 그 별첨을 가리키는 말 — 해당사항 없음이면 「…목록은 별첨3에 첨부되었습니다.」 문장과 「(의사록 목록 - 별첨5)」 괄호를 뺀다
+  // (따로 파일이면 별첨은 그대로 있으니 둔다)
+  let citeDrop = 0;
+  for (let i = 0; i < base.mainEnd; i++) {
+    const t = texts[i];
+    if (!t || drop.has(i) || !/별\s*첨\s*[1-9]/.test(t)) continue;
+    const eds: Edit[] = [];
+    for (const m of t.matchAll(/별\s*첨\s*([1-9])(?:\s*[과와및,]\s*([1-9]))?/g)) {
+      const nums = [m[1], m[2]].filter(Boolean).map(Number);
+      const kept = nums.filter((n) => o.attach[n] !== false);
+      if (kept.length === nums.length) continue;
+      const at = m.index!;
+      if (kept.length) { eds.push({ start: at, end: at + m[0].length, text: `별첨${kept[0]}` }); continue; }   // 「별첨1과 2」 중 하나만 남으면 그것만
+      const clause = /^\s*의\s*항목을\s*제외하고는\s*/.exec(t.slice(at + m[0].length));   // 「별첨1과 2의 항목을 제외하고는」 → 그 말만 뺀다
+      if (clause) { eds.push({ start: at, end: at + m[0].length + clause[0].length, text: '' }); continue; }
+      const po = t.lastIndexOf('(', at); const pc = t.indexOf(')', at);
+      if (po >= 0 && pc > at && !t.slice(po + 1, at).includes(')')) {   // 괄호 안 — 괄호째(앞 칸 하나도)
+        const st = po > 0 && t[po - 1] === ' ' ? po - 1 : po;
+        eds.push({ start: st, end: pc + 1, text: '' });
+      } else {                                                           // 문장째 — 앞 마침표 뒤부터 이 문장 마침표(뒤 칸)까지
+        const st = Math.max(t.lastIndexOf('.', at) + 1, 0);
+        const dot = t.indexOf('.', at);
+        let en = dot < 0 ? t.length : dot + 1;
+        while (en < t.length && t[en] === ' ') en++;
+        if (!t.slice(0, st).replace(/^\s*\d+\.\s*/, '').trim()) continue;   // 항목 첫 문장이면(번호 뒤 바로) 문장을 지우지 않는다
+        eds.push({ start: st, end: en, text: '' });
+      }
+    }
+    const uniq = eds.filter((e, k) => !eds.some((x, j) => j < k && x.start < e.end && e.start < x.end));
+    if (uniq.length) { add(i, uniq); citeDrop += uniq.length; }
+  }
+  if (citeDrop) checks.push(`본문에서 「해당사항 없음」 별첨을 가리키던 말 ${citeDrop}곳을 고쳤습니다(예: 「미수정된 왜곡표시의 목록은 별첨3에 첨부되었습니다.」 문장 빼기 · 「별첨1과 2」 → 「별첨1」).`);
   for (const at of base.attach) {
     if (inPage(at.n)) continue;
     const i = texts.findIndex((t, j) => j > base.mainEnd && new RegExp(`^\\s*(?:별\\s*첨\\s*:\\s*)?${at.n}\\.\\s*`).test(t) && t.includes(at.title.slice(0, 6)));
