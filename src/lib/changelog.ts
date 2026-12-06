@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.111.2',
+    date: '2026-12-06',
+    title: '정산표 관리 — 이월을 마친 회사에는 말풍선 안 띄움',
+    highlights: [
+      '이미 중간 정산표를 만든 회사(「중간 이월 ✓」)는 중간 이월 칸을 다시 열어도 1/5 「작년 정산표를 고르세요」 말풍선이 뜨지 않습니다. 이월 전 회사는 그대로 안내합니다.',
+    ],
+  },
+  {
     version: '3.111.1',
     date: '2026-12-06',
     title: '말풍선 — 화면을 가리지 않게 · 접기',

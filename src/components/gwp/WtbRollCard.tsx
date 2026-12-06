@@ -282,7 +282,9 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
   const box = { padding: '8px 10px', borderRadius: 8, background: 'var(--surface-2)', marginTop: 8 } as const;
   // 말풍선 단계 안내 — 같은 해 반기 정산표 흐름(인코어). 한 번에 하나만, 마치면 다음 것(사용자 2026-11-28).
   //   작년 정산표가 자료함에 없을 때(반기 정산표를 골라야 할 수 있음)부터 띄우고, 반기 갈래가 꺼지면 걷는다.
-  const tourOn = !end && (half || (!prior && !loadingPrior));
+  //   이미 이 건의 중간 정산표를 만든 회사(이월 마침)는 띄우지 않는다(2026-12-06 — 인코어 「중간 이월 ✓」인데 1/5 가 다시 떴다).
+  const midDone = saved.some((f) => /_중간_/.test(f.fileName));
+  const tourOn = !end && !midDone && (half || (!prior && !loadingPrior));
   const coach = useCoach('wtb-half', [
     { id: 'pick', done: !!prior },
     { id: 'fs', done: srcs.length > 0 },
