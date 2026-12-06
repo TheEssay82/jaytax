@@ -1,5 +1,6 @@
 // ⑤ 계획조서 진행 — 담당이사 회사마다 2000번대까지의 필수 조서 작성과 Audit Lobby 업로드를 한 표로(사용자 2026-12-02).
-// 회사 목록 = 품질관리실 「감사필수절차수행및조서화확인_담당이사명.xlsx」의 그 담당이사 줄. 같은 양식에 결과를 채워 내려받는다.
+// Audit Lobby 진행(옛 이름 「품질관리실 진행」, 사용자 2026-12-06 「그냥 AUDIT LOBBY 용 회사 진행상황」) — 외감·상장만.
+// 회사 목록 = 담당이사별 확인 파일 「감사필수절차수행및조서화확인_담당이사명.xlsx」의 그 담당이사 줄. 같은 양식에 결과를 채워 내려받는다.
 import { useEffect, useMemo, useState } from 'react';
 import { listProgress } from '../../lib/gwpStageApi';
 import { useAuth } from '../../context/AuthContext';
@@ -39,7 +40,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const { profileName } = useAuth();
-  // 내 담당만(사용자 2026-12-05) — 품질관리실 파일의 「책임」 회계사가 나인 줄. null = 아직 안 고름(내 줄이 있으면 켬).
+  // 내 담당만(사용자 2026-12-05) — 확인 파일의 「책임」 회계사가 나인 줄. null = 아직 안 고름(내 줄이 있으면 켬).
   const [mineOnly, setMineOnly] = useState<boolean | null>(null);
   // 판 — 중간단계(1차 계획·2000번대·Audit Lobby 1차) | 기말단계(판 전체·3차 확정·Audit Lobby 3차). 사용자 2026-12-06.
   const [phase, setPhase] = useState<'mid' | 'end'>('mid');
@@ -103,7 +104,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
       const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMsg(`${name} — 「O」(작성+Audit Lobby 업로드)·「해당없음」만 적었습니다. 나머지 칸과 비고는 확인해 채운 뒤 품질관리실에 내세요.`);
+      setMsg(`${name} — 「O」(작성+Audit Lobby 업로드)·「해당없음」만 적었습니다. 나머지 칸과 비고는 확인해 채운 뒤 제출하세요.`);
     } catch (x) { setErr(x instanceof Error ? x.message : '내려받지 못했습니다.'); } finally { setBusy(''); }
   }
   async function toggleUp(id: string, on: boolean, date?: string, stage: 1 | 3 = 1) {
@@ -128,7 +129,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
   return (
     <div className="card">
       <div className="chdr" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <span>품질관리실 진행</span>
+        <span>Audit Lobby 진행</span>
         <span style={{ display: 'inline-flex', border: '1px solid var(--navy)', borderRadius: 999, overflow: 'hidden' }}>
           {([['mid', '중간단계 · 계획조서'], ['end', '기말단계 · 판 전체']] as const).map(([v, t]) => (
             <button key={v} onClick={() => setPhase(v)} style={{
@@ -139,7 +140,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
         </span>
         <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>
           {phase === 'mid'
-            ? <>— 2000번대까지 필수 조서 작성 + Audit Lobby 업로드(품질관리실 확인, FY{fy} 기한 {fy + 1}-01-20)</>
+            ? <>— 외감·상장 회사의 2000번대 필수 조서 작성 + Audit Lobby 업로드(FY{fy} 기한 {fy + 1}-01-20)</>
             : <>— 기말에는 일반조서 판 전체를 손봐 다시 올립니다: 3차 기말 완료 확정 + Audit Lobby 3차 업로드</>}
         </span>
       </div>
@@ -152,7 +153,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
         </select>
         {file && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{file.fileName} · {file.createdAt.slice(0, 10)}</span>}
         {mine.length > 0 && (
-          <span style={{ display: 'inline-flex', border: '1px solid var(--navy)', borderRadius: 999, overflow: 'hidden' }} title="내 담당 = 품질관리실 파일의 「책임」 칸이 나인 회사">
+          <span style={{ display: 'inline-flex', border: '1px solid var(--navy)', borderRadius: 999, overflow: 'hidden' }} title="내 담당 = 확인 파일의 「책임」 칸이 나인 회사">
             {([[true, `👤 내 담당 ${mine.length}`], [false, `모두 ${cur.length}`]] as const).map(([v, t]) => (
               <button key={String(v)} onClick={() => setMineOnly(v)} style={{
                 cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)', border: 0, padding: '2px 11px',
@@ -166,8 +167,8 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
         </span>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
           {canWrite && (
-            <label className="btn-sm" style={{ cursor: 'pointer' }} title="품질관리실 메일의 「감사필수절차수행및조서화확인_담당이사명.xlsx」">
-              {busy === 'up' ? '올리는 중…' : '품질관리실 파일 올리기'}
+            <label className="btn-sm" style={{ cursor: 'pointer' }} title="메일로 받은 「감사필수절차수행및조서화확인_담당이사명.xlsx」">
+              {busy === 'up' ? '올리는 중…' : '확인 파일 올리기'}
               <input type="file" accept=".xlsx" style={{ display: 'none' }} onChange={(e) => { void onUpload(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
           )}
@@ -175,7 +176,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
         </span>
       </div>
       {!file ? (
-        <div style={{ padding: 16, color: 'var(--ink-3)' }}>품질관리실 메일의 확인 파일을 「품질관리실 파일 올리기」로 올리면 담당이사 <b>{partner}</b>의 회사가 여기 줄로 나옵니다.</div>
+        <div style={{ padding: 16, color: 'var(--ink-3)' }}>메일로 받은 확인 파일(감사필수절차수행및조서화확인)을 「확인 파일 올리기」로 올리면 담당이사 <b>{partner}</b>의 회사가 여기 줄로 나옵니다.</div>
       ) : phase === 'end' ? (
         <div className="tbl-wide">
           <table className="tbl" style={{ fontSize: 'var(--fs-1)' }}>
@@ -229,7 +230,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
           <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.7 }}>
             기말에는 중간에 올린 조서도 고칠 곳이 많아 <b>판 전체</b>를 다시 올립니다. 그래서 조서별 칸 대신 최신 판 하나를 셉니다 —
             조서 시트(보이는 것) · 탭 색(빨강·색 없음이 0 이 될 때까지) · 조서목록 작성일 · 3차 기말 완료 확정 · Audit Lobby 3차 「올림 완료」.
-            <b style={{ color: 'var(--good)' }}> ✓ 완료</b> = 3차 확정 + Audit Lobby 올림. 회사 목록은 중간단계 품질관리실 파일 그대로입니다.
+            <b style={{ color: 'var(--good)' }}> ✓ 완료</b> = 3차 확정 + Audit Lobby 올림. 회사 목록은 중간단계 확인 파일 그대로입니다.
           </div>
         </div>
       ) : (
@@ -287,6 +288,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
             <b style={{ color: '#854D0E' }}> 작성</b> = 작성은 됐으나 업로드 전 · <b style={{ color: '#9A3412' }}>중</b> = 시트는 있으나 작성일 없음 ·
             <b style={{ color: 'var(--bad)' }}> 없음</b> = 시트 없음 · <b style={{ color: '#3730A3' }}>N/A</b> = 3150 통제 의존 안 함 · — = JAYTAX 판 없음.
             칸에 마우스를 올리면 사유가 보입니다. 「내려받음」은 「📤 Audit Lobby 올리기」로 계획(1000·2000) 파일을 받으면 저절로 남습니다.
+            <br />임의·PAPER(PEF·SPC) 감사는 Audit Lobby 에 올리지 않아 여기 없습니다 — 회사별 조서에서 단계마다 확정하고, 기말감사 뒤 3차에서 IBCENTER 심리요청에 첨부합니다.
           </div>
         </div>
       )}

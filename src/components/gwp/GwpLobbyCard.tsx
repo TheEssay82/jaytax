@@ -7,6 +7,7 @@ import { fileBytes, type GwpBook } from '../../lib/gwpApi';
 import { LOBBY_SECTIONS, lobbyPart, lobbyPlan, type LobbyKey, type LobbyPart } from '../../lib/gwpLobby';
 import { recordLobbyDownload, listLobby, setLobbyUploaded } from '../../lib/gwpQcApi';
 import type { StageNo } from '../../lib/gwpStage';
+import { versionedName } from '../../lib/gwpStamp';
 
 function save(bytes: Uint8Array, name: string, type: string) {
   const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
@@ -18,7 +19,8 @@ function save(bytes: Uint8Array, name: string, type: string) {
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
-export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUploaded, setMsg, setErr, coach }: {
+export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUploaded, setMsg, setErr, coach, ibcenter = false }: {
+  /** 임의·PAPER(PEF·SPC) — Audit Lobby 대신 기말 뒤 IBCENTER 심리요청에 판을 첨부(사용자 2026-12-06). 「첨부 완료」는 같은 기록(3차)에 적는다 */ ibcenter?: boolean;
   /** 말풍선(일반조서 단계 안내) — 올림 완료 칸 바로 위에 둔다 */ coach?: ReactNode;
   book: GwpBook;
   company: string;
@@ -31,7 +33,7 @@ export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUpl
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const plan = lobbyPlan(book.catalog.sheets.map((s) => s.name));
-  // 「올림 완료」 — 전에는 품질관리실 진행 탭에만 있어 회사 화면이 계속 「올림 전」으로 남았다(팀원 UI 점검 ③, 2026-12-05).
+  // 「올림 완료」 — 전에는 Audit Lobby 진행(옛 이름 품질관리실 진행) 탭에만 있어 회사 화면이 계속 「올림 전」으로 남았다(팀원 UI 점검 ③, 2026-12-05).
   const [upOn, setUpOn] = useState<string | null>(null);
   useEffect(() => {
     let off = false;
@@ -44,7 +46,8 @@ export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUpl
       await setLobbyUploaded(book.engagementId, stage, on);
       setUpOn(on);
       onUploaded(stage, on);
-      setMsg(on ? `Audit Lobby 올림 완료(${on})로 적었습니다 — ${stage < 3 ? '다음 단계로 넘어가도 됩니다.' : '감사가 끝나면 최종본을 표시하세요.'}` : 'Audit Lobby 올림 완료를 지웠습니다.');
+      const what = ibcenter ? 'IBCENTER 심리요청 첨부 완료' : 'Audit Lobby 올림 완료';
+      setMsg(on ? `${what}(${on})로 적었습니다 — ${stage < 3 ? '다음 단계로 넘어가도 됩니다.' : '감사가 끝나면 최종본을 표시하세요.'}` : `${what}를 지웠습니다.`);
     } catch (e) { setErr(e instanceof Error ? e.message : '저장하지 못했습니다.'); } finally { setBusy(null); }
   }
 
@@ -72,6 +75,36 @@ export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUpl
       setBusy(null);
     }
   }
+
+  async function downloadWhole() {
+    setBusy('whole');
+    try {
+      save(await fileBytes(book.storagePath), versionedName(book.fileName, book.version), XLSX);
+      setMsg(`v${book.version} 판 전체를 내려받았습니다 — IBCENTER 심리요청에 첨부하세요.`);
+    } catch (e) { setErr(e instanceof Error ? e.message : '내려받지 못했습니다.'); } finally { setBusy(null); }
+  }
+
+  if (ibcenter) return (
+    <div style={{ marginTop: 14, padding: 10, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface-2)' }}>
+      <div style={{ fontWeight: 700, fontSize: 'var(--fs-2)', marginBottom: 4 }}>
+        📎 IBCENTER 심리요청 첨부 <span style={{ fontWeight: 400, color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>— 임의·PAPER 감사는 Audit Lobby 에 올리지 않고, 기말감사 뒤 심리요청에 조서를 첨부합니다</span>
+      </div>
+      <button className="btn-sm btn-p" disabled={!!busy} onClick={() => void downloadWhole()}>
+        {busy === 'whole' ? '받는 중…' : `⬇ 지금 판 v${book.version} 받기(엑셀 하나)`}
+      </button>
+      {coach && <div style={{ marginTop: 8 }}>{coach}</div>}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8, padding: '6px 8px', borderRadius: 6,
+        background: upOn ? 'var(--good-bg)' : '#fff', border: `1px solid ${upOn ? 'var(--good)' : 'var(--line)'}`, fontSize: 'var(--fs-1)' }}>
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: canWrite ? 'pointer' : 'default', fontWeight: 700, color: upOn ? 'var(--good)' : 'var(--ink-2)' }}>
+          <input type="checkbox" checked={!!upOn} disabled={!canWrite || !!busy} onChange={(e) => void markUp(e.target.checked ? today() : null)} />
+          {upOn ? '✓ IBCENTER 심리요청 첨부 완료' : 'IBCENTER 심리요청에 첨부했으면 체크하세요'}
+        </label>
+        {upOn && <input type="date" value={upOn} disabled={!canWrite || !!busy} style={{ fontSize: 'var(--fs-0)', width: 'auto' }}
+          onChange={(e) => e.target.value && void markUp(e.target.value)} />}
+        <span style={{ color: 'var(--ink-3)' }}>— 체크해야 이 단계가 끝난 것으로 봅니다.</span>
+      </div>
+    </div>
+  );
 
   return (
     <div style={{ marginTop: 14, padding: 10, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--surface-2)' }}>
@@ -105,7 +138,7 @@ export default function GwpLobbyCard({ book, company, fy, stage, canWrite, onUpl
         </label>
         {upOn && <input type="date" value={upOn} disabled={!canWrite || !!busy} style={{ fontSize: 'var(--fs-0)', width: 'auto' }}
           onChange={(e) => e.target.value && void markUp(e.target.value)} />}
-        <span style={{ color: 'var(--ink-3)' }}>— 체크해야 이 단계가 끝난 것으로 보고, 다음에 열 때 다음 단계부터 보입니다(품질관리실 진행 표에도 반영).</span>
+        <span style={{ color: 'var(--ink-3)' }}>— 체크해야 이 단계가 끝난 것으로 보고, 다음에 열 때 다음 단계부터 보입니다(Audit Lobby 진행 표에도 반영).</span>
       </div>
       <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.6 }}>
         번호 없는 시트는 바로 앞 조서의 섹션에 듭니다(조서표지·조서목록 → 1000). 다른 섹션을 보던 머리 칸(회사명·결산일·작성자·일자)은 값으로 굳힙니다.

@@ -6,6 +6,7 @@ import type { StageNo } from './gwpStage';
 import { parseQc, clientKey, colLetter } from './gwpQc';
 import { unzip, zip, sheetEntries } from './xlsxTransplant';
 import { setCells } from './xlsxCells';
+import { pickKind, type AuditKind } from './auditKind';
 
 const BUCKET = 'gwp';
 
@@ -146,4 +147,28 @@ export async function fillQcFile(file: QcFile, cells: Map<number, { col: number;
   const edits = [...cells].flatMap(([row, list]) => list.filter((c) => c.text).map((c) => ({ ref: `${colLetter(c.col)}${row}`, text: c.text })));
   files[first.part] = strToU8(setCells(strFromU8(files[first.part]), edits));
   return zip(files);
+}
+
+// ── 감사 구분(상장·외감·임의·PEF·SPC) ─────────────────────
+/**
+ * 회사별 감사 구분 — 📅 기말감사일정 줄이 먼저, 없으면 감사계약 비고(사용자 2026-12-06). 키 = `${fy}:${entityId}`.
+ * 임의·PEF·SPC 는 Audit Lobby 대신 기말 뒤 IBCENTER 심리요청에 첨부한다(auditKind.ts).
+ */
+export async function listAuditKinds(fys: number[]): Promise<Map<string, AuditKind>> {
+  const out = new Map<string, AuditKind>();
+  if (!fys.length) return out;
+  const [sch, con] = await Promise.all([
+    supabase.from('audit_schedule_item').select('fiscal_year, entity_id, kind').in('fiscal_year', fys),
+    supabase.from('biz_sales_contract').select('fiscal_year, entity_id, note').eq('category_code', 'AUD.AUDIT').in('fiscal_year', fys),
+  ]);
+  // 일정 표를 못 읽는 계정(체험 등)도 있다 — 그러면 계약만으로.
+  const sRows = sch.error ? [] : ((sch.data ?? []) as { fiscal_year: number; entity_id: string | null; kind: string }[]);
+  if (con.error) throw new Error(con.error.message);
+  const cRows = (con.data ?? []) as { fiscal_year: number; entity_id: string; note: string | null }[];
+  const keys = new Set([...sRows.filter((r) => r.entity_id).map((r) => `${r.fiscal_year}:${r.entity_id}`), ...cRows.map((r) => `${r.fiscal_year}:${r.entity_id}`)]);
+  for (const k of keys) {
+    const of = (r: { fiscal_year: number; entity_id: string | null }) => `${r.fiscal_year}:${r.entity_id}` === k;
+    out.set(k, pickKind(sRows.filter(of).map((r) => r.kind), cRows.filter(of).map((r) => r.note)));
+  }
+  return out;
 }

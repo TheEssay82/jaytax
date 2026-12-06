@@ -57,9 +57,11 @@ type Props = {
   onAutoDone?: () => void;
   /** 말풍선 단계 안내(GwpTab) — 이 단계가 지금 할 단계일 때만 온다. 단계 안에서 웹 조서 확인 → 확정 → Lobby 올림 순으로 하나씩 띄운다. */
   coach?: { lobbyDone: boolean; n0: number; of: number; onOff: () => void };
+  /** 확정 뒤 마감 — lobby: Audit Lobby(상장·외감) · ibcenter: IBCENTER 심리요청 첨부(임의·PAPER 3차) · none: 확정으로 끝(임의·PAPER 1·2차). 사용자 2026-12-06 */
+  closeBy?: 'lobby' | 'ibcenter' | 'none';
 };
 
-export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partner, author, onBooks, setMsg, setErr, only, tools, after, handEdited: handEditedProp, autoConfirm, onAutoDone, coach }: Props) {
+export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partner, author, onBooks, setMsg, setErr, only, tools, after, handEdited: handEditedProp, autoConfirm, onAutoDone, coach, closeBy = 'lobby' }: Props) {
   const [papers, setPapers] = useState<Map<string, PaperRow>>(new Map());
   const [events, setEvents] = useState<StageEvent[]>([]);
   const [files, setFiles] = useState<EngFile[]>([]);
@@ -376,7 +378,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                 ))}
               </div>
               {only && tools && <><div style={STEP_H}>② 엑셀 손보기 <span style={STEP_D}>— 작년 날짜·연도·숫자 맞추기, 체크·문구 넣기(새 판이 생깁니다)</span></div>{tools}</>}
-              {only && <div style={STEP_H}>③ <Term k="확정">확정</Term>{after ? '·올리기' : ''} <span style={STEP_D}>— 웹 조서를 엑셀에 반영해 고정하거나, 엑셀에서 고친 판을 그대로 확정</span></div>}
+              {only && <div style={STEP_H}>③ <Term k="확정">확정</Term>{after && closeBy !== 'none' ? (closeBy === 'ibcenter' ? '·첨부' : '·올리기') : ''} <span style={STEP_D}>— 웹 조서를 엑셀에 반영해 고정하거나, 엑셀에서 고친 판을 그대로 확정</span></div>}
               <CoachSpot style={{ marginTop: 8 }}>
                 {cb('confirm', 1, <>웹 조서를 다 확인했습니다. 엑셀에서 더 손볼 게 없으면 <b>{st.label}</b> 단추를 누르세요{asIsOk(st.no) && handEdited ? ' — 엑셀에서 고쳐 올린 판이면 「엑셀 판 그대로 확정」' : ''}.</>)}
                 {s.confirmed ? (
@@ -427,9 +429,15 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
                 )}
               </CoachSpot>
               {only && after && (s.confirmed ? (typeof after === 'function'
-                ? after(cb('lobby', 2, <>확정했습니다. 위 단추로 묶음을 받아 <b>Audit Lobby</b> 에 올린 뒤, 아래 칸을 체크해 「올림 완료」를 표시하세요 — 그러면 다음 단계로 안내합니다.</>))
+                ? after(cb('lobby', 2, closeBy === 'ibcenter'
+                  ? <>확정했습니다. 아래 단추로 판을 받아 <b>IBCENTER 심리요청</b>에 첨부한 뒤, 칸을 체크해 「첨부 완료」를 표시하세요.</>
+                  : <>확정했습니다. 위 단추로 묶음을 받아 <b>Audit Lobby</b> 에 올린 뒤, 아래 칸을 체크해 「올림 완료」를 표시하세요 — 그러면 다음 단계로 안내합니다.</>))
                 : after) : (
-                <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 8 }}>📤 Audit Lobby 올리기는 {st.label} 뒤에 여기 나타납니다 — 확정한 판을 올립니다.</div>
+                <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 8 }}>{closeBy === 'none'
+                  ? <>임의·PAPER 감사는 Audit Lobby 에 올리지 않습니다 — <b>{st.label}</b>을 하면 이 단계가 끝납니다(조서는 기말 뒤 IBCENTER 심리요청에 한 번 첨부).</>
+                  : closeBy === 'ibcenter'
+                    ? <>📎 IBCENTER 심리요청 첨부는 {st.label} 뒤에 여기 나타납니다 — 확정한 판을 첨부합니다.</>
+                    : <>📤 Audit Lobby 올리기는 {st.label} 뒤에 여기 나타납니다 — 확정한 판을 올립니다.</>}</div>
               ))}
             </div>
           );

@@ -42,7 +42,8 @@ import GwpRulesCard from './GwpRulesCard';
 import GwpQcBoard from './GwpQcBoard';
 import GwpLobbyCard from './GwpLobbyCard';
 import GwpMarksCard from './GwpMarksCard';
-import { listLobby } from '../../lib/gwpQcApi';
+import { listLobby, listAuditKinds } from '../../lib/gwpQcApi';
+import { usesLobby, kindLabel, type AuditKind } from '../../lib/auditKind';
 import { ruleFor, ruleLine, type PaperRule } from '../../lib/gwpRules';
 import GwpStageBoard from './GwpStageBoard';
 import { Term, TermTable } from './GwpTerm';
@@ -200,6 +201,9 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const live = list.filter((e) => !e.isDemo || sandbox);
       setEngs(live);
       setEnts(es); setAuditIds(aud); setTemplates(tpls); setYearsBy(ys);
+      // 감사 구분(상장·외감·임의·PEF·SPC) — 임의·PAPER 는 Audit Lobby 대신 IBCENTER 심리요청 첨부(사용자 2026-12-06).
+      const kd = await listAuditKinds([...new Set(live.map((e) => e.fy))]).catch(() => new Map<string, AuditKind>());
+      kindsRef.current = kd; setKinds(kd);
       // 📒 정산표 관리에서 「일반조서 관리로」를 누르고 오면 그 회사를 골라 둔다.
       const want = takePickedEngagement();
       const id = keep ?? (want && list.some((e) => e.id === want) ? want : null) ?? pickedIdRef.current ?? null;
@@ -238,6 +242,14 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const handEditedChain = handEditedOf(books);
   /** 이 회사에서 Audit Lobby 「올림 완료」한 단계 */
   const [lobbyUp, setLobbyUp] = useState<StageNo[]>([]);
+  /** 감사 구분 — `${fy}:${entityId}` → 구분. 없으면 외감으로 본다 */
+  const [kinds, setKinds] = useState<Map<string, AuditKind>>(new Map());
+  const kindsRef = useRef(kinds);
+  const kindOf = (e: { fy: number; entityId: string }, m: Map<string, AuditKind> = kinds): AuditKind => m.get(`${e.fy}:${e.entityId}`) ?? '외감';
+  const kind: AuditKind = picked ? kindOf(picked) : '외감';
+  const lobby = usesLobby(kind);
+  /** 이 단계의 마감(확정 뒤) — 외감·상장은 Lobby 올림, 임의·PAPER 는 1·2차는 확정으로 끝, 3차는 IBCENTER 첨부 */
+  const closedAt = (n: StageNo, up: StageNo[] = lobbyUp, lob: boolean = lobby) => (lob || n === 3 ? up.includes(n) : true);
   // 표준양식은 **조서 양식 기준**으로 고른다(재무제표 회계기준이 아니다).
   const tpl = useMemo(() => (picked && year ? templates.find((t) => t.fy === picked.fy && t.basis === year.auditBasis) ?? null : null), [templates, picked, year]);
   const latest = books[0] ?? null;
@@ -288,7 +300,9 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
     // (사용자 2026-12-05 휴식: 1차 확정만 하고 Lobby 전인데 2차 화면이 먼저 열려 헷갈림). 셋 다 끝났으면 최종본.
     const done = progressBy.get(pickedId)?.confirmed ?? [];
     const pick = (up: StageNo[]) => {
-      const next = ([1, 2, 3] as StageNo[]).find((n) => !done.includes(n) || !up.includes(n));
+      const pe = engs.find((e) => e.id === pickedId);
+      const lob = pe ? usesLobby(kindOf(pe, kindsRef.current)) : true;
+      const next = ([1, 2, 3] as StageNo[]).find((n) => !done.includes(n) || !closedAt(n, up, lob));
       setView(next ? STAGE_VIEW[next] : 'final');
     };
     if (!restoring) pick([]);                                   // Lobby 기록을 읽기 전 — 확정했어도 올림 전으로 보고 고른다(곧 아래에서 다시)
@@ -657,7 +671,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   // 말풍선 단계 안내(팀원 UI 점검 ⑩, 2026-12-06) — 지금 할 일 하나만 뜬다(CoachBubble).
   //   회사 고르기 → 당기 세팅 → 이월본 → 단계마다 웹 조서 확인 · 확정 · Audit Lobby 올림 완료 → 최종본.
   //   그 단계 화면이 아니면 진행줄의 그 칸 위에 「눌러서 가세요」. 단계 안 세 걸음은 GwpStageBoard 가 띄운다.
-  const stageDone = (n: StageNo) => confirmedHere.includes(n) && lobbyUp.includes(n);
+  const stageDone = (n: StageNo) => confirmedHere.includes(n) && closedAt(n);
   const coach = useCoach('gwp', [
     { id: 'pick', done: !!picked },
     { id: 'setup', done: !!year },
@@ -687,11 +701,11 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
         <div className="chdr">
           📘 일반조서 관리
           <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>
-            {picked ? `${picked.entityName} · FY${picked.fy} ${picked.scope} · 조서 ${year ? AUDIT_BASIS_LABEL[year.auditBasis] : '세팅 전'}` : '작업 건을 고르세요'}
+            {picked ? `${picked.entityName} · ${kindLabel(kind)} · FY${picked.fy} ${picked.scope} · 조서 ${year ? AUDIT_BASIS_LABEL[year.auditBasis] : '세팅 전'}` : '작업 건을 고르세요'}
           </span>
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
             <button className={`btn-sm${sub === 'work' ? ' btn-sm-navy' : ''}`} onClick={() => { setSub('work'); setGearOpen(false); }}>회사별 조서</button>
-            <button className={`btn-sm${sub === 'qc' ? ' btn-sm-navy' : ''}`} onClick={() => { setSub('qc'); setGearOpen(false); }} title="담당이사 회사별 계획조서(2000번대) 작성·Audit Lobby 업로드 — 품질관리실 확인">품질관리실 진행</button>
+            <button className={`btn-sm${sub === 'qc' ? ' btn-sm-navy' : ''}`} onClick={() => { setSub('qc'); setGearOpen(false); }} title="외감·상장 회사의 계획조서(2000번대) 작성·Audit Lobby 업로드 진행 — 담당이사별 확인 파일(감사필수절차수행및조서화확인)로">Audit Lobby 진행</button>
             <button className={`btn-sm${['tpl', 'proc', 'rule'].includes(sub) ? ' btn-sm-navy' : ''}`} onClick={() => setGearOpen((v) => !v)} title="표준양식 · 표준 절차 · 조서 규칙 — 1년에 몇 번 고치는 기준표">⚙ 기준표 {gearOpen ? '▴' : '▾'}</button>
             {canWrite && coach.off && <button className="btn-sm" onClick={() => coach.setOff(false)} title="지금 할 일을 말풍선으로 하나씩 보여 줍니다">💬 단계 안내 켜기</button>}
             <button className="btn-sm" onClick={() => setHelpOpen((v) => !v)} title="이 화면 쓰는 법">?</button>
@@ -801,7 +815,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                           <span style={{ minWidth: 0 }}>
                             <span style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--navy)' }}>{e.entityName}</span>
                             <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>
-                              {e.scope}{y ? ` · 조서 ${AUDIT_BASIS_LABEL[y.auditBasis]}` : ''}{books ? ` · 최신 판 v${books}` : ''}
+                              {kindLabel(kindOf(e))} · {e.scope}{y ? ` · 조서 ${AUDIT_BASIS_LABEL[y.auditBasis]}` : ''}{books ? ` · 최신 판 v${books}` : ''}
                             </span>
                           </span>
                           <span style={{ fontSize: 'var(--fs-1)', fontWeight: 700, color: '#fff', background: pg.color, borderRadius: 999, padding: '1px 9px', whiteSpace: 'nowrap' }}>{pg.label}</span>
@@ -867,8 +881,11 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     { k: 'prep' as const, t: '준비', d: latest ? `v${latest.version} · 세팅·이월본` : '세팅 → 이월본', done: !!latest, off: false },
                     ...([1, 2, 3] as StageNo[]).map((n) => ({
                       k: STAGE_VIEW[n], t: STAGES[n - 1].title,
-                      d: confirmedHere.includes(n) ? (lobbyUp.includes(n) ? '확정 · Audit Lobby 올림' : '확정함 · Audit Lobby 올림 전') : ['1000·2000번대 · 중간감사 전', '2110-2 · 기말감사 시작 전', '기말감사 완료 후'][n - 1],
-                      done: confirmedHere.includes(n) && lobbyUp.includes(n), off: !latest || !year,
+                      d: confirmedHere.includes(n)
+                        ? (lobby ? (lobbyUp.includes(n) ? '확정 · Audit Lobby 올림' : '확정함 · Audit Lobby 올림 전')
+                          : n < 3 ? '확정' : lobbyUp.includes(3) ? '확정 · IBCENTER 첨부' : '확정함 · IBCENTER 첨부 전')
+                        : ['1000·2000번대 · 중간감사 전', '2110-2 · 기말감사 시작 전', '기말감사 완료 후'][n - 1],
+                      done: stageDone(n), off: !latest || !year,
                     })),
                     { k: 'final' as const, t: '최종본', d: final ? `v${final.version} · 내년 이월은 이 판에서` : '감사 끝나면 마지막 판을', done: !!final, off: !latest },
                   ]).map((s, i) => (
@@ -1240,11 +1257,14 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                 return (
                   <GwpStageBoard key={`${picked.id}:${no}`} only={no} eng={picked} latest={latest} tpl={tpl} basis={year.auditBasis} canWrite={canWrite}
                     handEdited={handEditedChain} autoConfirm={autoConfirm === no} onAutoDone={() => setAutoConfirm(null)}
-                    coach={cstep === `s${no}` ? { lobbyDone: lobbyUp.includes(no), n0: COACH_N[cstep], of: COACH_OF, onOff: coachOff } : undefined}
+                    coach={cstep === `s${no}` ? { lobbyDone: closedAt(no), n0: COACH_N[cstep], of: COACH_OF, onOff: coachOff } : undefined}
                     partner={year.partner} author={year.authorDefault} onBooks={onBooks} setMsg={setMsg} setErr={setErr}
                     tools={<GwpMarksCard key={`m-${latest.id}:${no}`} stage={no} engagementId={picked.id} latest={latest} basis={year.auditBasis} fy={picked.fy} partner={year.partner} canWrite={canWrite}
                       onBooks={onBooks} setMsg={setMsg} setErr={setErr} />}
-                    after={(coachNote) => <GwpLobbyCard key={`l-${latest.id}:${no}`} coach={coachNote} book={latest} company={picked.entityName} fy={picked.fy} stage={no} canWrite={canWrite}
+                    closeBy={lobby ? 'lobby' : no === 3 ? 'ibcenter' : 'none'}
+                    after={!lobby && no < 3
+                      ? <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 8 }}>✓ {kindLabel(kind)} 감사 — Audit Lobby 에 올리지 않으니 확정으로 이 단계가 끝났습니다. 조서는 기말감사 뒤 <b>3차</b>에서 IBCENTER 심리요청에 한 번 첨부합니다.</div>
+                      : (coachNote) => <GwpLobbyCard key={`l-${latest.id}:${no}`} coach={coachNote} book={latest} company={picked.entityName} fy={picked.fy} stage={no} canWrite={canWrite} ibcenter={!lobby}
                       onUploaded={(n, on) => setLobbyUp((p) => (on ? [...new Set([...p, n])] : p.filter((x) => x !== n)))} setMsg={setMsg} setErr={setErr} />} />
                 );
               })()}

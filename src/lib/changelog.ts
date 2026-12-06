@@ -18,6 +18,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.114.0',
+    date: '2026-12-06',
+    title: '일반조서 — 「Audit Lobby 진행」으로 이름 바꿈 · 임의·PAPER 감사는 IBCENTER 심리요청 첨부로 마감',
+    highlights: [
+      '「품질관리실 진행」을 「Audit Lobby 진행」으로 바꿨습니다. 외감·상장 회사의 계획조서 작성과 Audit Lobby 업로드를 보는 표입니다. 「품질관리실 파일 올리기」는 「확인 파일 올리기」가 됐습니다.',
+      '회사마다 감사 구분(상장·외감·임의·PAPER)을 보여 줍니다. 📅 기말감사일정의 구분을 쓰고, 거기 없으면 감사계약 비고로 정합니다. PEF·SPC 는 PAPER 로 보입니다.',
+      '임의·PAPER 감사는 Audit Lobby 에 올리지 않습니다 — 1차·2차는 확정하면 그 단계가 끝나고, 3차(기말감사 완료 후)에서 판을 받아 IBCENTER 심리요청에 첨부한 뒤 「첨부 완료」를 체크합니다.',
+    ],
+  },
+  {
     version: '3.113.1',
     date: '2026-12-06',
     title: '품질관리실 진행 — 기말단계 탭 색에서 「색 없음」을 빨강과 따로',

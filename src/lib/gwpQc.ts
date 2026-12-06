@@ -1,4 +1,4 @@
-// 계획조서 진행 대시보드 — 품질관리실 「감사필수절차수행및조서화확인_담당이사명.xlsx」(사용자 2026-12-02). 순수 모듈.
+// Audit Lobby 진행(옛 이름 품질관리실 진행) — 담당이사별 확인 파일 「감사필수절차수행및조서화확인_담당이사명.xlsx」(사용자 2026-12-02). 순수 모듈.
 //
 // 품질관리실은 FY2026 외감 회사마다 필수 조서의 작성과 Audit Lobby 업로드를 담당이사별로 확인받는다(기한 2027-01-20).
 // 열 = 2110-2 · 2110-1 · 2100A · 2700A · 2120A · 2301·2302 · 2511~2531A · 2520·2532·2533 · 3150.
@@ -20,7 +20,7 @@ export const codesIn = (t: string) => [...t.matchAll(/\b(\d{4}[A-Z]?(?:-\d)?)/g)
 export function parseQc(rows: unknown[][]): QcSheet {
   const headerRow = rows.findIndex((r) => (r ?? []).some((c) => s(c).replace(/\s/g, '') === '계약서번호'));
   const codeRow = rows.findIndex((r, i) => i >= headerRow && (r ?? []).some((c) => /^2110-2$/.test(s(c))));
-  if (headerRow < 0 || codeRow < 0) throw new Error('품질관리실 확인 파일 모양이 아닙니다 — 「계약서번호」 머리와 「2110-2」 번호 줄을 찾지 못했습니다.');
+  if (headerRow < 0 || codeRow < 0) throw new Error('감사필수절차수행및조서화확인 파일 모양이 아닙니다 — 「계약서번호」 머리와 「2110-2」 번호 줄을 찾지 못했습니다.');
   const head = rows[headerRow] ?? [];
   const at = (name: string) => head.findIndex((c) => s(c).replace(/\s/g, '') === name);
   const iNo = at('계약서번호'), iName = at('거래처명'), iDetail = at('상세내역'), iPartner = at('담당이사'), iCpa = at('책임회계사');
