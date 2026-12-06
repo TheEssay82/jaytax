@@ -6,6 +6,8 @@ import type { AuditBasis } from './gwpSetup';
 import { bankRows, type RepKind } from './repLetter';
 import { readWorkbook } from './xlsxRead';
 import { pickMisstatements, type Misstate } from './repMisstate';
+import { readRelated, type Related } from './repRelated';
+import { listFiles, latestFile } from './gwpStageApi';
 
 const BUCKET = 'gwp';
 
@@ -110,6 +112,21 @@ export async function loadBaseStatement(fy: number, basis: AuditBasis): Promise<
 /** 일반조서 판(xlsx)의 8100A 왜곡표시 집계표 → 미수정 왜곡표시. 시트가 없으면 null */
 export async function bookMisstate(storagePath: string): Promise<Misstate | null> {
   return pickMisstatements(readWorkbook(await fileBytes(storagePath), (n) => /^\s*8100[A-C]/.test(n)));
+}
+
+/**
+ * 별첨4 특수관계자 — 일반조서 건에 올린 감사보고서 DSD 의 특수관계자 주석.
+ * 당기 DSD(3차, 심리 뒤) 가 있으면 그것, 없으면 전기 DSD(1차) — 전기면 목록만 쓴다(repStatement).
+ */
+export async function relatedFromDsd(engagementId: string, fy: number): Promise<{ r: Related; from: '당기DSD' | '전기DSD'; file: string } | null> {
+  const files = await listFiles(engagementId);
+  const f = latestFile(files, '당기DSD', fy) ?? latestFile(files, '전기DSD', fy);
+  if (!f) return null;
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const body = unzipSync(await fileBytes(f.storagePath), { filter: (z) => z.name === 'contents.xml' })['contents.xml'];
+  if (!body) throw new Error(`${f.fileName} 에 본문(contents.xml)이 없습니다.`);
+  const r = readRelated(strFromU8(body));
+  return r ? { r, from: f.kind as '당기DSD' | '전기DSD', file: f.fileName } : null;
 }
 
 /** 작년 확인서(docx) 본문 xml — 참조용 */

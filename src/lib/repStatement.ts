@@ -11,6 +11,7 @@
 // 전기 확인서는 참조 — 항목마다 비슷한 작년 문장을 찾아 기본 선택을 정하고, 어디에도 안 맞는 작년 문장은 「작년에만 있던 문장」으로 보여 준다.
 import { applyEdits, type Edit } from './repLetter';
 import { fillMisTable, misEmpty, type Misstate } from './repMisstate';
+import { fillBox, listXml, tradeXml, bodyRpr, type Related } from './repRelated';
 
 const XML_ENT: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
 const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|apos);/g, (m) => XML_ENT[m]);
@@ -79,6 +80,7 @@ export interface StBase { els: El[]; items: StItem[]; mainEnd: number; attach: {
 
 const NUM_RE = /^\s*(\d{1,2})\s*\.\s*/;
 const norm = (s: string) => s.replace(/[\s\d.,·․ㆍ:;'"“”‘’()[\]{}<>\-_/~!?○X●•①-⑩▷]/g, '');
+const sqz = (s: string) => s.replace(/\s+/g, '');
 /** 항목 key — 안내 + 본문 앞부분. 39·40번처럼 본문 첫머리가 같은 항목이 있어 안내까지 넣고, 그래도 겹치면 ~2 를 붙인다 */
 export const itemKey = (body: string, guide: string | null = null) => norm(`${guide ?? ''}${body}`).slice(0, 40);
 
@@ -174,6 +176,11 @@ export interface StOpts {
   /** 완성본 — 색 글씨를 검정으로 */ final: boolean;
   /** 「또한 우리는 … 질문을 수행하였습니다」 문구 넣기 */ questionLine?: boolean;
   /** 일반조서 8100A 에서 읽은 미수정 왜곡표시 — 별첨 표를 채운다(undefined = 읽지 않음, 표는 빈칸) */ misstate?: Misstate | null;
+  /**
+   * 감사보고서 DSD 의 특수관계자 주석 — 별첨4 상자를 채운다. from = 어느 DSD 에서 읽었나.
+   * 전기 DSD 뿐이면 목록만(특수관계자는 해마다 크게 안 바뀐다) · 거래 명세서는 당기 DSD 가 있어야(작년 금액을 올해 것으로 적지 않게).
+   */
+  related?: { r: Related; from: '당기DSD' | '전기DSD'; file: string } | null;
 }
 export interface StResult { xml: string; checks: string[]; count: number }
 
@@ -256,15 +263,35 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     if (t) add(i, [{ start: t.length - 1, end: texts[i].length, text: `${t[t.length - 1]} : 해당사항 없음` }]);
   }
 
+  // 별첨4 머리 「(단위：원)」 — 당기 DSD 거래 명세서를 넣으면 첫 표의 단위로(표마다 다르면 그 표 위에 따로 적는다)
+  const tradeUnit = o.related?.from === '당기DSD' ? (o.related.r.trade.find((t) => t.kind === 't' && t.unit) as { unit: string } | undefined)?.unit ?? null : null;
+  if (tradeUnit) {
+    const a4 = attStarts.findIndex((x) => x.n === 4);
+    if (a4 >= 0) {
+      const stop = attStarts[a4 + 1]?.i ?? texts.length;
+      for (let j = attStarts[a4].i; j < stop; j++) {
+        const m = /\(\s*단\s*위\s*[：:]\s*([^)]*)\)/.exec(texts[j]);
+        if (m && base.els[j].kind === 'p') { add(j, [{ start: m.index + m[0].indexOf(m[1], m[0].search(/[：:]/)), end: m.index + m[0].length - 1, text: tradeUnit }]); break; }
+      }
+    }
+  }
+
   // 조립
   const out: string[] = [];
   const filled = new Set<'bs' | 'note'>();
+  const related = new Set<'list' | 'trade'>();
   base.els.forEach((e, i) => {
     if (drop.has(i)) return;
     let x = e.xml;
     if (e.kind === 'tbl' && o.misstate && !misEmpty(o.misstate)) {
       const f2 = fillMisTable(x, o.misstate);
       if (f2.hit) { x = f2.xml; filled.add(f2.hit); }
+    }
+    if (e.kind === 'tbl' && o.related) {
+      const head = sqz(textOf(x));
+      const rPr = bodyRpr(/<w:r[ >][\s\S]*?(<w:rPr>[\s\S]*?<\/w:rPr>)/.exec(x)?.[1] ?? '');
+      if (head === '특수관계자목록') { x = fillBox(x, listXml(o.related.r, rPr)); related.add('list'); }
+      else if (head === '특수관계자와의거래명세서' && o.related.from === '당기DSD') { x = fillBox(x, tradeXml(o.related.r, rPr, tradeUnit)); related.add('trade'); }
     }
     const es = edits.get(i);
     if (es) x = editPara(x, es);
@@ -279,6 +306,11 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     checks.push(`미수정 왜곡표시 — 일반조서 ${ms.sheet} 에서 재무제표 ${ms.bs.length}건 · 주석 ${ms.notes.length}건을 별첨 표에 넣었습니다.${ms.unit ? ` (단위: ${ms.unit})` : ''}`);
     if (ms.bs.some((b) => b.revenue || b.expense)) checks.push('미수정 왜곡표시 수익·비용 칸은 차변=비용 과소, 대변=수익 과소로 나눴습니다 — 수익을 줄이는 차변이면 Word 에서 옮겨 주세요.');
     if ((ms.bs.length && !filled.has('bs')) || (ms.notes.length && !filled.has('note'))) checks.push('미수정 왜곡표시 별첨 표를 찾지 못했거나 별첨을 뺐습니다 — 별첨 넣기를 확인해 주세요.');
+  }
+  const rl = o.related;
+  if (rl && related.has('list')) {
+    checks.push(`별첨4 특수관계자 — ${rl.from === '당기DSD' ? '당기' : '작년(전기)'} 감사보고서 DSD 「${rl.r.note}」 에서 넣었습니다 — 목록 ${rl.r.list.rows.length}곳${related.has('trade') ? ` · 거래 명세 표 ${rl.r.trade.filter((t) => t.kind === 't').length}개` : ''}.`);
+    if (rl.from === '전기DSD') checks.push('별첨4 거래 명세서는 비워 두었습니다 — 일반조서 3차에 당기 감사보고서 DSD 를 올리면 당기 금액으로 채웁니다. 목록도 작년 말 기준이니 올해 바뀐 곳을 확인해 주세요.');
   }
   if (ms?.samples.length) checks.push(`일반조서 ${ms.sheet} 에 한공회 예시 줄이 남아 있어 뺐습니다: ${ms.samples.join(' · ')}`);
   if (o.final) xml = xml.replace(/<w:color w:val="(?:0000FF|00B0F0|0303BD|FF0000)"\/>/gi, '');

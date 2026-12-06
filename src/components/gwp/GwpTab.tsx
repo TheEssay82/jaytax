@@ -1272,7 +1272,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
 
               {/* 경영자확인서(서면진술서) — 기본양식 8300A + 작년 참조, 외감·임의·PAPER 공통(사용자 2026-12-06) ─── */}
               {view === 'final' && (
-                <GwpRepLetterCard key={`rep-${picked.id}`} fy={picked.fy} entityId={picked.entityId} company={picked.entityName} kind={kind}
+                <GwpRepLetterCard key={`rep-${picked.id}`} fy={picked.fy} entityId={picked.entityId} engagementId={picked.id} company={picked.entityName} kind={kind}
                   basis={year?.auditBasis ?? '일반기업회계기준'} closing={picked.periodTo ?? null}
                   book={latest ? { storagePath: latest.storagePath, version: latest.version } : null}
                   canWrite={canWrite} setMsg={setMsg} setErr={setErr} />
