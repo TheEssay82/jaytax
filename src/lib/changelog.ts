@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.111.4',
+    date: '2026-12-06',
+    title: '일반조서 — 회사 고르기 말풍선 문구',
+    highlights: [
+      '1/13 「감사할 회사를 고르세요」 말풍선이 「👤 내 회사」 단추가 있을 때(내 담당 회사가 있을 때)만 그 단추를 안내합니다 — 담당 회사가 없는 사람에게 없는 단추를 누르라고 하던 것을 고쳤습니다.',
+    ],
+  },
+  {
     version: '3.111.3',
     date: '2026-12-06',
     title: '주석·DSD — ② 정산표 고르기 말풍선 문구를 갈래별로',

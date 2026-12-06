@@ -783,7 +783,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                   </div>
                   <CoachSpot>
                   <CoachBubble show={cstep === 'pick'} n={COACH_N.pick} of={COACH_OF} onOff={coachOff}>
-                    감사할 회사를 고르세요 — 「👤 내 회사」를 누르면 내 담당 회사만 보입니다. 색 띠는 진행 정도(회색 세팅 전 · 노랑 판 없음 · 파랑 작성 중 · 초록 확정).
+                    감사할 회사를 고르세요{mineIn.length > 0 ? ' — 「👤 내 회사」를 누르면 내 담당 회사만 보입니다' : ''}. 색 띠는 진행 정도(회색 세팅 전 · 노랑 판 없음 · 파랑 작성 중 · 초록 확정).
                   </CoachBubble>
                   <div style={{ border: '1px solid var(--rule)', borderRadius: 'var(--r-sm)', overflow: 'hidden' }}>
                     {shown.map((e, i) => {
