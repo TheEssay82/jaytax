@@ -1,7 +1,9 @@
 // 경영자확인서 묶음 — 읽고 쓰기(마이그 0226, 사용자 2026-12-06). 계산은 repLetter.ts.
 // 파일은 'gwp' 비공개 버킷 rep/<fy>/<entity>/… — 올해 올린 확인서가 내년의 틀이 된다. 지우지 않고 쌓으며, 종류마다 최신 것을 쓴다.
 import { supabase } from './supabase';
-import { rollLetterXml, bankRows, type RepKind, type RollOpts, type RollResult } from './repLetter';
+import { getTemplate, listTemplates, fileBytes } from './gwpApi';
+import type { AuditBasis } from './gwpSetup';
+import { bankRows, type RepKind } from './repLetter';
 
 const BUCKET = 'gwp';
 
@@ -36,18 +38,6 @@ export async function repBytes(f: RepFile): Promise<Uint8Array> {
   const { data, error } = await supabase.storage.from(BUCKET).download(f.storagePath);
   if (error || !data) throw new Error(error?.message ?? '파일을 내려받지 못했습니다.');
   return new Uint8Array(await data.arrayBuffer());
-}
-
-/** 작년 확인서(docx) → 올해 본문. 틀이 docx 가 아니면(.doc 등) 거절한다. */
-export async function buildLetter(template: RepFile, o: RollOpts): Promise<RollResult & { bytes: Uint8Array }> {
-  if (!/\.docx$/i.test(template.fileName)) throw new Error(`틀이 docx 가 아닙니다(${template.fileName}) — Word 에서 docx 로 저장해 다시 올리세요.`);
-  const { unzipSync, zipSync, strFromU8, strToU8 } = await import('fflate');
-  const files = unzipSync(await repBytes(template));
-  const doc = files['word/document.xml'];
-  if (!doc) throw new Error('docx 안에 본문(word/document.xml)이 없습니다.');
-  const r = rollLetterXml(strFromU8(doc), o);
-  files['word/document.xml'] = strToU8(r.xml);
-  return { ...r, bytes: zipSync(files) };
 }
 
 /** 조회서 메뉴의 그해 조회처 — 세트가 없으면 빈 배열 */
@@ -90,4 +80,77 @@ export async function buildBankXlsx(company: string, rows: ReturnType<typeof ban
   tot.getCell(2).value = '계';
   tot.getCell(3).value = `${rows.length}곳`;
   return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+// ── 서면진술서(기본양식 8300A) ───────────────────────────────
+
+const baseCache = new Map<string, { name: string; xml: string; docx: Uint8Array }>();
+/**
+ * 그해 표준양식 묶음에서 8300A 서면진술서 docx 를 꺼낸다(없으면 가장 가까운 앞 연도 묶음).
+ * 묶음 zip 은 파일 이름이 cp949 라 fflate 가 latin1 로 읽지만 「8300A_」 는 ASCII 라 그대로 찾힌다.
+ */
+export async function loadBaseStatement(fy: number, basis: AuditBasis): Promise<{ name: string; xml: string; docx: Uint8Array; fy: number }> {
+  let tpl = await getTemplate(fy, basis);
+  if (!tpl) tpl = (await listTemplates()).filter((t) => t.basis === basis && t.fy <= fy).sort((a, b) => b.fy - a.fy)[0] ?? null;
+  if (!tpl) throw new Error(`일반조서 표준양식(${basis}) 묶음이 없습니다 — ⚙ 기준표에서 묶음을 먼저 올려 주세요.`);
+  const hit = baseCache.get(tpl.storagePath);
+  if (hit) return { ...hit, fy: tpl.fy };
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const files = unzipSync(await fileBytes(tpl.storagePath), { filter: (f) => /(^|\/)8300A_[^/]*\.docx$/i.test(f.name) && !/\/~\$/.test(f.name) });
+  const [name, docx] = Object.entries(files)[0] ?? [];
+  if (!docx) throw new Error(`FY${tpl.fy} ${basis} 묶음에서 8300A 서면진술서(docx)를 찾지 못했습니다.`);
+  const xml = strFromU8(unzipSync(docx, { filter: (f) => f.name === 'word/document.xml' })['word/document.xml']);
+  const v = { name: name.split('/').pop() ?? name, xml, docx };
+  baseCache.set(tpl.storagePath, v);
+  return { ...v, fy: tpl.fy };
+}
+
+/** 작년 확인서(docx) 본문 xml — 참조용 */
+export async function letterXml(f: RepFile): Promise<string> {
+  if (!/\.docx$/i.test(f.fileName)) throw new Error(`작년 확인서가 docx 가 아닙니다(${f.fileName}).`);
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const d = unzipSync(await repBytes(f), { filter: (x) => x.name === 'word/document.xml' })['word/document.xml'];
+  if (!d) throw new Error('작년 확인서 docx 에 본문이 없습니다.');
+  return strFromU8(d);
+}
+
+/** 고른 것을 docx 로 — 기본양식 docx 의 본문만 바꿔 끼운다 */
+export async function statementDocx(baseDocx: Uint8Array, xml: string): Promise<Uint8Array> {
+  const { unzipSync, zipSync, strToU8 } = await import('fflate');
+  const files = unzipSync(baseDocx);
+  files['word/document.xml'] = strToU8(xml);
+  return zipSync(files);
+}
+
+export interface LetterState {
+  picks: Record<string, boolean>;
+  extras: string[];
+  attach: Record<number, boolean>;
+  fills: { company?: string; currency?: string };
+  questionLine: boolean;
+  finalAt: string | null;
+}
+export const EMPTY_LETTER: LetterState = { picks: {}, extras: [], attach: {}, fills: {}, questionLine: false, finalAt: null };
+
+/** 그해·전년 고른 것 */
+export async function getLetterStates(fy: number, entityId: string): Promise<{ cur: LetterState | null; prev: LetterState | null }> {
+  const { data, error } = await supabase.from('audit_rep_letter').select('fiscal_year, picks, extras, attach, fills, question_line, final_at')
+    .eq('entity_id', entityId).in('fiscal_year', [fy - 1, fy]);
+  if (error) throw new Error(error.message);
+  const to = (r: Record<string, unknown>): LetterState => ({
+    picks: (r.picks as Record<string, boolean>) ?? {}, extras: (r.extras as string[]) ?? [],
+    attach: (r.attach as Record<number, boolean>) ?? {}, fills: (r.fills as LetterState['fills']) ?? {},
+    questionLine: r.question_line === true, finalAt: (r.final_at as string) ?? null,
+  });
+  const rows = (data ?? []) as Record<string, unknown>[];
+  const c = rows.find((r) => r.fiscal_year === fy); const p = rows.find((r) => r.fiscal_year === fy - 1);
+  return { cur: c ? to(c) : null, prev: p ? to(p) : null };
+}
+
+export async function saveLetterState(fy: number, entityId: string, s: LetterState): Promise<void> {
+  const { error } = await supabase.from('audit_rep_letter').upsert({
+    fiscal_year: fy, entity_id: entityId, picks: s.picks, extras: s.extras, attach: s.attach, fills: s.fills,
+    question_line: s.questionLine, final_at: s.finalAt,
+  }, { onConflict: 'fiscal_year,entity_id' });
+  if (error) throw new Error(error.message);
 }
