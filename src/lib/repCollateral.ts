@@ -102,28 +102,66 @@ export function normDate(s: string): string {
   return `${y}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
 }
 
+/** 엑셀 칸 값 → YYYY-MM-DD. 날짜 일련번호(45000 근처)·Date·글자 모두 */
+function cellDate(v: unknown): string {
+  if (v instanceof Date && !isNaN(v.getTime())) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+  if (typeof v === 'number' && v > 20000 && v < 80000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  }
+  return normDate(String(v ?? ''));
+}
+const str = (v: unknown) => (v == null ? '' : v instanceof Date ? cellDate(v) : String(v)).replace(/\s+/g, ' ').trim();
+
+type Cols = { kind: number; date: number; title: number; summary: number; pass: number };
+const POS: Cols = { kind: 0, date: 1, title: 2, summary: 3, pass: 4 };
+/** 머리줄 — 일자·안건 칸이 같은 줄에 있으면 그 줄. 칸 이름으로 위치를 잡는다 */
+function headerOf(row: unknown[]): Cols | null {
+  const t = row.map((v) => str(v).replace(/\s+/g, ''));
+  const at = (re: RegExp) => t.findIndex((x) => re.test(x));
+  const date = at(/^(일자|날짜|개최일|회의일|결의일|일시)/);
+  const title = at(/안건|의안|제목|부의/);
+  if (date < 0 || title < 0) return null;
+  return { kind: at(/^(구분|회의|종류|회의구분)/), date, title, summary: at(/내용|요약|결의내용|비고/), pass: at(/통과|가부|결과|가결|의결/) };
+}
+
 /**
- * 엑셀에서 복사한 줄(탭 구분) → 의사록 줄. 칸 = 구분 · 일자 · 안건 제목 · 내용 요약 · 통과 여부.
- * 구분 칸이 비면 위 줄의 구분, 일자가 비면 위 줄의 일자(한 회의의 안건 여러 개). 머리줄은 건너뛴다.
+ * 표(줄 × 칸) → 의사록 줄. 엑셀 시트·붙여 넣은 글 공용.
+ * 머리줄(일자·안건)이 있으면 칸 이름으로, 없으면 구분 · 일자 · 안건 제목 · 내용 요약 · 통과 여부 순서로 읽는다.
+ * 구분 칸이 비면 위 줄의 구분, 일자가 비면 위 줄의 일자(한 회의의 안건 여러 개).
+ * 「(주주총회)」·「이사회」 처럼 구분만 있는 줄은 아래 줄들의 구분이 된다. 구분 칸이 없으면 기본 구분(시트 이름 등)으로.
  */
-export function parseMinutes(tsv: string): Minute[] {
+export function minutesFromGrid(grid: unknown[][], defKind: MeetingKind = '주주총회'): Minute[] {
   const out: Minute[] = [];
-  let kind: MeetingKind = '주주총회';
+  let cols: Cols = POS;
+  const h = grid.findIndex((r) => headerOf(r));
+  if (h >= 0) cols = headerOf(grid[h])!;
+  let kind: MeetingKind = defKind;
   let date = '';
-  for (const raw of tsv.split(/\r?\n/)) {
-    if (!raw.trim()) continue;
-    const c = raw.split('\t').map((x) => x.trim());
-    if (/^구\s*분$/.test(c[0]) || /안건/.test(c[2] ?? '') && /일자/.test(c[1] ?? '')) continue;
-    // 칸이 하나뿐이면 「주주총회」·「이사회」 머리 줄이거나 안건 제목
-    const k = kindOf(c[0]);
-    if (c.length === 1) { if (k) kind = k; else out.push({ kind, date, title: c[0], summary: '', pass: '' }); continue; }
+  for (const row of grid.slice(h + 1)) {
+    const cells = row.map(str);
+    const filled = cells.filter(Boolean);
+    if (!filled.length) continue;
+    if (h < 0 && /^구\s*분$/.test(cells[0] ?? '')) continue;
+    const at = (k: number) => (k >= 0 ? cells[k] ?? '' : '');
+    // 한 칸뿐인 줄 — 구분 머리이거나(바뀜) 안건 제목만
+    if (filled.length === 1 && kindOf(filled[0]) && !/승인|선임|결의|건$/.test(filled[0])) { kind = kindOf(filled[0])!; continue; }
+    const k = kindOf(at(cols.kind));
     if (k) kind = k;
-    if (c[1]) date = normDate(c[1]);
-    const title = c[2] ?? ''; const summary = c[3] ?? ''; const pass = c[4] ?? '';
+    const d = cols.date >= 0 ? cellDate(row[cols.date]) : '';
+    if (d) date = d;
+    const title = at(cols.title); const summary = at(cols.summary); const pass = at(cols.pass);
+    if (h < 0 && row.length === 1) { out.push({ kind, date, title: filled[0], summary: '', pass: '' }); continue; }
     if (!title && !summary) continue;
+    if (/^(합\s*계|소\s*계|계)$/.test(title)) continue;
     out.push({ kind, date, title, summary, pass });
   }
   return out;
+}
+
+/** 엑셀에서 복사한 줄(탭 구분) → 의사록 줄 — minutesFromGrid 와 같은 규칙 */
+export function parseMinutes(tsv: string): Minute[] {
+  return minutesFromGrid(tsv.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split('\t')));
 }
 
 /** 별첨5 의사록 표에 채우기 — 「(주주총회)」·「(이사회)」 줄 아래로 차례로. 표가 아니면 null */

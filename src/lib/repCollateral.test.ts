@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readPledges, readBills, parseMinutes, fillMinutesTable, normDate } from './repCollateral';
+import { readPledges, readBills, parseMinutes, minutesFromGrid, fillMinutesTable, normDate } from './repCollateral';
 
 const doc = (notes: string) => `<DOCUMENT><SECTION-2><TITLE>주석</TITLE><P>1. 회사의 개요</P><P>개요입니다.</P>${notes}</SECTION-2></DOCUMENT>`;
 
@@ -70,4 +70,24 @@ test('별첨5 의사록 표 채우기 — 주주총회·이사회 묶음, 같은
   ]);
   assert.ok(x.includes('<w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">재무제표 승인'), '머리줄 글자 크기, 굵기는 뺌');
   assert.equal(fillMinutesTable('<w:tbl>' + TR('번호', '내용') + TR('1', '') + TR('2', '') + '</w:tbl>', []), null);
+});
+
+test('별첨5 의사록 엑셀 — 머리줄 칸 이름으로(순서 달라도), 날짜 일련번호, (이사회) 구분 줄, 제목 줄·합계 건너뜀', () => {
+  const grid: unknown[][] = [
+    ['주주총회 및 이사회 의사록 목록'],
+    [''],
+    ['No', '개최일', '회의 구분', '부의 안건', '결의 내용', '가부'],
+    [1, 46108, '정기주주총회', '제25기 재무제표 승인의 건', '원안대로 승인', '가결'],
+    [2, '', '', '이사 보수한도 승인의 건', '5억원', '가결'],
+    ['(이사회)'],
+    [3, new Date(2026, 1, 10), '', '재무제표 승인', '', '가결'],
+    ['', '', '', '합계', '', ''],
+  ];
+  assert.deepEqual(minutesFromGrid(grid).map((r) => `${r.kind}|${r.date}|${r.title}|${r.summary}|${r.pass}`), [
+    '주주총회|2026-03-27|제25기 재무제표 승인의 건|원안대로 승인|가결',
+    '주주총회|2026-03-27|이사 보수한도 승인의 건|5억원|가결',
+    '이사회|2026-02-10|재무제표 승인||가결',
+  ]);
+  // 구분 칸이 없는 시트 — 시트 이름에서 받은 기본 구분
+  assert.deepEqual(minutesFromGrid([['일자', '안건'], ['2026.05.02', '차입 승인']], '이사회').map((r) => `${r.kind}|${r.date}|${r.title}`), ['이사회|2026-05-02|차입 승인']);
 });
