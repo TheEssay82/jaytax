@@ -21,6 +21,7 @@ import {
 } from '../../lib/repLetterApi';
 import { misEmpty, type Misstate } from '../../lib/repMisstate';
 import type { Related } from '../../lib/repRelated';
+import GwpRepLetterSend, { type SendFile } from './GwpRepLetterSend';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -200,15 +201,20 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
   }
   async function downloadFile(f: RepFile) { try { save(await repBytes(f), f.fileName, 'application/octet-stream'); } catch (e) { setErr(err(e, '내려받지 못했습니다.')); } }
 
+  /** 보낼·묶을 파일 — 본문(완성본 있으면 그것, 없으면 지금 초안) · 금융기관 명세 · 올려 둔 별첨 파일 */
+  async function gather(): Promise<SendFile[]> {
+    const got: SendFile[] = [];
+    const done = latest('letter', fy);
+    if (done && st?.finalAt) got.push({ name: nameOf('letter', 'docx'), bytes: await repBytes(done), type: DOCX });
+    else { const r = build(false); got.push({ name: nameOf('letter', 'docx', '_초안'), bytes: await statementDocx(base!.docx, r.xml), type: DOCX }); }
+    const b = await bankXlsx(); if (b) got.push({ name: nameOf('bank', 'xlsx'), bytes: b, type: XLSX });
+    for (const k of ['fs', 'rp', 'adj'] as RepKind[]) { const f = latest(k, fy); if (f) got.push({ name: nameOf(k, extOf(f.fileName)), bytes: await repBytes(f), type: '' }); }
+    return got;
+  }
   async function downloadAll() {
     setBusy('zip');
     try {
-      const got: { name: string; bytes: Uint8Array }[] = [];
-      const done = latest('letter', fy);
-      if (done && st?.finalAt) got.push({ name: nameOf('letter', 'docx'), bytes: await repBytes(done) });
-      else { const r = build(false); got.push({ name: nameOf('letter', 'docx', '_초안'), bytes: await statementDocx(base!.docx, r.xml) }); }
-      const b = await bankXlsx(); if (b) got.push({ name: nameOf('bank', 'xlsx'), bytes: b });
-      for (const k of ['fs', 'rp', 'adj'] as RepKind[]) { const f = latest(k, fy); if (f) got.push({ name: nameOf(k, extOf(f.fileName)), bytes: await repBytes(f) }); }
+      const got = await gather();
       const folder = `경영자확인서_${company.replace(/[\\/:*?"<>|]/g, '')}_FY${String(fy % 100).padStart(2, '0')}${st?.finalAt ? '' : '_초안'}`;
       save(zipSync(Object.fromEntries(got.map((g) => [`${folder}/${g.name}`, g.bytes])), { level: 6 }), `${folder}.zip`, 'application/zip');
       setMsg(`묶음 ${got.length}개를 내려받았습니다.${st?.finalAt ? '' : ' (완성본 전이라 본문은 초안)'}`);
@@ -404,6 +410,11 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
         <button type="button" className="btn-sm" disabled={!!busy || !base} onClick={() => void downloadAll()}>{busy === 'zip' ? '묶는 중…' : '📦 묶음 ZIP'}</button>
         <span style={small}>{reviewDone ? `심리완료 ${rec?.reviewDone} — 완성본을 만들 수 있습니다.` : '완성본은 심리 완료 뒤(📊 감사 진행 현황의 심리완료일). 그 전에는 초안으로 회사와 문구를 맞춥니다.'}</span>
       </div>
+
+      {base && st && (
+        <GwpRepLetterSend fy={fy} entityId={entityId} company={company} final={!!(st.finalAt && latest('letter', fy))} canWrite={canWrite}
+          gather={gather} onSent={async () => { if (rec && !rec.repLetter) await patchProg({ repLetter: '발송' }); }} setMsg={setMsg} setErr={setErr} />
+      )}
 
       {result && (
         <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 6, background: 'var(--surface-2)', fontSize: 'var(--fs-1)', lineHeight: 1.7 }}>

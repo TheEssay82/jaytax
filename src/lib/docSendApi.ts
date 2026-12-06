@@ -6,7 +6,7 @@ export const WORK_TYPES = ['우체국', '퀵서비스', '회계사책상'] as co
 export const SEND_KINDS = [
   '계약서', '세무조정계산서', '일반감사보고서', '연결감사보고서', '주식가치평가보고서',
   '동업기업 소득계산 및 배분명세서', '상증세평가보고서', '조회서', '실사보고서',
-  '기타보고서', '기타증명서', '기타',
+  '경영자확인서', '기타보고서', '기타증명서', '기타',
 ] as const;
 export const DEADLINES = ['긴급', '보통', '지연가능'] as const;
 export const SEND_STATUS = ['미접수', '진행중', '발송완료'] as const;
