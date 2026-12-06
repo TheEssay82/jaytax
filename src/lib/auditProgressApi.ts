@@ -35,14 +35,14 @@ const toRec = (r: Rec): ProgressRec => ({
   reportDate: (r.report_date as string) ?? null, printedOn: (r.printed_on as string) ?? null, dartOn: (r.dart_on as string) ?? null,
   na: (r.na as string[]) ?? [], repLetter: (r.rep_letter as '발송' | '수령완료') ?? null,
   printCopies: (r.print_copies as number) ?? null, priorCopies: (r.prior_copies as number) ?? null, firmCopy: r.firm_copy !== false,
-  note: (r.note as string) ?? null,
+  note: (r.note as string) ?? null, contractDate: (r.contract_date as string) ?? null,
 });
 const COLS: Record<keyof ProgressRec, string> = {
   reportOwner: 'report_owner', reviewOwner: 'review_owner', confAr: 'conf_ar',
   invNa: 'inv_na', invSent: 'inv_sent', invRecv: 'inv_recv', lawNa: 'law_na', lawSent: 'law_sent', lawRecv: 'law_recv',
   boardDate: 'board_date', agmDate: 'agm_date', reviewReq: 'review_req', reviewDone: 'review_done',
   reportDate: 'report_date', printedOn: 'printed_on', dartOn: 'dart_on', na: 'na', repLetter: 'rep_letter',
-  printCopies: 'print_copies', priorCopies: 'prior_copies', firmCopy: 'firm_copy', note: 'note',
+  printCopies: 'print_copies', priorCopies: 'prior_copies', firmCopy: 'firm_copy', note: 'note', contractDate: 'contract_date',
 };
 
 function must<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -141,4 +141,14 @@ export async function saveProgress(fy: number, entityId: string, patch: Partial<
   for (const [k, v] of Object.entries(patch)) row[COLS[k as keyof ProgressRec]] = v;
   const { error } = await supabase.from('audit_progress').upsert(row, { onConflict: 'fiscal_year,entity_id' });
   if (error) throw new Error(error.message);
+}
+
+/**
+ * 한 회사의 그해 줄 — 경영자확인서 카드가 읽는다. 아직 적지 않았으면 처음 값(작년 담당 이어받기)과 saved=false.
+ */
+export async function getProgressRec(fy: number, entityId: string, kind: AuditKind): Promise<{ rec: ProgressRec; saved: boolean }> {
+  const rows = must(await supabase.from('audit_progress').select('*').eq('entity_id', entityId).in('fiscal_year', [fy - 1, fy])) as Rec[];
+  const cur = rows.find((r) => r.fiscal_year === fy);
+  if (cur) return { rec: toRec(cur), saved: true };
+  return { rec: firstRec(kind, rows.find((r) => r.fiscal_year === fy - 1)), saved: false };
 }

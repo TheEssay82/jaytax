@@ -41,6 +41,7 @@ import GwpProcStdCard from './GwpProcStdCard';
 import GwpRulesCard from './GwpRulesCard';
 import GwpQcBoard from './GwpQcBoard';
 import GwpLobbyCard from './GwpLobbyCard';
+import GwpRepLetterCard from './GwpRepLetterCard';
 import GwpMarksCard from './GwpMarksCard';
 import { listLobby, listAuditKinds } from '../../lib/gwpQcApi';
 import { usesLobby, kindLabel, type AuditKind } from '../../lib/auditKind';
@@ -1268,6 +1269,13 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       onUploaded={(n, on) => setLobbyUp((p) => (on ? [...new Set([...p, n])] : p.filter((x) => x !== n)))} setMsg={setMsg} setErr={setErr} />} />
                 );
               })()}
+
+              {/* 경영자확인서 묶음 — 외감·임의·PAPER 공통(사용자 2026-12-06) ─── */}
+              {view === 'final' && (
+                <GwpRepLetterCard key={`rep-${picked.id}`} fy={picked.fy} entityId={picked.entityId} company={picked.entityName} kind={kind}
+                  std={year?.auditBasis === 'K-IFRS' ? 'K-IFRS' : '일반기업회계기준'} closing={picked.periodTo ?? null}
+                  canWrite={canWrite} setMsg={setMsg} setErr={setErr} />
+              )}
 
               {/* 최종본 · 판 기록 ─────────────────────────── */}
               {view === 'final' && (

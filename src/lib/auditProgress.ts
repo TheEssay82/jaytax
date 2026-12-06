@@ -23,12 +23,13 @@ export interface ProgressRec {
   repLetter: '발송' | '수령완료' | null;
   printCopies: number | null; priorCopies: number | null; firmCopy: boolean;
   note: string | null;
+  /** 감사계약서 날짜 — 경영자확인서 본문에 들어간다(0226) */ contractDate: string | null;
 }
 export const EMPTY_REC: ProgressRec = {
   reportOwner: null, reviewOwner: null, confAr: null,
   invNa: true, invSent: null, invRecv: null, lawNa: true, lawSent: null, lawRecv: null,
   boardDate: null, agmDate: null, reviewReq: null, reviewDone: null, reportDate: null, printedOn: null, dartOn: null,
-  na: [], repLetter: null, printCopies: null, priorCopies: null, firmCopy: true, note: null,
+  na: [], repLetter: null, printCopies: null, priorCopies: null, firmCopy: true, note: null, contractDate: null,
 };
 
 /** 날짜 더하기(YYYY-MM-DD) */
