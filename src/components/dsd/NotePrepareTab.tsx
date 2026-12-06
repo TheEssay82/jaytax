@@ -59,6 +59,8 @@ export default function NotePrepareTab(
   const [book, setBook] = useState<SheetData[] | null>(null);
   const [drop, setDrop] = useState<Set<string>>(new Set());
   const [link, setLink] = useState(true);
+  /** 고른 정산표가 작년 것이면 그 해 — 만들기 전에 한 번 더 묻는다 */
+  const [old, setOld] = useState<number | null>(null);
   /** 정산표 표·보고서가 아닌 시트 — 빼기 후보. 남는 시트의 수식이 가리키면 뺄 수 없다. */
   // 말풍선 — 반기 틀일 때 ① 다음 단계부터(같은 열쇠 'dsd-half' — ① 의 1/4 다음이 여기 2/4).
   const [madeSheet, setMadeSheet] = useState(false);
@@ -82,7 +84,7 @@ export default function NotePrepareTab(
 
   async function takeWtb(f: File | undefined) {
     if (!f) return;
-    setSay(null); setDone(null);
+    setSay(null); setDone(null); setOld(null);
     const bytes = new Uint8Array(await f.arrayBuffer());
     setWtb({ name: f.name, bytes });
     // 옛 작업 시트(지난 주석 시도·메모)는 처음부터 빼기로 골라 둔다 — 조서 번호 시트(2110A 등)와 다른 시트가 가리키는 것은 남긴다.
@@ -90,14 +92,23 @@ export default function NotePrepareTab(
       const b = readWorkbook(bytes);
       setBook(b);
       // 정산표가 아닌 파일(회사 재무제표 등)을 넣는 일이 있다(2026-10-06 체험) — 알려만 준다.
-      if (!b.some((sh) => readLayout(sh))) setSay('이 파일에서 정산표 표(WBS·WPL — 머리 「과목」, 「DR | CR」 묶음)를 찾지 못했습니다. 회사 재무제표가 아니라 📒 정산표 관리에서 만든 정산표를 넣으셨는지 보세요.');
+      const lays = b.map((sh) => readLayout(sh)).filter((x) => x != null);
+      if (!lays.length) setSay('이 파일에서 정산표 표(WBS·WPL — 머리 「과목」, 「DR | CR」 묶음)를 찾지 못했습니다. 회사 재무제표가 아니라 📒 정산표 관리에서 만든 정산표를 넣으셨는지 보세요.');
+      // **작년 기말 정산표를 넣는 일**(명진 2026-12-07) — 중간 이월본은 다운로드 폴더에 있고 600_정산표 엔 작년 파일만 보여 그것을 골랐다.
+      // 그러면 당기 칸이 작년 값에 이어지고 파일 이름도 「…FY2512…_주석시트」가 된다. 회사제시 열의 해가 이 건보다 이르면 알린다.
+      const yr = lays.find((x) => x.kind === 'BS')?.curYear ?? lays[0]?.curYear ?? null;
+      if (roll && yr != null && yr < eng.fy) {
+        setOld(yr);
+        setSay(`이 파일은 FY${yr} 정산표입니다(회사제시 열이 ${yr}년) — 이 건은 FY${eng.fy} 입니다. `
+          + '📒 정산표 관리 ① 중간 이월로 만든 「WTB_…_FY' + String(eng.fy).slice(2) + '_중간_…」 파일을 고르세요(내려받기 폴더에 있을 수 있습니다).');
+      }
       setDrop(new Set(leftoverSheets(b).filter((x) => !x.core && !x.refBy.length && !/^\d{4}[A-Z]/.test(x.name)).map((x) => x.name)));
     } catch { setBook(null); setDrop(new Set()); }
     // **이미 주석 시트가 있는 파일에 또 얹으면 시트가 두 벌이 된다** — 이름이 「N01 …(2)」가 된다.
     try {
       const had = sheetNames(bytes).filter((n) => isAnyNoteSheet(n) || /^대사표|^주석목록\(생성\)/.test(n)).length;
       if (had) {
-        setSay(`이 파일에는 이미 주석 시트가 ${had}장 있습니다. 아래 「정산표에서 뺄 시트」에 골라 두었습니다`
+        setSay((s) => (s ? s + ' ' : '') + `이 파일에는 이미 주석 시트가 ${had}장 있습니다. 아래 「정산표에서 뺄 시트」에 골라 두었습니다`
           + ' — 남겨 두면 시트가 두 벌이 됩니다.');
       }
     } catch { /* 못 읽어도 만들기는 해 본다 */ }
@@ -125,6 +136,7 @@ export default function NotePrepareTab(
   /** 가. 주석 서식 엑셀 */
   async function makeSheet() {
     if (!wtb) return setSay('올해 정산표 엑셀(.xlsx)을 고르세요.');
+    if (old != null && !window.confirm(`고른 정산표는 FY${old} 것입니다. 이대로 만들면 당기 칸이 작년 값에 이어집니다. 그래도 만들까요?`)) return;
     setBusy('sheet'); setSay(null); setDone(null);
     try {
       // 옛 작업 시트를 뺀 정산표 — 원본 파일은 그대로다(새 파일로 내려받는다).
@@ -303,7 +315,7 @@ export default function NotePrepareTab(
               <input type="file" accept=".xlsx" style={{ display: 'none' }} onChange={(e) => { void takeWtb(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
             {wtb
-              ? <span style={{ marginLeft: 8, color: 'var(--good)' }}>✓ <b>{wtb.name}</b> · {Math.round(wtb.bytes.length / 1024)}KB</span>
+              ? <span style={{ marginLeft: 8, color: old != null ? 'var(--bad)' : 'var(--good)' }}>{old != null ? `⚠ FY${old} 정산표 —` : '✓'} <b>{wtb.name}</b> · {Math.round(wtb.bytes.length / 1024)}KB</span>
               : <span style={{ marginLeft: 8, color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>정산표 이월로 만든 중간 정산표를 그대로 넣으면 됩니다</span>}
             <button className="btn-sm" style={{ marginLeft: 8 }} onClick={onWtb} title="📒 정산표 관리 — 중간 이월 · 기말 갱신">📒 정산표 만들기 ›</button>
           </Opt>
