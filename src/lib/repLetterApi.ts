@@ -6,6 +6,7 @@ import type { AuditBasis } from './gwpSetup';
 import { bankRows, type RepKind } from './repLetter';
 import { readWorkbook } from './xlsxRead';
 import { pickMisstatements, type Misstate } from './repMisstate';
+import type { CheckInput } from './repAttachCheck';
 import { readPledges, readBills, type Pledges, type Bills, type Minute } from './repCollateral';
 import { readRelated, type Related } from './repRelated';
 import { listFiles, latestFile } from './gwpStageApi';
@@ -192,4 +193,33 @@ export async function saveLetterState(fy: number, entityId: string, s: LetterSta
     question_line: s.questionLine, final_at: s.finalAt,
   }, { onConflict: 'fiscal_year,entity_id' });
   if (error) throw new Error(error.message);
+}
+
+// ── 별첨 1·2·5 전 거래처 점검표 ───────────────────────────
+/** 그해 일반조서 회사들 → 점검표 입력. DSD 다운로드가 있어 4곳씩 나눠 읽는다. */
+export async function attachCheckInputs(
+  list: { id: string; fy: number; entityId: string; company: string; kind: string; periodTo: string | null }[],
+  onStep?: (done: number, total: number) => void,
+): Promise<CheckInput[]> {
+  const out: CheckInput[] = new Array(list.length);
+  let done = 0;
+  const one = async (e: (typeof list)[number], k: number) => {
+    const end = e.periodTo ?? `${e.fy}-12-31`;
+    const d = new Date(`${end}T00:00:00`); d.setFullYear(d.getFullYear() - 1); d.setDate(d.getDate() + 1);
+    const fyStart = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const [facts, ls] = await Promise.all([
+      dsdFacts(e.id, e.fy).then((v) => ({ v })).catch((x: unknown) => ({ v: null, err: x instanceof Error ? x.message : 'DSD 를 읽지 못했습니다' })),
+      getLetterStates(e.fy, e.entityId).catch(() => ({ cur: null, prev: null })),
+    ]);
+    const cur = ls.cur;
+    out[k] = {
+      company: e.company, kind: e.kind, fyStart,
+      dsd: facts.v ? { file: facts.v.file, from: facts.v.from, pledges: facts.v.pledges, bills: facts.v.bills } : null,
+      dsdErr: 'err' in facts ? facts.err : undefined,
+      attach: cur?.attach ?? {}, minutes: cur?.fills.minutes ?? [], finalAt: cur?.finalAt ?? null,
+    };
+    onStep?.(++done, list.length);
+  };
+  for (let i = 0; i < list.length; i += 4) await Promise.all(list.slice(i, i + 4).map((e, j) => one(e, i + j)));
+  return out;
 }

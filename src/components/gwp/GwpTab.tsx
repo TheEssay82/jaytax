@@ -42,6 +42,8 @@ import GwpRulesCard from './GwpRulesCard';
 import GwpQcBoard from './GwpQcBoard';
 import GwpLobbyCard from './GwpLobbyCard';
 import GwpRepLetterCard from './GwpRepLetterCard';
+import { attachCheckInputs } from '../../lib/repLetterApi';
+import { assess, buildAttachCheckXlsx, localDay } from '../../lib/repAttachCheck';
 import GwpMarksCard from './GwpMarksCard';
 import { listLobby, listAuditKinds } from '../../lib/gwpQcApi';
 import { usesLobby, kindLabel, type AuditKind } from '../../lib/auditKind';
@@ -447,6 +449,22 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
    * 올해 양식 참고 파일 — 작년과 문구가 다른 조서만 올해 양식으로 모아, 다른 문구에 노란 바탕을 칠해 내려받는다.
    * 사용자 2026-09-27: 「올해 수정된 표준조서양식이 있다면 참고는 할 수 있어야 합니다」. 판으로 올리지 않는다(참고용).
    */
+  /** 경영자확인서 별첨 1·2·5 — 지금 목록의 회사들을 한 엑셀로(사용자 2026-12-07) */
+  async function attachCheck() {
+    if (!listBase.length) return;
+    setBusy('attach'); setErr(null); setMsg(`경영자확인서 별첨 점검 — ${listBase.length}곳 DSD 읽는 중…`);
+    try {
+      const inputs = await attachCheckInputs(
+        listBase.map((e) => ({ id: e.id, fy: e.fy, entityId: e.entityId, company: e.entityName, kind: kindLabel(kindOf(e)), periodTo: e.periodTo ?? null })),
+        (d, t) => setMsg(`경영자확인서 별첨 점검 — DSD 읽는 중 ${d}/${t}`),
+      );
+      const rows = inputs.map(assess);
+      download(await buildAttachCheckXlsx(fy, rows, inputs), `경영자확인서_별첨점검_FY${String(fy % 100).padStart(2, '0')}_${localDay()}.xlsx`, XLSX);
+      const n = (k: 'a1' | 'a2' | 'a5', f: string) => rows.filter((r) => r[k].fill === f).length;
+      setMsg(`별첨 점검표를 내려받았습니다 — ${rows.length}곳 · 별첨1 채움 ${n('a1', '채움')}·비움 ${n('a1', '비움')}·빔 ${n('a1', '빔')} · 별첨2 해당없음 ${n('a2', '해당없음')} · 별첨5 적음 ${n('a5', '채움')}/${rows.length}.`);
+    } catch (e) { setErr(e instanceof Error ? e.message : '점검표를 만들지 못했습니다.'); setMsg(null); } finally { setBusy(''); }
+  }
+
   async function downloadReference(differ: RollReport['sheets']) {
     if (!picked || !tpl || !year) return;
     setBusy('ref'); setErr(null);
@@ -790,6 +808,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         <span style={{ width: 10, height: 10, borderRadius: 3, background: PROGRESS[k].color }} />{PROGRESS[k].label} {counts.get(k) ?? 0}
                       </button>
                     ))}
+                    <button className="btn-sm" style={{ marginLeft: picked ? undefined : 'auto' }} disabled={!!busy || !listBase.length} onClick={() => void attachCheck()}
+                      title={`경영자확인서 별첨 1 담보 · 2 견질어음 · 5 의사록이 회사마다 무엇으로 채워질지 한 엑셀로 — 지금 목록 ${listBase.length}곳`}>
+                      {busy === 'attach' ? '점검 중…' : '📋 확인서 별첨 점검'}
+                    </button>
                     {picked && (
                       <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setListOpen(!listOpen)}>
                         {listOpen ? '목록 접기 ▲' : `다른 회사 고르기 ▼ (${listBase.length - (listBase.some((e) => e.id === picked.id) ? 1 : 0)})`}
