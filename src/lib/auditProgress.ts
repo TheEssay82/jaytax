@@ -1,0 +1,121 @@
+// 감사 진행 현황 — 계산(사용자 2026-12-06, 작년 엑셀 「회계감사」 시트). 순수 모듈 — 화면과 따로 시험한다.
+//
+// 규칙
+//   · 필드일정은 📅 기말감사일정에서 — 중간 · 재고 · 기말 셋으로 묶고, 마지막 날이 지나면 완료
+//   · 외감·상장은 심리요청이 주주총회 7일 전까지
+//   · 다트공시만료일 = 주주총회 + 14일 (임의·PAPER 는 다트공시 없음)
+//   · 감사보고서일을 비우면 심리완료일
+//   · 단계: 필드 → 조서 마감 → 심리요청 → 심리완료 → 발행(인쇄 + 다트공시)
+import { usesLobby, type AuditKind } from './auditKind';
+
+export type ConfAr = '해당없음' | '요청' | '리스트수령' | '발송요청' | '수령완료';
+export const CONF_AR: ConfAr[] = ['해당없음', '요청', '리스트수령', '발송요청', '수령완료'];
+
+/** audit_progress 한 줄(사람이 적는 것) */
+export interface ProgressRec {
+  reportOwner: string | null; reviewOwner: string | null;
+  confAr: ConfAr | null;
+  invNa: boolean; invSent: number | null; invRecv: number | null;
+  lawNa: boolean; lawSent: number | null; lawRecv: number | null;
+  boardDate: string | null; agmDate: string | null; reviewReq: string | null; reviewDone: string | null;
+  reportDate: string | null; printedOn: string | null; dartOn: string | null;
+  na: string[];
+  repLetter: '발송' | '수령완료' | null;
+  printCopies: number | null; priorCopies: number | null; firmCopy: boolean;
+  note: string | null;
+}
+export const EMPTY_REC: ProgressRec = {
+  reportOwner: null, reviewOwner: null, confAr: null,
+  invNa: true, invSent: null, invRecv: null, lawNa: true, lawSent: null, lawRecv: null,
+  boardDate: null, agmDate: null, reviewReq: null, reviewDone: null, reportDate: null, printedOn: null, dartOn: null,
+  na: [], repLetter: null, printCopies: null, priorCopies: null, firmCopy: true, note: null,
+};
+
+/** 날짜 더하기(YYYY-MM-DD) */
+export function addDays(d: string, n: number): string {
+  const t = new Date(`${d}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+}
+
+// ── 필드 ─────────────────────────────────────────────
+export type FieldKey = '중간' | '재고' | '기말';
+export interface FieldPart { key: FieldKey; from: string; to: string; done: boolean; started: boolean }
+
+/** 기말감사일정 작업 이름 → 묶음. 「중간&재고」는 둘 다, 개별·별도·연결·기말·내부회계는 기말. 용역은 뺀다. */
+export function fieldKeysOf(task: string): FieldKey[] {
+  const t = task.replace(/\s/g, '');
+  if (t === '용역') return [];
+  const out: FieldKey[] = [];
+  if (t.includes('중간')) out.push('중간');
+  if (t.includes('재고')) out.push('재고');
+  if (!out.length) out.push('기말');
+  return out;
+}
+
+/** 일정 줄(작업 이름 · 배정한 날들) → 중간·재고·기말 기간과 완료 여부 */
+export function fieldParts(items: { task: string; days: string[] }[], today: string): FieldPart[] {
+  const by = new Map<FieldKey, string[]>();
+  for (const it of items) for (const k of fieldKeysOf(it.task)) by.set(k, [...(by.get(k) ?? []), ...it.days]);
+  const out: FieldPart[] = [];
+  for (const key of ['중간', '재고', '기말'] as FieldKey[]) {
+    const ds = [...new Set(by.get(key) ?? [])].sort();
+    if (!ds.length) continue;
+    const from = ds[0], to = ds[ds.length - 1];
+    out.push({ key, from, to, done: to < today, started: from <= today });
+  }
+  return out;
+}
+
+// ── 보고서 날짜 ─────────────────────────────────────────
+/** 다트공시 대상인가 — 외감·상장만, 「해당없음」으로 둔 건 빼고 */
+export const dartApplies = (kind: AuditKind, na: string[]) => usesLobby(kind) && !na.includes('dart');
+/** 다트공시만료일 = 주총 + 14 */
+export const dartDue = (agm: string | null) => (agm ? addDays(agm, 14) : null);
+/** 심리요청 기한 = 주총 − 7 (외감·상장만) */
+export const reviewDue = (kind: AuditKind, agm: string | null) => (usesLobby(kind) && agm ? addDays(agm, -7) : null);
+/** 감사보고서일 — 비우면 심리완료일 */
+export const reportDateOf = (r: ProgressRec) => r.reportDate ?? r.reviewDone;
+
+export type Warn = { key: string; text: string };
+/** 빨강으로 보일 것 */
+export function warningsOf(kind: AuditKind, r: ProgressRec, today: string): Warn[] {
+  const out: Warn[] = [];
+  const rd = reviewDue(kind, r.agmDate);
+  if (rd && (r.reviewReq ? r.reviewReq > rd : today > rd)) out.push({ key: 'reviewReq', text: `심리요청은 주총 7일 전(${rd})까지` });
+  const dd = dartDue(r.agmDate);
+  if (dd && dartApplies(kind, r.na) && (r.dartOn ? r.dartOn > dd : today > dd)) out.push({ key: 'dartOn', text: `다트공시는 주총 + 14일(${dd})까지` });
+  if (!r.invNa && r.invSent != null && (r.invRecv ?? 0) < r.invSent) out.push({ key: 'inv', text: `타처재고 ${r.invSent - (r.invRecv ?? 0)}곳 미수령` });
+  if (!r.lawNa && r.lawSent != null && (r.lawRecv ?? 0) < r.lawSent) out.push({ key: 'law', text: `변호사 조회서 ${r.lawSent - (r.lawRecv ?? 0)}곳 미수령` });
+  return out;
+}
+
+// ── 단계(그래프) ───────────────────────────────────────
+export const STEPS = ['필드', '조서 마감', '심리요청', '심리완료', '발행'] as const;
+export type StepNo = 0 | 1 | 2 | 3 | 4 | 5;   // 0 = 아직 필드 전
+
+/**
+ * 어디까지 왔나 — 이른 가장 높은 단계(날짜가 앞 단계를 건너뛰어 찍혀도 높은 쪽).
+ * 발행 = 인쇄 + (다트공시 대상이면 다트공시까지).
+ */
+export function stepOf(x: { kind: AuditKind; rec: ProgressRec; field: FieldPart[]; papersClosed: boolean }): StepNo {
+  const r = x.rec;
+  if (r.printedOn && (!dartApplies(x.kind, r.na) || r.dartOn)) return 5;
+  if (r.reviewDone) return 4;
+  if (r.reviewReq) return 3;
+  if (x.papersClosed) return 2;
+  if (x.field.some((f) => f.started)) return 1;
+  return 0;
+}
+
+/** 담당별 단계 수 — [이름, 단계 0~5 마다 회사 수] (회사 많은 순) */
+export function countBy<T>(rows: T[], keyOf: (r: T) => string, stepOfRow: (r: T) => StepNo): [string, number[]][] {
+  const m = new Map<string, number[]>();
+  for (const r of rows) {
+    const k = keyOf(r) || '(미지정)';
+    const c = m.get(k) ?? [0, 0, 0, 0, 0, 0];
+    c[stepOfRow(r)]++;
+    m.set(k, c);
+  }
+  return [...m.entries()].sort((a, b) => b[1].reduce((s, v) => s + v, 0) - a[1].reduce((s, v) => s + v, 0) || a[0].localeCompare(b[0], 'ko'));
+}
