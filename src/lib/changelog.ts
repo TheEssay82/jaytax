@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.126.1',
+    date: '2026-12-07',
+    title: '📒 정산표 중간 이월 — 「제18(당)기」 모양 기수 읽기',
+    highlights: [
+      'WBS 머리가 「제18(당)기」처럼 (당)·(전)이 낀 모양이면 기수를 못 읽어 올해 열이 작년 기수로 남고, 붙여 둔 원가명세서 머리가 「제 ? 기」로 나오던 것을 고쳤습니다. 모양은 그대로 두고 숫자만 올립니다(명진 — 제19(당)기).',
+      '새 전기 열 머리는 왼쪽 과거 열이 「Audited」면 그대로 「Audited」로 둡니다.',
+    ],
+  },
+  {
     version: '3.126.0',
     date: '2026-12-07',
     title: '📎 경영자확인서 별첨5 — 의사록 목록 엑셀 올리기',

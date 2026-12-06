@@ -136,7 +136,13 @@ export const pairKey = (name: string, group?: string) => `${norm(group)}|${norm(
 const dec = (b: Uint8Array) => strFromU8(b);
 const enc = (s: string) => strToU8(s);
 const norm = (s: string | undefined) => (s ?? '').replace(/[\s.·/]/g, '').toUpperCase();   // CsI = CSI
-const termOf = (s: string | undefined) => { const m = /제?\s*(\d{1,3})\s*기/.exec(s ?? ''); return m ? Number(m[1]) : null; };
+// 「제18(당)기」·「제 18 (전)기」(명진 WBS 머리, 2026-12-07 — 못 읽어 기수가 「?」로 나왔다)도.
+const termOf = (s: string | undefined) => { const m = /제?\s*(\d{1,3})\s*(?:\(\s*[당전]\s*\)\s*)?기/.exec(s ?? ''); return m ? Number(m[1]) : null; };
+/** 기수 글자 바꾸기 — 모양(「제18(당)기」)은 그대로, 숫자만. 전기 열이면 (당)→(전). */
+const reTerm = (s: string, n: number, prior: boolean) => {
+  const out = s.replace(/(\d{1,3})(\s*(?:\(\s*[당전]\s*\)\s*)?기)/, (_m, _d: string, k: string) => `${n}${k}`);
+  return prior ? out.replace(/\(\s*당\s*\)/, '(전)') : out.replace(/\(\s*전\s*\)/, '(당)');
+};
 const rowOf = (ref: string) => Number(/\d+$/.exec(ref)![0]);
 const colOf = (ref: string) => /^[A-Z]+/.exec(ref)![0];
 /** 엑셀 날짜 일련번호 → 해 */
@@ -451,7 +457,10 @@ function tableEdits(p: Planned, o: { closing: number; prevEnd: number; term: num
   //   날짜 줄: 수식이면(WPL 「=WBS!K3」) 새 전기에 원래 식 그대로 두고 회사제시는 밀린 식 그대로, 값이면 작년 결산일 · 올해 기준일.
   const oldLabel = sh.cells.get(`${C(L.cur)}${L.termRow}`);
   if (termOf(oldLabel?.text) != null && o.prevTerm != null && o.term != null && !oldLabel?.formula) {
-    edits.push({ ref: `${C(at)}${L.termRow}`, text: `제${o.prevTerm}기` }, { ref: `${C(comp)}${L.termRow}`, text: `제${o.term}기` });
+    // 새 전기 열 — 왼쪽 과거 열이 「Audited」 같은 글자면 그것(명진), 기수면 기수.
+    const left = sh.cells.get(`${C(L.cur - 1)}${L.termRow}`);
+    const priorText = left?.text && !left.formula && termOf(left.text) == null ? left.text : reTerm(oldLabel!.text!, o.prevTerm, true);
+    edits.push({ ref: `${C(at)}${L.termRow}`, text: priorText }, { ref: `${C(comp)}${L.termRow}`, text: reTerm(oldLabel!.text!, o.term, false) });
   } else {
     const left = sh.cells.get(`${C(L.cur - 1)}${L.termRow}`);
     if (left?.text && !left.formula && termOf(left.text) == null) edits.push({ ref: `${C(at)}${L.termRow}`, text: left.text });
@@ -908,6 +917,9 @@ function rollPbcSheets(files: Record<string, Uint8Array>, list: () => { name: st
     if (!part || before == null) continue;
     // 이월이 민 수식(다른 시트 참조가 올해 열로 간 것)은 새 묶음의 수식이 된다 — 옛 묶음은 원래 수식 그대로(작년 열을 가리켜야 한다).
     const rolled = readSheetXml(dec(files[part]));
+    // 기수 — 정산표에서 못 읽었으면 이 시트 작년 묶음(B1) + 1.
+    const b1 = termOf(p.sh.cells.get('B1')?.text);
+    const n = term ?? (b1 != null ? b1 + 1 : '?');
     files[part] = enc(before);
     insertColumns(files, list().map((e) => ({ name: e.name, part: e.part })), p.sheet, 2, p.width, dec, enc);
     // 회사 자료 — 짝(pair)이 있으면 그것, 없으면 이름이 가장 많이 맞는 시트.
@@ -923,7 +935,7 @@ function rollPbcSheets(files: Record<string, Uint8Array>, list: () => { name: st
     const subtotal = new Set<string>();
     for (const t of lines) { if (!valOf.has(bare(t.name))) valOf.set(bare(t.name), t.bal); if (t.subtotal) subtotal.add(bare(t.name)); }
     const edits: CellEdit[] = [
-      { ref: 'B1', text: `제 ${term ?? '?'} (당)기   [${slash(start)} ~ ${slash(o.closing)}]` },
+      { ref: 'B1', text: `제 ${n} (당)기   [${slash(start)} ~ ${slash(o.closing)}]` },
     ];
     const head2 = p.sh.cells.get('B2')?.text; if (head2) edits.push({ ref: 'B2', text: head2 });
     let filled = 0;
@@ -964,7 +976,7 @@ function rollPbcSheets(files: Record<string, Uint8Array>, list: () => { name: st
     const miss = lines.filter((t) => !used.has(bare(t.name)) && t.bal).map((t) => t.name.trim());
     report.notes.push(!lines.length
       ? `${p.sheet}: 회사 ${p.kind === 'MC' ? '원가명세서' : p.kind === 'BS' ? '재무상태표' : '손익계산서'} 자료가 없어 새 묶음(B열)을 머리만 두고 비워 두었습니다.`
-      : `${p.sheet}: 맨 앞(B열)에 제${term ?? '?'}기 묶음을 끼우고 회사 자료 ${filled}칸을 붙였습니다(작년 묶음은 오른쪽으로).`
+      : `${p.sheet}: 맨 앞(B열)에 제${n}기 묶음을 끼우고 회사 자료 ${filled}칸을 붙였습니다(작년 묶음은 오른쪽으로).`
         + (miss.length ? ` 줄을 못 찾은 회사 과목 — ${miss.slice(0, 5).join(' · ')}${miss.length > 5 ? ' …' : ''}.` : ''));
   }
 }
