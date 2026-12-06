@@ -182,7 +182,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
             <thead><tr style={{ background: 'var(--surface-2)' }}>
               <th>거래처</th><th style={{ width: 60 }}>책임</th><th style={{ width: 70 }}>조서 기준</th><th style={{ width: 90 }}>판 · 단계</th>
               <th style={{ width: 70, textAlign: 'center' }}>조서 시트</th>
-              <th style={{ width: 200, textAlign: 'center' }} title="시트 탭 색 — 초록 확인·새로 넣을 것 없음 · 노랑 수정함 · 빨강(색 없음) 손 안 댐">탭 색<div style={{ fontWeight: 400, fontSize: 'var(--fs-0)', color: 'var(--ink-3)' }}>초록 확인 · 노랑 수정 · 빨강 손 안 댐</div></th>
+              <th style={{ width: 280, textAlign: 'center' }} title="시트 탭 색 — 초록 확인·새로 넣을 것 없음 · 노랑 수정함 · 빨강 손 안 댐 · 없음=탭 색 없음 · 기타=그 밖의 색">탭 색<div style={{ fontWeight: 400, fontSize: 'var(--fs-0)', color: 'var(--ink-3)' }}>초록 확인 · 노랑 수정 · 빨강 손 안 댐</div></th>
               <th style={{ width: 80, textAlign: 'center' }} title="조서목록 작성일이 찍힌 시트">작성일</th>
               <th style={{ width: 80, textAlign: 'center' }}>3차 확정</th>
               <th style={{ width: 150 }}>Audit Lobby(기말)</th>
@@ -203,7 +203,9 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
                       <span style={{ display: 'inline-flex', gap: 4 }}>
                         <span className="qc-tone" style={{ background: 'var(--good-bg)', color: 'var(--good)' }} title="초록 — 확인·새로 넣을 것 없음">초 {sum.green}</span>
                         <span className="qc-tone" style={{ background: '#FEF9C3', color: '#854D0E' }} title="노랑 — 수정함">노 {sum.yellow}</span>
-                        <span className="qc-tone" style={{ background: sum.red ? 'var(--bad-bg)' : '#F3F4F6', color: sum.red ? 'var(--bad)' : 'var(--ink-4)' }} title="빨강·색 없음 — 손 안 댐">빨 {sum.red}</span>
+                        <span className="qc-tone" style={{ background: sum.red ? 'var(--bad-bg)' : '#F3F4F6', color: sum.red ? 'var(--bad)' : 'var(--ink-4)' }} title="빨강 — 손 안 댐">빨 {sum.red}</span>
+                        {sum.none > 0 && <span className="qc-tone" style={{ background: '#F3F4F6', color: '#4B5563', border: '1px dashed #9CA3AF' }} title="탭 색 없음 — 아직 색을 칠하지 않은 시트">없음 {sum.none}</span>}
+                        {sum.other > 0 && <span className="qc-tone" style={{ background: '#EEF2FF', color: '#4338CA' }} title="그 밖의 색(하늘색·테마색 등) — 초록·노랑·빨강이 아닌 색">기타 {sum.other}</span>}
                       </span>
                     ) : <span style={{ color: 'var(--ink-4)' }}>—</span>}
                   </td>
@@ -226,7 +228,7 @@ export default function GwpQcBoard({ canWrite }: { canWrite: boolean }) {
           </table>
           <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.7 }}>
             기말에는 중간에 올린 조서도 고칠 곳이 많아 <b>판 전체</b>를 다시 올립니다. 그래서 조서별 칸 대신 최신 판 하나를 셉니다 —
-            조서 시트(보이는 것) · 탭 색(손 안 댄 빨강이 0 이 될 때까지) · 조서목록 작성일 · 3차 기말 완료 확정 · Audit Lobby 3차 「올림 완료」.
+            조서 시트(보이는 것) · 탭 색(빨강·색 없음이 0 이 될 때까지) · 조서목록 작성일 · 3차 기말 완료 확정 · Audit Lobby 3차 「올림 완료」.
             <b style={{ color: 'var(--good)' }}> ✓ 완료</b> = 3차 확정 + Audit Lobby 올림. 회사 목록은 중간단계 품질관리실 파일 그대로입니다.
           </div>
         </div>

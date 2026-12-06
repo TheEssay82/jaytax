@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.113.1',
+    date: '2026-12-06',
+    title: '품질관리실 진행 — 기말단계 탭 색에서 「색 없음」을 빨강과 따로',
+    highlights: [
+      '기말단계 판의 탭 색 칸이 빨강만 「빨」로 세고, 탭 색을 아직 칠하지 않은 시트는 「없음」, 초록·노랑·빨강이 아닌 색(하늘색·테마색 등)은 「기타」로 따로 보입니다. 전에는 셋을 모두 「빨」로 묶어 남은 일이 실제보다 많아 보였습니다.',
+    ],
+  },
+  {
     version: '3.113.0',
     date: '2026-12-06',
     title: '품질관리실 진행 — 기말단계 판',

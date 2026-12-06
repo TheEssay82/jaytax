@@ -92,22 +92,24 @@ export function judge(col: QcColumn, cat: Catalog | null, uploaded: boolean, ove
 /**
  * 기말단계 판(사용자 2026-12-06) — 기말에는 일반조서 **판 전체**가 새로 올라가므로 조서별 칸 대신 판 하나를 센다.
  *  · papers — 보이는 조서 시트 수
- *  · green/yellow/red — 시트 탭 색(초록 확인 · 노랑 수정함 · 빨강·색 없음 = 손 안 댐)
+ *  · green/yellow/red — 시트 탭 색(초록 확인 · 노랑 수정함 · 빨강 손 안 댐)
+ *  · none/other — 탭 색이 아예 없는 시트 · 초록·노랑·빨강이 아닌 색(하늘색·테마색 등). 빨강과 따로 센다(v3.113.1)
  *  · dated — 조서목록 작성일이 찍힌 시트(부모 줄 작성일을 따름 — judge 와 같은 규칙)
  */
-export interface YearEndSummary { papers: number; green: number; yellow: number; red: number; dated: number }
+export interface YearEndSummary { papers: number; green: number; yellow: number; red: number; none: number; other: number; dated: number }
 export function yearEndSummary(cat: Catalog | null): YearEndSummary | null {
   if (!cat) return null;
   const shown = cat.sheets.filter((x) => !x.hidden && x.kind === 'paper');
   const rowFor = indexRowResolver(cat);
   const dated = (code: string) => { const row = rowFor(code); return !!row && cat.index.some((r) => r.row === row && !!r.date); };
-  let green = 0, yellow = 0, red = 0, d = 0;
+  let green = 0, yellow = 0, red = 0, none = 0, other = 0, d = 0;
   for (const x of shown) {
     const t = tabStateOf(x.tab);
-    if (t === 'green') green++; else if (t === 'yellow') yellow++; else red++;
+    if (t === 'green') green++; else if (t === 'yellow') yellow++; else if (t === 'red') red++;
+    else if (!x.tab) none++; else other++;
     if (x.code && dated(base(x.code))) d++;
   }
-  return { papers: shown.length, green, yellow, red, dated: d };
+  return { papers: shown.length, green, yellow, red, none, other, dated: d };
 }
 
 /** 품질관리실 파일에 쓸 글 — 「O」·「해당없음」만 적고 나머지는 비운다(사람이 확인할 것). */

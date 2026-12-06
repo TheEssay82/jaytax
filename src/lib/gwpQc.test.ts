@@ -58,11 +58,13 @@ test('기말단계 — 판 전체를 센다: 보이는 조서 시트·탭 색·�
       { name: '2110-2', code: '2110-2', kind: 'paper', hidden: false, tab: 'FF00B050' },
       { name: '2511', code: '2511', kind: 'paper', hidden: false, tab: 'FFFFFF00' },
       { name: '2512', code: '2512', kind: 'paper', hidden: false },
+      { name: '2513', code: '2513', kind: 'paper', hidden: false, tab: 'FFFF0000' },
+      { name: '2514', code: '2514', kind: 'paper', hidden: false, tab: 'theme:3' },
       { name: '5100', code: '5100', kind: 'paper', hidden: true, tab: 'FF00B050' },
       { name: '조서목록', code: null, kind: 'index', hidden: false },
     ],
     index: [{ row: 16, code: '2110-2', date: '2027-02-10' }, { row: 22, code: '2511', date: '2027-02-11' }],
   } as unknown as Catalog;
-  assert.deepEqual(yearEndSummary(cat), { papers: 3, green: 1, yellow: 1, red: 1, dated: 3 });   // 2512 는 2511 줄 작성일, 숨은 5100 은 안 셈
+  assert.deepEqual(yearEndSummary(cat), { papers: 5, green: 1, yellow: 1, red: 1, none: 1, other: 1, dated: 5 });   // 2512 는 2511 줄 작성일, 숨은 5100 은 안 셈
   assert.equal(yearEndSummary(null), null);
 });
