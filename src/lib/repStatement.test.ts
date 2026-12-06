@@ -120,3 +120,25 @@ test('작년 맞대기 — 지분법 문장은 조건부 항목과 닮고, 휴�
   assert.equal(m.onlyPrior.length, 1);
   assert.equal(m.onlyPrior[0].own, true);
 });
+
+test('8300B 통합감사 — 보라색 자동 번호 문단은 늘 넣는 항목, 글자 번호로 바꾸고 [ ] 안내·보라색은 지운다', () => {
+  const PU = '7030A0';
+  const NP = (t: string) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:rPr><w:color w:val="${PU}"/></w:rPr></w:pPr>${R(t, PU)}</w:p>`;
+  const xml = XML
+    .replace('<w:t xml:space="preserve">YY </w:t>', '<w:t xml:space="preserve">OO회계법인 귀중</w:t>').replace(R('(회계법인ㆍ감사반) 귀중', B), '')
+    .replace(`${P(R(''))}${P(R('재무제표'))}`, `${P(R('(통합감사 시 추가되는 문구는 보라색으로 표시)', B))}${P(R(''))}${P(R('재무제표'))}`)
+    .replace(P(R('기타 감사인이 적절하다고 고려하는 사항들', B)), `${P(R('내부회계관리제도', PU))}${NP("우리는 '설계·운영 개념체계'[또는 다른 준거기준]에 따라 효과적인 내부회계관리제도를 수립하고 유지할 책임이 있습니다.")}${NP('우리의 평가 결과 효과적으로 운영되고 있다고 판단됩니다. [효과적이지 않다고 결론 내린 경우 해당사항을 기술]')}${P(R('기타 감사인이 적절하다고 고려하는 사항들', B))}`);
+  const b = parseStatement(xml);
+  const au = b.items.filter((i) => i.auto);
+  assert.equal(au.length, 2);
+  assert.ok(au.every((i) => i.fixed));
+  const r = buildStatement(b, { fills: FILLS, picks: {}, attach: {}, extras: [], final: true });
+  const t = texts(r.xml);
+  assert.equal(t[2], '인덕회계법인 귀중');
+  assert.ok(!t.some((x) => /보라색으로 표시/.test(x)));
+  assert.ok(t.includes("3. 우리는 '설계·운영 개념체계'에 따라 효과적인 내부회계관리제도를 수립하고 유지할 책임이 있습니다."));
+  assert.ok(t.includes('4. 우리의 평가 결과 효과적으로 운영되고 있다고 판단됩니다.'));
+  assert.ok(t.some((x) => /^5\. 우리는 영업활동이/.test(x)), '다음 글자 번호 항목이 이어서');
+  assert.ok(!/<w:numPr>|7030A0/.test(r.xml));
+  assert.match(r.checks.join('\n'), /\[ \] 안내 2곳을 지웠습니다/);
+});

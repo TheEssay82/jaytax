@@ -72,6 +72,7 @@ export interface StItem {
   /** 「(…경우 기재)」 안내 — 조건부 항목이면 */ guide: string | null;
   /** 검정 글씨 — 늘 넣는다 */ fixed: boolean;
   /** 감사기준서 720 개정(하늘색) */ sky: boolean;
+  /** 8300B 통합감사 문구(보라색) — 번호가 글자가 아니라 Word 자동 번호(numPr)다. 만들 때 글자 번호로 바꾼다 */ auto?: boolean;
   /** 본문(번호·안내 뺀 것) — 작년 문장과 맞대 볼 때 */ body: string;
   /** 따라오는 문단(●·①·「또한」…) 요소 번호 — 첫째가 번호 문단 */ els: number[];
   /** 「(…기재) 다만…」 처럼 안내로 시작하는 따라오는 문단 — 따로 고른다 */ subs: { key: string; el: number; guide: string; title: string }[];
@@ -106,7 +107,9 @@ const colorOfFirstRun = (xml: string): string | null => {
   const r = /<w:r[ >][\s\S]*?<\/w:r>/.exec(xml.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, ''));
   return r ? (/<w:color w:val="([0-9A-Fa-f]{6})"/.exec(r[0])?.[1]?.toUpperCase() ?? null) : null;
 };
-const isGuideTop = (t: string) => /^\s*\(이 양식은|^\s*이 확인서를 통한 경영자의 진술|^\s*\(감사기준서 720/.test(t);
+const isGuideTop = (t: string) => /^\s*\(이 양식은|^\s*이 확인서를 통한 경영자의 진술|^\s*\(감사기준서 720|^\s*\(통합감사 시 추가되는 문구/.test(t);
+/** 8300B 통합감사 문구 색 */
+const PURPLE = '7030A0';
 const isHeading = (t: string) => t.trim().length > 0 && t.trim().length <= 30 && !/^[●•①-⑩▷(\-]/.test(t.trim()) && !/[.다]$/.test(t.trim());
 
 export function parseStatement(xml: string): StBase {
@@ -123,6 +126,15 @@ export function parseStatement(xml: string): StBase {
     if (els[i].kind !== 'p') { if (cur) cur.els.push(i); continue; }
     const t = texts[i];
     const m = NUM_RE.exec(t);
+    // 8300B 통합감사 항목 — 보라색 · Word 자동 번호. 글자 번호가 없으니 앞 항목 번호 + 1 로 센다. 통합감사면 늘 넣는다.
+    if (!m && /<w:numPr>/.test(els[i].xml) && colorOfFirstRun(els[i].xml) === PURPLE && t.trim().length > 20) {
+      const no = (items[items.length - 1]?.no ?? 0) + 1;
+      cur = { key: itemKey(t), no, title: t.slice(0, 60), guide: null, fixed: true, sky: false, auto: true, body: t, els: [i], subs: [] };
+      const k0 = cur.key; let dup = 1;
+      while (items.some((x) => x.key === cur!.key)) cur.key = `${k0}~${++dup}`;
+      items.push(cur);
+      continue;
+    }
     if (m) {
       const rest = t.slice(m[0].length);
       const g = leadGuides(rest);
@@ -199,6 +211,7 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
   const add = (i: number, e: Edit[]) => { if (e.length) edits.set(i, [...(edits.get(i) ?? []), ...e]); };
   const texts = base.els.map((e) => (e.kind === 'p' ? textOf(e.xml) : ''));
   const checks: string[] = [];
+  const unNum = new Set<number>();          // Word 자동 번호를 걷어낼 문단(8300B)
 
   // 맨 위 안내 · (*1) 각주 묶음 지우기
   texts.forEach((t, i) => { if (i < base.mainEnd && isGuideTop(t)) drop.add(i); });
@@ -213,6 +226,7 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     n++; lastKept = it;
     const first = it.els[0];
     const t = texts[first];
+    if (it.auto) { add(first, [{ start: 0, end: 1, text: `${n}. ${t[0]}` }]); unNum.add(first); continue; }   // 빈 범위 바꾸기는 applyEdits 가 무시한다 — 첫 글자째로
     const m = NUM_RE.exec(t)!;
     const numStart = t.indexOf(m[1]);
     add(first, [{ start: numStart, end: numStart + m[1].length, text: String(n) }]);
@@ -228,11 +242,18 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
   }
 
   // 값 채우기 — 모든 문단(별첨 머리 포함)
+  let purpleBr = 0;
   const end = ymd(f.fyEnd); const pend = ymd(f.priorEnd);
   texts.forEach((t, i) => {
     if (!t || drop.has(i)) return;
     if (/^\s*20\dX년\s*XX월\s*XX일\s*$/.test(t)) add(i, regexEdits(t, /20\dX년\s*XX월\s*XX일/, f.letterDate ? korDate(f.letterDate) : BLANK_DATE));
     add(i, regexEdits(t, /YY\s*\(회계법인ㆍ감사반\)/, f.firm));
+    add(i, regexEdits(t, /^\s*OO회계법인/, f.firm));
+    // 8300B 보라색 문구의 [ ] 안내(「[또는 다른 준거기준]」·「[…경우 … 추가]」) — 미비점·부정이 없는 회사의 문장으로 둔다
+    if (base.els[i].xml.includes(`w:val="${PURPLE}"`)) {
+      const br = regexEdits(t, / ?\[(?!관련사항|한국원화)[^\]]{2,200}\]/, '');
+      if (br.length) { add(i, br); purpleBr += br.length; }
+    }
     add(i, regexEdits(t, /주식회사\s*ABC/, f.company));
     add(i, regexEdits(t, /20XX년\s*XX월\s*XX일\s*및\s*20XX년\s*XX월\s*XX일/, `${end.y}년 ${end.m}월 ${end.d}일 및 ${pend.y}년 ${pend.m}월 ${pend.d}일`));
     add(i, regexEdits(t, /20\dX년\s*XX월\s*XX일자\s*\(감사계약일\)/, f.contractDate ? `${korDate(f.contractDate)}자` : `${BLANK_DATE}자`));
@@ -243,6 +264,7 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     add(i, regexEdits(t, / ?\(\*1\)/, ''));
     add(i, regexEdits(t, / ?\[관련사항이 있으면 다음 문구도 추가한다:\s*([^\]]*)\]/, (m) => (o.questionLine ? ` ${m[1].trim()}` : '')));
   });
+  if (purpleBr) checks.push(`통합감사(보라색) 문구의 [ ] 안내 ${purpleBr}곳을 지웠습니다 — 내부회계관리제도가 효과적이고 미비점·부정이 없는 회사의 문장입니다. 해당 사항이 있으면 Word 에서 고쳐 쓰세요.`);
   if (!f.contractDate) checks.push('감사계약일이 비어 있습니다 — 카드에 적으면 들어갑니다.');
   if (!f.letterDate) checks.push('서면진술 일자(= 감사보고서일)가 비어 있습니다 — 심리완료일을 📊 감사 진행 현황에 적으면 들어갑니다.');
 
@@ -295,6 +317,7 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     }
     const es = edits.get(i);
     if (es) x = editPara(x, es);
+    if (unNum.has(i)) x = x.replace(/<w:numPr>[\s\S]*?<\/w:numPr>/, '');
     out.push(x);
     if (lastKept && i === lastKept.els[lastKept.els.length - 1]) {
       for (const ex of o.extras) { n++; out.push(cloneItemPara(base.els[lastKept.els[0]].xml, `${n}. ${ex.trim()}`)); }
@@ -313,7 +336,7 @@ export function buildStatement(base: StBase, o: StOpts): StResult {
     if (rl.from === '전기DSD') checks.push('별첨4 거래 명세서는 비워 두었습니다 — 일반조서 3차에 당기 감사보고서 DSD 를 올리면 당기 금액으로 채웁니다. 목록도 작년 말 기준이니 올해 바뀐 곳을 확인해 주세요.');
   }
   if (ms?.samples.length) checks.push(`일반조서 ${ms.sheet} 에 한공회 예시 줄이 남아 있어 뺐습니다: ${ms.samples.join(' · ')}`);
-  if (o.final) xml = xml.replace(/<w:color w:val="(?:0000FF|00B0F0|0303BD|FF0000)"\/>/gi, '');
+  if (o.final) xml = xml.replace(/<w:color w:val="(?:0000FF|00B0F0|0303BD|FF0000|7030A0)"\/>/gi, '');
 
   // 채울 곳 — 남은 자리표시
   const left = topLevel(xml.slice(xml.indexOf('<w:body>') + 8, xml.lastIndexOf('</w:body>'))).map((e) => textOf(e.xml));

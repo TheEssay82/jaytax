@@ -89,24 +89,30 @@ export async function buildBankXlsx(company: string, rows: ReturnType<typeof ban
 // ── 서면진술서(기본양식 8300A) ───────────────────────────────
 
 const baseCache = new Map<string, { name: string; xml: string; docx: Uint8Array }>();
+/** 서면진술서 양식 — A 일반(8300A) · B 통합감사(8300B, 내부회계관리제도 문구 추가) */
+export type StForm = 'A' | 'B';
+
 /**
- * 그해 표준양식 묶음에서 8300A 서면진술서 docx 를 꺼낸다(없으면 가장 가까운 앞 연도 묶음).
+ * 그해 표준양식 묶음에서 8300A(또는 8300B) 서면진술서 docx 를 꺼낸다(없으면 가장 가까운 앞 연도 묶음).
  * 묶음 zip 은 파일 이름이 cp949 라 fflate 가 latin1 로 읽지만 「8300A_」 는 ASCII 라 그대로 찾힌다.
+ * 8300B 는 K-IFRS 묶음에만 있다(통합감사 = 상장·대형 → K-IFRS) — B 를 고르면 기준과 상관없이 K-IFRS 묶음에서 꺼낸다.
  */
-export async function loadBaseStatement(fy: number, basis: AuditBasis): Promise<{ name: string; xml: string; docx: Uint8Array; fy: number }> {
+export async function loadBaseStatement(fy: number, basisIn: AuditBasis, form: StForm = 'A'): Promise<{ name: string; xml: string; docx: Uint8Array; fy: number; basis: AuditBasis }> {
+  const basis: AuditBasis = form === 'B' ? 'K-IFRS' : basisIn;
   let tpl = await getTemplate(fy, basis);
   if (!tpl) tpl = (await listTemplates()).filter((t) => t.basis === basis && t.fy <= fy).sort((a, b) => b.fy - a.fy)[0] ?? null;
   if (!tpl) throw new Error(`일반조서 표준양식(${basis}) 묶음이 없습니다 — ⚙ 기준표에서 묶음을 먼저 올려 주세요.`);
-  const hit = baseCache.get(tpl.storagePath);
-  if (hit) return { ...hit, fy: tpl.fy };
+  const ck = `${tpl.storagePath}#${form}`;
+  const hit = baseCache.get(ck);
+  if (hit) return { ...hit, fy: tpl.fy, basis };
   const { unzipSync, strFromU8 } = await import('fflate');
-  const files = unzipSync(await fileBytes(tpl.storagePath), { filter: (f) => /(^|\/)8300A_[^/]*\.docx$/i.test(f.name) && !/\/~\$/.test(f.name) });
+  const files = unzipSync(await fileBytes(tpl.storagePath), { filter: (f) => (form === 'B' ? /(^|\/)8300B_[^/]*\.docx$/i : /(^|\/)8300A_[^/]*\.docx$/i).test(f.name) && !/\/~\$/.test(f.name) });
   const [name, docx] = Object.entries(files)[0] ?? [];
-  if (!docx) throw new Error(`FY${tpl.fy} ${basis} 묶음에서 8300A 서면진술서(docx)를 찾지 못했습니다.`);
+  if (!docx) throw new Error(`FY${tpl.fy} ${basis} 묶음에서 8300${form} 서면진술서(docx)를 찾지 못했습니다.`);
   const xml = strFromU8(unzipSync(docx, { filter: (f) => f.name === 'word/document.xml' })['word/document.xml']);
   const v = { name: name.split('/').pop() ?? name, xml, docx };
-  baseCache.set(tpl.storagePath, v);
-  return { ...v, fy: tpl.fy };
+  baseCache.set(ck, v);
+  return { ...v, fy: tpl.fy, basis };
 }
 
 /** 일반조서 판(xlsx)의 8100A 왜곡표시 집계표 → 미수정 왜곡표시. 시트가 없으면 null */
@@ -150,7 +156,7 @@ export interface LetterState {
   picks: Record<string, boolean>;
   extras: string[];
   attach: Record<number, boolean>;
-  fills: { company?: string; currency?: string };
+  fills: { company?: string; currency?: string; form?: StForm };
   questionLine: boolean;
   finalAt: string | null;
 }

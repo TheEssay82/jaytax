@@ -1,5 +1,5 @@
 // 경영자확인서(서면진술서) — 일반조서 › 최종본(사용자 2026-12-06 재설계). 외감·임의·PAPER 공통.
-//   ① 기본양식 = 일반조서 표준양식 묶음의 8300A 서면진술서(기준별)
+//   ① 기본양식 = 일반조서 표준양식 묶음의 8300A 서면진술서(기준별) · 통합감사면 8300B(K-IFRS 묶음)
 //   ② 전기 확인서 = 참조 — 항목마다 비슷한 작년 문장을 찾아 기본 선택을 정하고, 작년에만 있던 회사 고유 문장을 보여 준다
 //   ③ 당기 = 항목 고르기 · 회사 이름 · 계약일 · 별첨 넣기/해당없음 → 초안(언제든) / 완성본(심리 완료 뒤, 색 글씨 검정)
 //   별첨 파일: 금융기관명세(조회서 메뉴로 매년 새로) · 재무제표·주석 PDF · 그 밖의 첨부 · 날인본(수령)
@@ -17,7 +17,7 @@ import {
 } from '../../lib/repStatement';
 import {
   bankItems, buildBankXlsx, listRepFiles, repBytes, uploadRepFile, loadBaseStatement, letterXml, statementDocx,
-  getLetterStates, saveLetterState, EMPTY_LETTER, bookMisstate, relatedFromDsd, type RepFile, type LetterState,
+  getLetterStates, saveLetterState, EMPTY_LETTER, bookMisstate, relatedFromDsd, type RepFile, type LetterState, type StForm,
 } from '../../lib/repLetterApi';
 import { misEmpty, type Misstate } from '../../lib/repMisstate';
 import type { Related } from '../../lib/repRelated';
@@ -71,7 +71,9 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
   const [files, setFiles] = useState<RepFile[]>([]);
   const [prog, setProg] = useState<{ rec: ProgressRec; saved: boolean } | null>(null);
   const [bankN, setBankN] = useState<number | null>(null);
-  const [base, setBase] = useState<(StBase & { name: string; docx: Uint8Array; fy: number }) | null>(null);
+  const [base, setBase] = useState<(StBase & { name: string; docx: Uint8Array; fy: number; basis: AuditBasis; form: StForm }) | null>(null);
+  /** 화면에서 바꾼 양식 — 저장값보다 먼저(저장이 끝나기 전에 다시 읽어도 바뀐 양식으로) */
+  const [formPick, setFormPick] = useState<StForm | null>(null);
   const [baseErr, setBaseErr] = useState<string | null>(null);
   const [prior, setPrior] = useState<{ paras: string[]; match: PriorMatch } | null>(null);
   const [st, setSt] = useState<LetterState | null>(null);
@@ -91,10 +93,11 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
   const load = useCallback(async () => {
     const [f, p, b, ls] = await Promise.all([listRepFiles(fy, entityId), getProgressRec(fy, entityId, kind), bankItems(fy, entityId), getLetterStates(fy, entityId)]);
     setFiles(f); setProg(p); setBankN(b.length);
-    let bs: (StBase & { name: string; docx: Uint8Array; fy: number }) | null = null;
+    let bs: (StBase & { name: string; docx: Uint8Array; fy: number; basis: AuditBasis; form: StForm }) | null = null;
+    const form: StForm = formPick ?? ls.cur?.fills.form ?? ls.prev?.fills.form ?? 'A';
     try {
-      const raw = await loadBaseStatement(fy, basis);
-      bs = { ...parseStatement(raw.xml), name: raw.name, docx: raw.docx, fy: raw.fy };
+      const raw = await loadBaseStatement(fy, basis, form);
+      bs = { ...parseStatement(raw.xml), name: raw.name, docx: raw.docx, fy: raw.fy, basis: raw.basis, form };
       setBase(bs); setBaseErr(null);
     } catch (e) { setBaseErr(err(e, '기본양식을 읽지 못했습니다.')); }
     const pf = f.find((x) => x.kind === 'letter' && x.fy === fy - 1) ?? null;
@@ -107,8 +110,9 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
       try { setMis({ m: await bookMisstate(bookPath), version: bookVer }); } catch (e) { setMis({ m: null, version: bookVer, err: err(e, '일반조서를 읽지 못했습니다.') }); }
     } else setMis(null);
     try { setRel({ v: await relatedFromDsd(engagementId, fy) }); } catch (e) { setRel({ v: null, err: err(e, 'DSD 를 읽지 못했습니다.') }); }
-    setSt(ls.cur ?? (bs ? derive(bs, ls.prev, pr?.match ?? null, (pr && companyFromPrior(pr.paras)) || legalName(company)) : null));
-  }, [fy, entityId, engagementId, kind, basis, company, bookPath, bookVer, setErr]);
+    const s0 = ls.cur ?? (bs ? derive(bs, ls.prev, pr?.match ?? null, (pr && companyFromPrior(pr.paras)) || legalName(company)) : null);
+    setSt(s0 ? { ...s0, fills: { ...s0.fills, form } } : null);
+  }, [fy, entityId, engagementId, kind, basis, company, bookPath, bookVer, formPick, setErr]);
   useEffect(() => { void load().catch((e) => setErr(err(e, '불러오지 못했습니다.'))); }, [load, setErr]);
 
   const rec = prog?.rec ?? null;
@@ -231,7 +235,14 @@ export default function GwpRepLetterCard({ fy, entityId, engagementId, company, 
       {/* ① ② 출처 */}
       <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px', fontSize: 'var(--fs-2)', marginBottom: 8 }}>
         <span style={small}>① 기본양식</span>
-        <span>{base ? <>{base.name} <span style={small}>· FY{base.fy} {basis} 표준양식 묶음 · 항목 {base.items.length}개</span></> : baseErr ? <span style={{ color: 'var(--bad)' }}>{baseErr}</span> : '읽는 중…'}</span>
+        <span style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <select value={base?.form ?? formPick ?? 'A'} disabled={!st} title="통합감사(내부회계관리제도 감사 함께)면 8300B — 보라색 내부회계관리제도 문구가 더해집니다"
+            onChange={(e) => { const v = e.target.value as StForm; setFormPick(v); if (st) void patchSt({ fills: { ...st.fills, form: v } }); }}>
+            <option value="A">8300A 일반</option>
+            <option value="B">8300B 통합감사</option>
+          </select>
+          {base ? <>{base.name} <span style={small}>· FY{base.fy} {base.basis} 표준양식 묶음 · 항목 {base.items.length}개{base.form === 'B' && basis !== 'K-IFRS' ? ' · 8300B 는 K-IFRS 묶음에만 있어 그것을 씁니다' : ''}</span></> : baseErr ? <span style={{ color: 'var(--bad)' }}>{baseErr}</span> : '읽는 중…'}
+        </span>
         <span style={small}>② 작년 확인서</span>
         <span>
           {priorFile ? <button type="button" onClick={() => void downloadFile(priorFile)} style={{ background: 'none', border: 0, padding: 0, color: 'var(--accent, #1b64be)', textDecoration: 'underline', cursor: 'pointer' }}>{priorFile.fileName}</button>
