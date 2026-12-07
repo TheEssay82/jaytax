@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.127.4',
+    date: '2026-12-07',
+    title: '🏠 홈 발송 숫자 — 휴지통에 넣은 발송요청은 세지 않습니다',
+    highlights: [
+      '「처리 대기 발송요청」·「내가 요청한 발송 진행중」 이 휴지통으로 지운 건(예: 11/25 지운 탁상달력 4건)까지 세어 처리 화면보다 많게 나왔습니다. 이제 처리 화면과 같은 기준으로 셉니다.',
+    ],
+  },
+  {
     version: '3.127.3',
     date: '2026-12-07',
     title: '🏠 홈 「내 할 일」 숫자 — 홈 탭으로 돌아올 때마다 새로 셉니다',

@@ -14,9 +14,10 @@ async function countOf(
   }
 }
 
-/** 처리 대기 발송요청(미접수) — 발송요청 처리 권한자용. */
+/** 처리 대기 발송요청(미접수) — 발송요청 처리 권한자용. 휴지통 건은 빼고 센다(처리 화면과 같은 기준). */
 export const countDispatchPending = () =>
-  countOf(supabase.from('doc_send_requests').select('*', { count: 'exact', head: true }).eq('status', '미접수'));
+  countOf(supabase.from('doc_send_requests').select('*', { count: 'exact', head: true })
+    .is('deleted_at', null).eq('status', '미접수'));
 
 /**
  * 내가 요청한 발송 중 **아직 끝나지 않은** 건.
@@ -25,6 +26,7 @@ export const countDispatchPending = () =>
 export const countMyDispatchActive = (uid: string) =>
   countOf(supabase.from('doc_send_requests').select('*', { count: 'exact', head: true })
     .eq('requester_id', uid)
+    .is('deleted_at', null)
     .not('status', 'in', '("발송완료","재발송완료","취소")'));
 
 /** 쏭비서 결재 대기 — 최고관리자용(0200). RLS 로 다른 사람에게는 0. */
