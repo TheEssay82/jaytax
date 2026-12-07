@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.127.3',
+    date: '2026-12-07',
+    title: '🏠 홈 「내 할 일」 숫자 — 홈 탭으로 돌아올 때마다 새로 셉니다',
+    highlights: [
+      '탭 줄이 생긴 뒤로 홈 탭은 뒤에 숨어 있다가 다시 나와서, 처음 연 때 숫자(예: 처리 대기 발송요청 7건)에 머물렀습니다. 이제 홈 탭을 다시 볼 때마다 새로 세어 처리 화면과 맞습니다.',
+    ],
+  },
+  {
     version: '3.127.2',
     date: '2026-12-07',
     title: '📎 경영자확인서 — 미수정 왜곡표시가 없으면 「미수정왜곡표시는 없습니다.」',

@@ -8,6 +8,7 @@ import { tabAllowed, screensFor, type Screen } from '../../lib/menu';
 import { loadFavorites, saveFavorites } from '../../lib/favoritesApi';
 import { CHANGELOG } from '../../lib/changelog';
 import { emphasize } from '../../lib/emphasis';
+import { useTabActive } from '../../lib/tabActive';
 import AnnouncementBar from './AnnouncementBar';
 import {
   countDispatchPending,
@@ -105,6 +106,7 @@ export default function InternalHome({
   onOpenDevNotes: (() => void) | null;
 }) {
   const { user, role, profileName, sandbox } = useAuth();
+  const tabActive = useTabActive();
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [loaded, setLoaded] = useState(false);
 
@@ -133,7 +135,9 @@ export default function InternalHome({
     saveFavorites(next).catch((e: Error) => { setFavs(prev); setFavErr(`저장 못 함 — ${e.message}`); });
   }
 
+  // 홈 탭은 탭 줄에서 살아 있는 채로 숨는다 — 다시 보일 때마다 새로 센다(안 그러면 처음 연 때 숫자에 머문다).
   useEffect(() => {
+    if (!tabActive) return;
     let active = true;
     const uid = user?.id ?? '';
     Promise.all(myTodos.map((t) => t.fetch(uid).then((n) => [t.key, n] as const))).then((pairs) => {
@@ -143,7 +147,7 @@ export default function InternalHome({
     });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role, user?.id]);
+  }, [role, user?.id, tabActive]);
 
   // 다 세기 전에는 전부 위에 크게 둔다 — 0으로 보이다가 숫자가 튀어 오르면 눈이 어지럽다.
   const openTodos = loaded ? myTodos.filter((t) => (counts[t.key] ?? 0) > 0) : myTodos;
