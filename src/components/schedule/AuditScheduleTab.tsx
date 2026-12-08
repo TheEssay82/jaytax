@@ -62,7 +62,8 @@ export default function AuditScheduleTab() {
   const [more, setMore] = useState(false);   // 기준·주총 펼치기
   const [manual, setManual] = useState<string[] | null>(null);   // 끌어 옮긴 회사 순서(임시 — 새로고침·정렬 바꾸면 사라짐)
   const [drag, setDrag] = useState<string | null>(null);         // 끌고 있는 회사
-  const [over, setOver] = useState<string | null>(null);         // 놓으려는 회사
+  const [preview, setPreview] = useState<string[] | null>(null); // 끄는 동안 미리 보이는 순서
+  const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);   // 커서 따라다니는 회사 이름표
   const topScroll = useRef<HTMLDivElement>(null);
   const tableScroll = useRef<HTMLDivElement>(null);
   const syncing = useRef(false);
@@ -94,36 +95,37 @@ export default function AuditScheduleTab() {
     const idx = new Map(manual.map((k, i) => [k, i]));
     return [...base].sort((a, b) => (idx.get(a) ?? Infinity) - (idx.get(b) ?? Infinity));
   }, [items, sortMode, manual]);
+  // 끄는 동안엔 놓을 자리로 미리 옮겨 보여 준다(preview) — 놓으면 manual 로 굳는다.
+  const viewOrder = preview ?? companyOrder;
   const shown = useMemo(() => {
     const xs = sortItems((items ?? []).filter((it) =>
       kinds.has(it.kind) && (!tasks.size || tasks.has(it.task)) && (!q.trim() || nameKey(it.company).includes(nameKey(q)))
       && (!who || it.staff.includes(who) || [...it.days.values()].some((m) => parseMark(m).includes(who)))), sortMode);
-    if (!manual) return xs;
-    const rank = new Map(companyOrder.map((k, i) => [k, i]));
+    if (!manual && !preview) return xs;
+    const rank = new Map(viewOrder.map((k, i) => [k, i]));
     return xs.sort((a, b) => rank.get(nameKey(a.company))! - rank.get(nameKey(b.company))!);
-  }, [items, kinds, tasks, q, who, sortMode, manual, companyOrder]);
-  /** 끌어 놓기 — 아래로 옮기면 놓은 회사 뒤, 위로 옮기면 앞. */
-  const moveCompany = (from: string, to: string) => {
-    if (from === to) return;
-    const order = [...companyOrder];
-    const fi = order.indexOf(from), ti = order.indexOf(to);
-    if (fi < 0 || ti < 0) return;
-    order.splice(fi, 1);
-    order.splice(order.indexOf(to) + (fi < ti ? 1 : 0), 0, from);
-    setManual(order);
-  };
-  /** 왼쪽 버튼으로 회사 이름을 누른 채 움직이면 끌기 시작(4px 넘게 움직였을 때만 — 그냥 누르기와 구분). */
+  }, [items, kinds, tasks, q, who, sortMode, manual, preview, viewOrder]);
+  /** 왼쪽 버튼으로 회사 이름을 누른 채 움직이면 끌기 시작(4px 넘게 움직였을 때만 — 그냥 누르기와 구분).
+   *  지나가는 회사 줄 묶음의 위쪽 절반이면 그 앞, 아래쪽 절반이면 그 뒤로 — 줄이 실제로 자리를 비켜 준다. */
   const startDrag = (key: string, e: React.PointerEvent) => {
     e.preventDefault();
     const y0 = e.clientY;
     let moving = false;
-    let target: string | null = null;
+    let order = [...companyOrder];
     const onMove = (ev: PointerEvent) => {
       if (!moving && Math.abs(ev.clientY - y0) < 4) return;
-      if (!moving) { moving = true; setDrag(key); document.body.style.cursor = 'grabbing'; }
+      if (!moving) { moving = true; setDrag(key); setPreview(order); document.body.style.cursor = 'grabbing'; }
+      setGhost({ x: ev.clientX, y: ev.clientY });
       const row = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('tr[data-co]') as HTMLElement | null;
-      target = row?.dataset.co ?? null;
-      setOver(target);
+      const t = row?.dataset.co;
+      if (t && t !== key) {
+        const rows = [...document.querySelectorAll<HTMLElement>('tr[data-co]')].filter((r) => r.dataset.co === t);
+        const top = rows[0].getBoundingClientRect().top, bottom = rows[rows.length - 1].getBoundingClientRect().bottom;
+        const after = ev.clientY > (top + bottom) / 2;
+        const next = order.filter((k) => k !== key);
+        next.splice(next.indexOf(t) + (after ? 1 : 0), 0, key);
+        if (next.join('|') !== order.join('|')) { order = next; setPreview(next); }
+      }
       // 표 위·아래 끝에 가면 스스로 굴러가게
       const box = tableScroll.current?.getBoundingClientRect();
       if (box && tableScroll.current) {
@@ -135,13 +137,12 @@ export default function AuditScheduleTab() {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       document.body.style.cursor = '';
-      if (moving && target) moveCompany(key, target);
-      setDrag(null); setOver(null);
+      if (moving && order.join('|') !== companyOrder.join('|')) setManual(order);
+      setDrag(null); setPreview(null); setGhost(null);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
-  const dragDir = (target: string) => (drag && drag !== target ? (companyOrder.indexOf(drag) < companyOrder.indexOf(target) ? 'down' : 'up') : null);
   const months = useMemo(() => [12, 1, 2, 3].map((m) => ({ m, n: cal.filter((c) => c.month === m).length })), [cal]);
   // 상장사 — 주총일 · 제시재무제표 제출 기한(주총 6주 전)
   const listed = useMemo(() => [...new Set((items ?? []).filter((it) => it.kind === '상장').map((it) => it.company))], [items]);
@@ -369,13 +370,11 @@ export default function AuditScheduleTab() {
               const due = dues.get(it.company);
               // 끌어 놓기 — 놓을 자리에 남색 선(아래로 옮기면 그 회사 끝줄 아래, 위로면 첫 줄 위), 끄는 회사는 흐리게
               const ck2 = nameKey(it.company);
-              const next = shown[i + 1];
-              const lastCo = !next || next.company !== it.company;
-              const dir = over === ck2 ? dragDir(ck2) : null;
-              const ln: React.CSSProperties = dir === 'up' && newCo ? { boxShadow: 'inset 0 3px 0 var(--navy)' }
-                : dir === 'down' && lastCo ? { boxShadow: 'inset 0 -3px 0 var(--navy)' } : {};
+              const moving = drag === ck2;
+              // 끄는 회사 — 들어갈 자리에 옅게(점선 테두리 대신 남색 안쪽 선)
+              const ln: React.CSSProperties = moving ? { boxShadow: 'inset 0 1px 0 #9DB3D3, inset 0 -1px 0 #9DB3D3', background: '#EAF0F8' } : {};
               return (
-                <tr key={it.id} data-co={ck2} style={{ opacity: drag === ck2 ? 0.45 : 1 }}>
+                <tr key={it.id} data-co={ck2} style={{ opacity: moving ? 0.5 : 1 }}>
                   <td style={sticky(0, { ...td, textAlign: 'center', background: rb, borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })}>
                     <input type="checkbox" checked={it.confirmed} disabled={!canWrite} title="회사와 날짜가 확정되면 체크" onChange={(e) => void change(it, { confirmed: e.target.checked })} />
                   </td>
@@ -471,6 +470,14 @@ export default function AuditScheduleTab() {
         </table>
         <datalist id="sched-tasks">{SCHEDULE_TASKS.map((t) => <option key={t} value={t} />)}</datalist>
       </div>
+
+      {/* 끄는 동안 커서를 따라다니는 이름표 */}
+      {drag && ghost && (
+        <div style={{ position: 'fixed', left: ghost.x + 14, top: ghost.y - 12, zIndex: 9999, pointerEvents: 'none', padding: '3px 10px', borderRadius: 12,
+          background: 'var(--navy)', color: '#fff', fontSize: 'var(--fs-1)', fontWeight: 700, boxShadow: '0 4px 12px rgba(0,0,0,.25)', opacity: 0.92, whiteSpace: 'nowrap' }}>
+          ⠿ {items.find((x) => nameKey(x.company) === drag)?.company ?? drag} · {shown.filter((x) => nameKey(x.company) === drag).length}줄
+        </div>
+      )}
 
       {canWrite && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
