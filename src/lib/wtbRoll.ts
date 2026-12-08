@@ -175,17 +175,19 @@ export function readLayout(sh: SheetData): TableLayout | null {
   if (!cells.length) return null;
   const maxCol = Math.max(...cells.map((r) => colNum(colOf(r))));
   // 올해 묶음 — 「DR | CR」 짝이 있는 줄. 그 왼쪽이 회사제시, CR 오른쪽이 수정후. 맨 오른쪽 짝.
+  //   두 줄 머리(태양빛 「당기수정⏎DR」, 2026-12-09)는 마지막 줄로 본다.
+  const lastLine = (s: string) => (s.split(/\r?\n/).pop() ?? '').trim();
   let dateRow = 0, dr = 0;
   for (const ref of cells) {
     const r = rowOf(ref), c = colNum(colOf(ref));
-    if (r > 12 || !/^DR$/i.test(text(c, r)) || !/^CR$/i.test(text(c + 1, r))) continue;
+    if (r > 12 || !/^DR$/i.test(lastLine(text(c, r))) || !/^CR$/i.test(lastLine(text(c + 1, r)))) continue;
     if (c > dr) { dr = c; dateRow = r; }
   }
   if (!dr) return null;
   const head = dateRow - 1, cur = dr - 1;
   // 계정·과목 열 — 머리글 「회사제시계정」(제이) 이면 그것이 계정, 「과목」이 공시 과목. 아니면 「과목」이 계정, 「Dart과목」이 공시 과목(아비즈).
   const hdr = (re: RegExp) => { for (let c = 1; c < cur; c++) for (const r of [head, dateRow]) if (re.test(norm(text(c, r)))) return c; return 0; };
-  const ci = hdr(/^(회사제시계정|계정과목)$/), gw = hdr(/^과목$/), dart = hdr(/^(dart|DART|Dart)과목$/);
+  const ci = hdr(/^(회사제시계정|계정과목)$/), gw = hdr(/^과목(\(보고\))?$/), dart = hdr(/^(dart|DART|Dart)과목$/);
   let acct: number, fsli: number | null;
   if (ci) { acct = ci; fsli = gw || null; } else if (gw) { acct = gw; fsli = dart || null; } else return null;
   const headCol = Math.min(acct, fsli ?? acct);
@@ -196,10 +198,22 @@ export function readLayout(sh: SheetData): TableLayout | null {
   // 날짜 · 기수가 어느 줄에 있나 — 두 줄 중 날짜가 더 많은 줄이 날짜 줄(에스씨티: 5행 날짜 · 6행 「제 23 기 | DR | CR」).
   const count = (f: (c: number) => boolean) => { let n = 0; for (let c = 1; c < cur + 1; c++) if (f(c)) n++; return n; };
   const isDate = (c: number, r: number) => yearOfSerial(sh.cells.get(`${colName(c)}${r}`)?.num) != null;
-  const yearRow = count((c) => isDate(c, head)) > count((c) => isDate(c, dateRow)) ? head : dateRow;
+  let yearRow = count((c) => isDate(c, head)) > count((c) => isDate(c, dateRow)) ? head : dateRow;
+  // 태양빛(2026-12-09): 「제9기⏎회사제시 | 당기수정⏎DR | …」 아래 줄(7행)에 날짜. 계정 이름이 없고 날짜가 둘 넘으면 그 줄이 날짜 줄.
+  const below = dateRow + 1;
+  if (!text(acct, below) && count((c) => isDate(c, below)) >= 2 && count((c) => isDate(c, below)) > count((c) => isDate(c, yearRow))) yearRow = below;
   const termRow = count((c) => termOf(text(c, dateRow)) != null) > count((c) => termOf(text(c, head)) != null) ? dateRow : head;
-  const curYear = yearOfSerial(sh.cells.get(`${colName(cur)}${yearRow}`)?.num);
   const curTerm = termOf(text(cur, termRow));
+  // 회사제시 날짜가 식(=$B$2)이고 계산값이 없으면 — 날짜·기수가 함께 적힌 다른 열에서(제8기 = 2025 → 제9기 = 2026).
+  //   날짜가 글자(태양빛 WPL 「2025.1.1~12.31」)여도 — 날짜 줄·그 아래 줄의 글자에서 해를 읽는다.
+  const yearTxt = (c: number) => { for (const r of [yearRow, below]) { const m = [...text(c, r).matchAll(/(\d{4})\s*[./-]\s*\d{1,2}/g)].pop(); if (m) return Number(m[1]); } return null; };
+  let curYear = yearOfSerial(sh.cells.get(`${colName(cur)}${yearRow}`)?.num);
+  if (curYear == null && curTerm != null) {
+    for (let c = Math.max(acct, fsli ?? 0) + 1; c < cur; c++) {
+      const y = yearOfSerial(sh.cells.get(`${colName(c)}${yearRow}`)?.num) ?? yearTxt(c), t = termOf(text(c, termRow));
+      if (y != null && t != null) curYear = y + (curTerm - t);
+    }
+  }
   // 수정사항집계표(A500 — 「계정과목 | DR | CR」)처럼 회사제시 열에 날짜·기수가 없거나 계정 열 왼쪽이면 표가 아니다.
   if (cur <= Math.max(acct, fsli ?? 0) || (curYear == null && curTerm == null)) return null;
   const history = new Map<number, number>();
@@ -318,6 +332,8 @@ function linesFor(L: TableLayout, tb: TbLine[], pair: Record<string, string> | u
 function matchTb(sh: SheetData, L: TableLayout, tb: TbLine[], alias: Map<string, { label: string; row?: number }>, ni: number, priorCol?: number) {
   const label = (r: number) => sh.cells.get(`${colName(L.acct)}${r}`)?.text ?? '';
   const flabel = (r: number) => (L.fsli != null ? sh.cells.get(`${colName(L.fsli)}${r}`)?.text ?? '' : '');
+  // 「미처분이익잉여금(전기이월)」(태양빛 WBS 70행, 2026-12-09) = 미처분이익잉여금 줄 — 꼬리 「(전기이월)」은 뗀다.
+  const lab = (r: number) => norm(label(r)).replace(/\((전기)?이월(분)?\)$/, '');
   // 작년 금액 — 수정후(회사가 수정분개를 장부에 반영한 경우, 제이) 또는 회사제시(반영 안 한 경우, 아비즈 기말제품재고액(System)).
   // 기말 갱신은 중간 정산표의 **전기 열**(작년 수정후를 끼운 열)과 댄다 — 회사제시·수정후 열에는 중간 숫자가 들어 있다.
   const priorsOf = (r: number) => (priorCol != null ? [sh.cells.get(`${colName(priorCol)}${r}`)?.num] : [sh.cells.get(`${colName(L.adj)}${r}`)?.num, sh.cells.get(`${colName(L.cur)}${r}`)?.num]).filter((x): x is number => x != null);
@@ -362,7 +378,7 @@ function matchTb(sh: SheetData, L: TableLayout, tb: TbLine[], alias: Map<string,
         const hit = (x: string) => { const s = norm(x); return s.startsWith(paren[1]) && s.slice(paren[1].length).includes(paren[2]); };
         cands = pool.filter((r) => hit(label(r)) || hit(flabel(r)));
       }
-      if (!cands.length) for (const k of tries) { cands = byCurrent(pool.filter((r) => norm(label(r)) === k || bare(label(r)) === k)); if (cands.length) break; }
+      if (!cands.length) for (const k of tries) { cands = byCurrent(pool.filter((r) => lab(r) === k || bare(label(r)) === k)); if (cands.length) break; }
       // 「퇴직연금운용자산」 → 같은 부분의 「퇴직연금운용자산-부채」·「퇴직연금운용자산-자산」 줄(하나뿐일 때). 없으면 아래에서 다른 부분 줄로 넘어가 자산에 섞였다(더그림 2026-09).
       if (!cands.length) { const c = pool.filter((r) => norm(label(r)).startsWith(n + '-') || norm(flabel(r)).startsWith(n + '-')); if (c.length === 1) cands = c; }
       // 이름은 같은데 유동·비유동이 다른 줄 하나뿐이고 전기 금액도 다르면 — 전기 금액이 같은 줄이 따로 있으면 그 줄(「임대보증금」 유동분 → 「임대보증금(유동)」).
@@ -411,7 +427,7 @@ function matchTb(sh: SheetData, L: TableLayout, tb: TbLine[], alias: Map<string,
     // 중간 재무상태표의 미처분이익잉여금은 당기순이익을 품는다(FY25 중간 P94 = 기초 + 1~8월 순이익).
     //   정산표에 「(당기순이익)」 줄이 따로 있으면(에스씨티 WBS 109 미처분 · 110 (당기순이익)) 순이익은 그 줄로, 미처분 줄엔 이월분만.
     //   회사 줄이 「이월이익잉여금」이면 순이익이 빠져 있고, 「미처분이익잉여금 · 미처리결손금」이면 들어 있다.
-    if (L.kind === 'BS' && norm(label(r)) === '미처분이익잉여금' && ni) {
+    if (L.kind === 'BS' && lab(r) === '미처분이익잉여금' && ni) {
       const niRow = rows.find((x) => /^당기순(이익|손실|손익)$/.test(bare(label(x)).replace(/[()]/g, '')));
       if (n === '이월이익잉여금') add(niRow ?? r, { ...t, name: '당기순이익(손익)' }, ni, how);
       else if (niRow && /^(미처분이익잉여금|미처리결손금)$/.test(n)) { add(r, { ...t, name: '당기순이익(손익) 빼기' }, -ni, how); add(niRow, { ...t, name: '당기순이익(손익)' }, ni, how); }
@@ -620,6 +636,8 @@ export function rollWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Uint8
     const L = readLayout(sh);
     if (L) tables.push({ L, sh, credit: creditRows(sh, L) });
   }
+  // 표가 하나도 없으면 만들 것이 없다 — 「회사 자료 0줄 · 모두 맞았습니다」로 넘어가던 것(태양빛 2026-12-09).
+  if (!tables.length) throw new Error('정산표 표(WBS·WPL — 머리 「과목」, 올해 묶음 「DR | CR」)를 찾지 못했습니다. 작년 확정 정산표가 맞는지 보세요.');
   for (const k of ['BS', 'PL'] as const) if (!tables.some((t) => t.L.kind === k)) report.notes.push(`${k === 'BS' ? 'WBS' : 'WPL'} 시트(머리 「과목」, 올해 묶음 「DR | CR」)를 찾지 못했습니다.`);
   // 오래전에 멈춘 원가표는 밀지 않는다 — 에스씨티 「바이오원가」는 제14기에서 멈춘 채 남아 있다(WBS 제23기). 기수가 두 해 넘게 뒤처지면 그대로 둔다.
   const bsTerm = tables.find((t) => t.L.kind === 'BS')?.L.curTerm ?? null;
@@ -994,7 +1012,8 @@ function clearA500(files: Record<string, Uint8Array>, list: { name: string; part
   // 시트 이름이 달라도 A1 제목이 「A500 수정사항집계표」면 그것(명진 「수정사항」).
   if (!all.length) { const s = sharedStrings(files); all = list.filter((e) => A500_TITLE.test(cellText(dec(files[e.part]), 'A1', s).replace(/\s/g, ''))); }
   const yy = o.yearEnd.slice(2, 4), yyyy = o.yearEnd.slice(0, 4);
-  const yearRe = new RegExp(`(?:FY\\s*(?:${yyyy}|${yy})|${yyyy})(?!\\d)`, 'i');
+  // 「A500-26」(태양빛 — 「A500-25」는 전기 기초수정이라 건드리면 안 된다, 2026-12-09)처럼 끝 두 자리 해도.
+  const yearRe = new RegExp(`(?:FY\\s*(?:${yyyy}|${yy})|${yyyy})(?!\\d)|[-_\\s]${yy}$`, 'i');
   const a500 = all.find((e) => yearRe.test(e.name)) ?? all[0];
   if (!a500) return;
   const sh = readSheetXml(dec(files[a500.part]));
@@ -1019,11 +1038,12 @@ function clearA500(files: Record<string, Uint8Array>, list: { name: string; part
   }
   if (edits.length) files[a500.part] = enc(setCells(dec(files[a500.part]), edits));
   if (!headRow || !sumRow) report.notes.push(`${a500.name}: 수정분개 표(머리 「계정과목」~「합계」)를 찾지 못해 비우지 않았습니다.`);
-  else if (o.clearAdj) report.notes.push(`${a500.name}: 반기 수정분개(금액 칸 ${cleared}개)를 비웠습니다 — WBS·WPL 의 DR·CR 이 0 이 됩니다.`);
+  else if (o.clearAdj) report.notes.push(`${a500.name}: 올해 수정분개(금액 칸 ${cleared}개)를 비웠습니다 — WBS·WPL 의 DR·CR 이 0 이 됩니다.`);
 }
 
 const escXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const unescXml = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+// openpyxl 이 쓴 글자는 「&#44228;」 꼴(태양빛 A500-26, 2026-12-09) — 숫자 참조도 푼다.
+const unescXml = (s: string) => s.replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d))).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
 
 function sharedStrings(files: Record<string, Uint8Array>): string[] | null {
   const x = files['xl/sharedStrings.xml']; if (!x) return null;

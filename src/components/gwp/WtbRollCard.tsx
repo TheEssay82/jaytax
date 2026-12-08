@@ -269,7 +269,7 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
       }
       setMade(r.report);
       setMsg(`「${name}」을 만들어 내려받았습니다${canWrite ? ' — 자료함에도 남겼습니다' : ''}. `
-        + (half ? '반기 정산표의 회사제시를 새 숫자로 바꾸고 반기 수정분개(A500)를 비웠습니다 — 열은 밀지 않았습니다. WBS 차대·이익잉여금·제조원가 검증을 한 번 보세요.'
+        + (half ? '올해 정산표의 회사제시를 새 숫자로 바꾸고 올해 수정분개(A500)를 비웠습니다 — 열은 밀지 않았습니다. WBS 차대·이익잉여금·제조원가 검증을 한 번 보세요.'
           : end ? '회사제시 열만 기말 숫자로 바꿨습니다 — 주석 시트를 붙인 파일이면 파란 칸이 새 숫자를 따라옵니다. WBS 차대·이익잉여금·SCE·WCF 검증을 한 번 보세요.'
           : '엑셀에서 WBS 차대·이익잉여금 검증·SCE·WCF 검증을 한 번 보세요.'));
     } catch (e) { setErr(e instanceof Error ? e.message : '만들지 못했습니다.'); } finally { setBusy(''); }
@@ -313,7 +313,7 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
       {msg && <div style={{ color: 'var(--good)', fontSize: 'var(--fs-2)', marginBottom: 6 }}>{msg}</div>}
 
       <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: '8px 12px', alignItems: 'start', fontSize: 'var(--fs-2)' }}>
-        <b>{end ? '① 중간 정산표' : half ? '① 올해 반기 정산표' : '① 작년 확정 정산표'}</b>
+        <b>{end ? '① 중간 정산표' : half ? '① 올해 정산표(반기·초도)' : '① 작년 확정 정산표'}</b>
         <CoachSpot style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <CoachBubble show={at('pick')} n={1} of={5} onOff={off}>
             작년 정산표가 없습니다. 전기 감사보고서가 없고 올해 반기 보고서가 나간 회사면 <b>올해 반기 정산표</b>(예: WTB_인코어_FY2026Q2_v6)를 「파일 고르기」로 고르세요 — 기수가 올해와 같으면 반기 갈래가 저절로 켜집니다.
@@ -328,7 +328,7 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
           {!end && (
             <label style={{ display: 'flex', gap: 6, alignItems: 'center', width: '100%', fontSize: 'var(--fs-1)', color: half ? 'var(--info)' : 'var(--ink-3)' }}>
               <input type="checkbox" checked={half} onChange={(e) => setHalf(e.target.checked)} />
-              같은 해 반기 정산표에서 시작 — 전기 감사보고서가 없고 올해 반기 보고서가 나간 회사(인코어). 열을 밀지 않고 당기 회사제시를 새 숫자로 바꾸며, 반기 수정분개(A500)는 비웁니다.
+              같은 해 정산표에서 시작 — 올해 반기 정산표(인코어)나 올해 틀로 미리 짠 초도 정산표(태양빛). 열을 밀지 않고 당기 회사제시를 새 숫자로 바꾸며, 올해 수정분개(A500)는 비웁니다.
               {prior && half && eng.termNo != null && <span>(고른 정산표 제{eng.termNo}기 = 올해 기수)</span>}
             </label>
           )}
