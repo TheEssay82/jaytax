@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.128.3',
+    date: '2026-12-09',
+    title: '📒 정산표 — 새 계정 줄을 넣으면 Excel 이 「복구」하며 수식을 지우던 것',
+    highlights: [
+      '파이썬(openpyxl)으로 만든 정산표는 한글 시트 이름(「보고서PL」)을 특수 꼴로 적어 둡니다. 새 계정 줄을 끼우며 다른 시트 수식을 고칠 때 이 꼴이 깨져, Excel 이 보고서BS·SCE·SCF·WCF 시트의 수식을 지웠습니다(태양빛).',
+      '이제 그 꼴을 풀어 고쳐 씁니다 — Excel 에서 복구 창 없이 열리고 수식이 그대로 남습니다.',
+    ],
+  },
+  {
     version: '3.128.2',
     date: '2026-12-09',
     title: '📒 정산표 중간 이월 — 올해 틀로 미리 짠 초도 정산표(태양빛) 읽기',

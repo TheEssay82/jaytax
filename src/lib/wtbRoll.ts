@@ -550,7 +550,7 @@ function readSheetXml(xml: string): Map<string, { formula?: string; num?: number
     const v = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1];
     const t = /\bt="([^"]*)"/.exec(m[1])?.[1];
     const x: { formula?: string; num?: number; text?: string } = {};
-    if (f != null) x.formula = f.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+    if (f != null) x.formula = f.replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d))).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
     if (v != null && (!t || t === 'n')) x.num = Number(v);
     else if (v != null || /<is>/.test(body)) x.text = v ?? '';
     out.set(ref, x);
