@@ -59,7 +59,10 @@ export default function AuditScheduleTab() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [more, setMore] = useState(false);   // 기준·주총·범례 펼치기
+  const [more, setMore] = useState(false);   // 기준·주총 펼치기
+  const [manual, setManual] = useState<string[] | null>(null);   // 끌어 옮긴 회사 순서(임시 — 새로고침·정렬 바꾸면 사라짐)
+  const [drag, setDrag] = useState<string | null>(null);         // 끌고 있는 회사
+  const [over, setOver] = useState<string | null>(null);         // 놓으려는 회사
   const topScroll = useRef<HTMLDivElement>(null);
   const tableScroll = useRef<HTMLDivElement>(null);
   const syncing = useRef(false);
@@ -70,7 +73,7 @@ export default function AuditScheduleTab() {
       setItems(it); setSetting(s); setDraftSet(s); setAgm(a); setErr(null);
     } catch (e) { setErr(e instanceof Error ? e.message : '불러오지 못했습니다.'); }
   };
-  useEffect(() => { setItems(null); setTasks(new Set()); void reload(); }, [fy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setItems(null); setTasks(new Set()); setManual(null); void reload(); }, [fy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const closed = !!setting?.closed;
   const canWrite = canEdit && !closed;
@@ -84,10 +87,61 @@ export default function AuditScheduleTab() {
     for (const it of items ?? []) m.set(it.task, (m.get(it.task) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [items]);
-  const shown = useMemo(() => sortItems((items ?? []).filter((it) =>
-    kinds.has(it.kind) && (!tasks.size || tasks.has(it.task)) && (!q.trim() || nameKey(it.company).includes(nameKey(q)))
-    && (!who || it.staff.includes(who) || [...it.days.values()].some((m) => parseMark(m).includes(who)))), sortMode),
-  [items, kinds, tasks, q, who, sortMode]);
+  // 회사 순서 — 기본은 정렬(가나다), 끌어 옮기면 이 화면에서만 임시로 바뀐다(저장 안 함, 사용자 2026-12-08).
+  const companyOrder = useMemo(() => {
+    const base = [...new Set(sortItems(items ?? [], sortMode).map((it) => nameKey(it.company)))];
+    if (!manual) return base;
+    const idx = new Map(manual.map((k, i) => [k, i]));
+    return [...base].sort((a, b) => (idx.get(a) ?? Infinity) - (idx.get(b) ?? Infinity));
+  }, [items, sortMode, manual]);
+  const shown = useMemo(() => {
+    const xs = sortItems((items ?? []).filter((it) =>
+      kinds.has(it.kind) && (!tasks.size || tasks.has(it.task)) && (!q.trim() || nameKey(it.company).includes(nameKey(q)))
+      && (!who || it.staff.includes(who) || [...it.days.values()].some((m) => parseMark(m).includes(who)))), sortMode);
+    if (!manual) return xs;
+    const rank = new Map(companyOrder.map((k, i) => [k, i]));
+    return xs.sort((a, b) => rank.get(nameKey(a.company))! - rank.get(nameKey(b.company))!);
+  }, [items, kinds, tasks, q, who, sortMode, manual, companyOrder]);
+  /** 끌어 놓기 — 아래로 옮기면 놓은 회사 뒤, 위로 옮기면 앞. */
+  const moveCompany = (from: string, to: string) => {
+    if (from === to) return;
+    const order = [...companyOrder];
+    const fi = order.indexOf(from), ti = order.indexOf(to);
+    if (fi < 0 || ti < 0) return;
+    order.splice(fi, 1);
+    order.splice(order.indexOf(to) + (fi < ti ? 1 : 0), 0, from);
+    setManual(order);
+  };
+  /** 왼쪽 버튼으로 회사 이름을 누른 채 움직이면 끌기 시작(4px 넘게 움직였을 때만 — 그냥 누르기와 구분). */
+  const startDrag = (key: string, e: React.PointerEvent) => {
+    e.preventDefault();
+    const y0 = e.clientY;
+    let moving = false;
+    let target: string | null = null;
+    const onMove = (ev: PointerEvent) => {
+      if (!moving && Math.abs(ev.clientY - y0) < 4) return;
+      if (!moving) { moving = true; setDrag(key); document.body.style.cursor = 'grabbing'; }
+      const row = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('tr[data-co]') as HTMLElement | null;
+      target = row?.dataset.co ?? null;
+      setOver(target);
+      // 표 위·아래 끝에 가면 스스로 굴러가게
+      const box = tableScroll.current?.getBoundingClientRect();
+      if (box && tableScroll.current) {
+        if (ev.clientY < box.top + 70) tableScroll.current.scrollTop -= 12;
+        else if (ev.clientY > box.bottom - 30) tableScroll.current.scrollTop += 12;
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.style.cursor = '';
+      if (moving && target) moveCompany(key, target);
+      setDrag(null); setOver(null);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+  const dragDir = (target: string) => (drag && drag !== target ? (companyOrder.indexOf(drag) < companyOrder.indexOf(target) ? 'down' : 'up') : null);
   const months = useMemo(() => [12, 1, 2, 3].map((m) => ({ m, n: cal.filter((c) => c.month === m).length })), [cal]);
   // 상장사 — 주총일 · 제시재무제표 제출 기한(주총 6주 전)
   const listed = useMemo(() => [...new Set((items ?? []).filter((it) => it.kind === '상장').map((it) => it.company))], [items]);
@@ -221,16 +275,18 @@ export default function AuditScheduleTab() {
               })}
             </div>
           )}
-          {!closed && <div style={{ color: 'var(--ink-3)' }}>칸 누르기 = 배정/빼기 · 재고실사 칸은 나가는 사람(성) 묻기 · Shift+누르기 = 칸 글 고치기 · 맨 앞 체크 = 확정 · 인원 아이콘 누르기 = 넣기/빼기</div>}
+          {!closed && <div style={{ color: 'var(--ink-3)' }}>칸 누르기 = 배정/빼기 · 재고실사 칸은 나가는 사람(성) 묻기 · Shift+누르기 = 칸 글 고치기 · 맨 앞 체크 = 확정 · 인원 아이콘 누르기 = 넣기/빼기 · 회사 이름 끌기 = 임시 순서(새로고침하면 가나다로)</div>}
           {outside > 0 && <div style={{ color: 'var(--ink-3)' }}>달력(12/21~3/31) 밖에 배정한 날 {outside}(그 전 재고실사·중간 등 — 달력엔 안 보임)</div>}
         </div>
       )}
 
       {/* 거르기 · 정렬 — 한 줄 */}
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--fs-1)', marginBottom: 6 }}>
-        <select value={sortMode} onChange={(e) => setSortMode(e.target.value as SortMode)} style={{ width: 'auto', fontSize: 'var(--fs-1)', padding: '1px 4px' }} title="정렬">
+        <select value={sortMode} onChange={(e) => { setSortMode(e.target.value as SortMode); setManual(null); }} style={{ width: 'auto', fontSize: 'var(--fs-1)', padding: '1px 4px' }}
+          title="정렬 — 회사 이름 칸을 끌어 놓으면 이 화면에서만 임시로 순서를 바꿀 수 있습니다">
           <option value="가나다">가나다순</option><option value="일정">첫 일정순</option><option value="입력">넣은 차례</option>
         </select>
+        {manual && <button className="btn-sm" style={{ ...chip, color: '#B45309' }} onClick={() => setManual(null)} title="끌어 옮긴 순서를 버리고 정렬 순서로">✋ 임시 순서 · ↺ 되돌리기</button>}
         <input placeholder="회사 찾기" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 100, fontSize: 'var(--fs-1)', padding: '1px 4px' }} />
         <span style={sep} />
         <button className={!tasks.size ? 'btn-p' : 'btn-sm'} style={chip} onClick={() => setTasks(new Set())}>전체</button>
@@ -311,27 +367,37 @@ export default function AuditScheduleTab() {
               const inv = isInventory(it.task);
               const invPeople = inv ? [...new Set([...it.days.values()].flatMap(parseMark))] : [];
               const due = dues.get(it.company);
+              // 끌어 놓기 — 놓을 자리에 남색 선(아래로 옮기면 그 회사 끝줄 아래, 위로면 첫 줄 위), 끄는 회사는 흐리게
+              const ck2 = nameKey(it.company);
+              const next = shown[i + 1];
+              const lastCo = !next || next.company !== it.company;
+              const dir = over === ck2 ? dragDir(ck2) : null;
+              const ln: React.CSSProperties = dir === 'up' && newCo ? { boxShadow: 'inset 0 3px 0 var(--navy)' }
+                : dir === 'down' && lastCo ? { boxShadow: 'inset 0 -3px 0 var(--navy)' } : {};
               return (
-                <tr key={it.id}>
-                  <td style={sticky(0, { ...td, textAlign: 'center', background: rb, borderTop: newCo ? '1px solid #ddd' : undefined })}>
+                <tr key={it.id} data-co={ck2} style={{ opacity: drag === ck2 ? 0.45 : 1 }}>
+                  <td style={sticky(0, { ...td, textAlign: 'center', background: rb, borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })}>
                     <input type="checkbox" checked={it.confirmed} disabled={!canWrite} title="회사와 날짜가 확정되면 체크" onChange={(e) => void change(it, { confirmed: e.target.checked })} />
                   </td>
-                  <td style={sticky(1, { ...td, background: rb, fontWeight: newCo ? 700 : 400, color: newCo ? 'var(--navy)' : 'var(--ink-3)', borderTop: newCo ? '1px solid #ddd' : undefined })} title={it.company}>
-                    <div style={clip}>{newCo ? it.company : '〃'}</div>
+                  <td style={sticky(1, { ...td, background: rb, fontWeight: newCo ? 700 : 400, color: newCo ? 'var(--navy)' : 'var(--ink-3)', borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })} title={it.company}>
+                    <div title={`${it.company} — 끌어서 위아래로 옮기기(이 화면에서만 임시)`} style={{ ...clip, cursor: drag ? 'grabbing' : 'grab', userSelect: 'none', touchAction: 'none' }}
+                      onPointerDown={(e) => { if (e.button === 0) startDrag(ck2, e); }}>
+                      {newCo ? <><span style={{ color: '#bbb', fontWeight: 400, marginRight: 3 }}>⠿</span>{it.company}</> : '〃'}
+                    </div>
                   </td>
-                  <td style={sticky(2, { ...td, background: rb, textAlign: 'center', borderTop: newCo ? '1px solid #ddd' : undefined })}>
+                  <td style={sticky(2, { ...td, background: rb, textAlign: 'center', borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })}>
                     {canWrite
                       ? <select value={it.kind} onChange={(e) => void change(it, { kind: e.target.value as ScheduleKind })} style={{ ...mini, color: KIND_COLOR[it.kind], fontWeight: 700 }}>
                           {SCHEDULE_KINDS.map((k) => <option key={k}>{k}</option>)}
                         </select>
                       : <span style={{ color: KIND_COLOR[it.kind], fontWeight: 700 }}>{it.kind}</span>}
                   </td>
-                  <td style={sticky(3, { ...td, background: rb, borderTop: newCo ? '1px solid #ddd' : undefined })}>
+                  <td style={sticky(3, { ...td, background: rb, borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })}>
                     {canWrite
                       ? <input key={it.task} list="sched-tasks" defaultValue={it.task} style={{ ...mini, width: 76 }} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== it.task) void change(it, { task: v }); }} />
                       : it.task}
                   </td>
-                  <td style={sticky(4, { ...td, background: rb, borderTop: newCo ? '1px solid #ddd' : undefined })}>
+                  <td style={sticky(4, { ...td, background: rb, borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })}>
                     <span style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}>
                       {inv
                         ? (invPeople.length ? invPeople.map((k) => <Badge key={k} k={k} />) : <span style={{ color: 'var(--ink-4)', fontSize: 10 }}>날짜 칸에</span>)
@@ -340,7 +406,7 @@ export default function AuditScheduleTab() {
                           : it.staff.map((k) => <Badge key={k} k={k} />)}
                     </span>
                   </td>
-                  <td style={sticky(5, { ...td, background: rb, textAlign: 'center', whiteSpace: 'nowrap', borderTop: newCo ? '1px solid #ddd' : undefined })}>
+                  <td style={sticky(5, { ...td, background: rb, textAlign: 'center', whiteSpace: 'nowrap', borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })}>
                     {canWrite
                       ? <>
                           <input key={it.daysNeeded} type="number" min={0} step={0.5} defaultValue={it.daysNeeded} style={{ ...mini, width: 30, textAlign: 'right' }}
@@ -350,8 +416,8 @@ export default function AuditScheduleTab() {
                         </>
                       : `${it.daysNeeded}${it.daysUncertain ? '?' : ''}`}
                   </td>
-                  <td style={sticky(6, { ...td, background: rb, textAlign: 'center', borderTop: newCo ? '1px solid #ddd' : undefined })}>{it.days.size}</td>
-                  <td style={sticky(7, { ...td, background: '#fff', borderRight: '2px solid #bbb', whiteSpace: 'nowrap', borderTop: newCo ? '1px solid #ddd' : undefined })}>
+                  <td style={sticky(6, { ...td, background: rb, textAlign: 'center', borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })}>{it.days.size}</td>
+                  <td style={sticky(7, { ...td, background: '#fff', borderRight: '2px solid #bbb', whiteSpace: 'nowrap', borderTop: newCo ? '1px solid #ddd' : undefined, ...ln })}>
                     <span style={{ color: ck?.ok ? '#0B6B2B' : '#DC2626', fontWeight: 700 }} title={ck?.issues.join(' · ')}>{ck?.ok ? 'OK' : ck?.issues[0]}</span>
                     {canWrite && <button onClick={() => void remove(it)} title="이 줄 지우기" style={{ float: 'right', border: 0, background: 'none', cursor: 'pointer', color: '#bbb' }}>✕</button>}
                   </td>
@@ -364,9 +430,9 @@ export default function AuditScheduleTab() {
                       <td key={c.date} onClick={(e) => void toggleCell(it, c.date, e.shiftKey)}
                         title={`${it.company} ${it.task} — ${c.month}/${c.day}(${WEEKDAYS[c.wd]})${c.holiday ? ` ${c.holiday}` : ''}${c.hard ? ` ${c.hard}` : ''}${ppl.length ? ` · ${ppl.map((k) => PNAME[k]).join('·')}` : ''}${isDue ? `\n${dueDays.get(c.date)}` : ''}`}
                         style={{ ...td, padding: 0, width: W, textAlign: 'center', cursor: canWrite ? 'pointer' : 'default', borderLeft: c.day === 1 ? '2px solid #bbb' : '1px solid #f0f0f0',
-                          borderTop: newCo ? '1px solid #ddd' : undefined,
+                          borderTop: newCo ? '1px solid #ddd' : undefined, ...ln,
                           background: tone?.bg ?? dayBg(c.date, c.weekend, c.holiday, c.hard), color: tone?.fg, fontWeight: tone ? 700 : 400, fontSize: 11,
-                          boxShadow: isDue ? 'inset 0 0 0 2px #DC2626' : undefined }}>
+                          boxShadow: isDue ? 'inset 0 0 0 2px #DC2626' : ln.boxShadow }}>
                         {mark == null
                           ? (isDue ? <span style={{ fontSize: 10 }}>{c.date === due!.due ? '🚩' : '🏛'}</span> : '')
                           : ppl.length
