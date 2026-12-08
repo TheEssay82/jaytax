@@ -186,7 +186,7 @@ export default function AuditScheduleTab() {
           {[...dues.entries()].map(([c, d]) => <span key={c} title={`${c} 주총 ${md(d.agm)} — 6주 전까지 제시재무제표 증선위 제출`} style={{ color: '#9C0006' }}>🚩 {c.replace(/㈜/g, '')} {md(d.due)}</span>)}
         </span>
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6 }}>
-          <button className="btn-sm" onClick={() => setMore((v) => !v)}>⚙ 기준 · 주총 · 범례 {more ? '▴' : '▾'}</button>
+          <button className="btn-sm" onClick={() => setMore((v) => !v)}>⚙ 기준 · 주총 {more ? '▴' : '▾'}</button>
           {canEdit && role === 'superuser' && (closed
             ? <button className="btn-sm" onClick={() => void setClosed(false)}>🔓 마감 풀기</button>
             : <button className="btn-sm" onClick={() => void setClosed(true)}>🔒 이 해 마감</button>)}
@@ -221,16 +221,6 @@ export default function AuditScheduleTab() {
               })}
             </div>
           )}
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-            <b>범례</b>
-            {(['assigned', 'confirmed', 'overlap'] as const).map((t) => (
-              <span key={t}><span style={{ ...swatch, background: TONE[t]!.bg }} /> {t === 'assigned' ? '배정(미확정)' : t === 'confirmed' ? '확정' : `겹침(하루 ${setting.teams}팀 초과)`}</span>
-            ))}
-            <span><span style={{ ...swatch, background: '#EFEFEF' }} /> 주말·공휴일</span>
-            <span><span style={{ ...swatch, background: '#D9D9D9' }} /> 설 전날·다음날</span>
-            <span>🚩 제시재무제표 제출 기한 · 🏛 주총</span>
-            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>{PEOPLE.map((p) => <span key={p.k} style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}><Badge k={p.k} size={14} />{p.name}</span>)}</span>
-          </div>
           {!closed && <div style={{ color: 'var(--ink-3)' }}>칸 누르기 = 배정/빼기 · 재고실사 칸은 나가는 사람(성) 묻기 · Shift+누르기 = 칸 글 고치기 · 맨 앞 체크 = 확정 · 인원 아이콘 누르기 = 넣기/빼기</div>}
           {outside > 0 && <div style={{ color: 'var(--ink-3)' }}>달력(12/21~3/31) 밖에 배정한 날 {outside}(그 전 재고실사·중간 등 — 달력엔 안 보임)</div>}
         </div>
@@ -259,13 +249,30 @@ export default function AuditScheduleTab() {
         {msg && <span style={{ color: '#0B6B2B', marginLeft: 8 }}>{msg}</span>}
       </div>
 
+      {/* [범례] — 배경색이 뜻하는 것. 늘 보이게(사용자 2026-12-08) */}
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--fs-1)', marginBottom: 6, padding: '4px 8px', border: '1px solid var(--rule)', borderRadius: 'var(--r-sm)', background: '#fff' }}>
+        <b>[범례]</b>
+        <span title="날짜를 아직 하나도 배정하지 않은 줄"><span style={{ ...swatch, background: '#fff' }} /> 미배정</span>
+        <span title="날짜는 배정했지만 회사와 확정 전(맨 앞 체크 안 함)"><span style={{ ...swatch, background: TONE.assigned!.bg }} /> 배정(미확정)</span>
+        <span title="회사와 날짜 확정(맨 앞 체크)"><span style={{ ...swatch, background: TONE.confirmed!.bg }} /> 확정</span>
+        <span title="그날 필드(재고실사 제외)가 하루 팀 수보다 많음 — 사람 줄에선 한 사람이 같은 날 두 곳"><span style={{ ...swatch, background: TONE.overlap!.bg }} /> 겹침(하루 {setting.teams}팀 초과)</span>
+        <span style={sep} />
+        <span><span style={{ ...swatch, background: '#EFEFEF' }} /> 주말·공휴일</span>
+        <span><span style={{ ...swatch, background: '#D9D9D9' }} /> 설 전날·다음날(감사 곤란)</span>
+        <span title={`기말 착수 가능일 ${md(setting.startDay)} 전`}><span style={{ ...swatch, background: '#FAFAF7' }} /> 착수({md(setting.startDay)}) 전</span>
+        <span style={{ color: 'var(--ink-3)' }}>날짜 머리칸 = 그날 일정 색</span>
+        <span style={sep} />
+        <span>🚩 제시재무제표 제출 기한 · 🏛 주총</span>
+        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>{PEOPLE.map((p) => <span key={p.k} style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}><Badge k={p.k} size={14} />{p.name}</span>)}</span>
+      </div>
+
       {/* 가로 스크롤 — 표 위에도(아래 것과 함께 움직인다) */}
       <div ref={topScroll} onScroll={(e) => { if (tableScroll.current && !syncing.current) { syncing.current = true; tableScroll.current.scrollLeft = e.currentTarget.scrollLeft; syncing.current = false; } }}
         style={{ overflowX: 'auto', overflowY: 'hidden', height: 14, marginBottom: 2 }}>
         <div style={{ width: leftW + cal.length * W, height: 1 }} />
       </div>
       <div ref={tableScroll} onScroll={(e) => { if (topScroll.current && !syncing.current) { syncing.current = true; topScroll.current.scrollLeft = e.currentTarget.scrollLeft; syncing.current = false; } }}
-        style={{ overflow: 'auto', maxHeight: 'calc(100vh - 215px)', border: '1px solid var(--rule)', borderRadius: 'var(--r-sm)' }}>
+        style={{ overflow: 'auto', maxHeight: 'calc(100vh - 245px)', border: '1px solid var(--rule)', borderRadius: 'var(--r-sm)' }}>
         <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 'var(--fs-1)', tableLayout: 'fixed', width: leftW + cal.length * W }}>
           <colgroup>
             {COLS.map((w, i) => <col key={i} style={{ width: w }} />)}
