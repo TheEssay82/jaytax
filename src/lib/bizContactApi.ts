@@ -10,7 +10,8 @@ export interface BizContact {
   contactName: string;
   honorific: string;
   position: string;
-  phone: string;
+  /** 일반전화(회사·직통) */ phone: string;
+  /** 휴대전화(0230) — 문서발송은 이 번호를 먼저 쓴다 */ mobile: string;
   fax: string;
   email: string;
   address: string;
@@ -29,7 +30,7 @@ export interface BizContact {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const toContact = (r: any): BizContact => ({
   id: r.id, entityId: r.entity_id, placeId: r.place_id, contactName: r.contact_name || '',
-  honorific: r.honorific || '님', position: r.position || '', phone: r.phone || '', fax: r.fax || '', email: r.email || '',
+  honorific: r.honorific || '님', position: r.position || '', phone: r.phone || '', mobile: r.mobile || '', fax: r.fax || '', email: r.email || '',
   address: r.address || '', zipCode: r.zip_code || '', isPrimary: !!r.is_primary, note: r.note || '',
   active: r.active !== false, leftAt: r.left_at ?? null, leftNote: r.left_note || '',
   createdAt: r.created_at,
@@ -44,7 +45,7 @@ export async function listBizContacts(): Promise<BizContact[]> {
 
 export interface ContactInput {
   entityId: string; placeId?: string | null; contactName: string; honorific?: string; position?: string;
-  phone?: string; fax?: string; email?: string; address?: string; zipCode?: string; isPrimary?: boolean; note?: string;
+  phone?: string; mobile?: string; fax?: string; email?: string; address?: string; zipCode?: string; isPrimary?: boolean; note?: string;
   active?: boolean; leftAt?: string | null; leftNote?: string;
 }
 function toRow(c: Partial<ContactInput>): Record<string, unknown> {
@@ -54,7 +55,7 @@ function toRow(c: Partial<ContactInput>): Record<string, unknown> {
   // 2026-09-05 에 실제로 47건이 「공나영 대표님 님」으로 보이고 있었다.
   s('entity_id', c.entityId); s('place_id', c.placeId);   // null 도 값이다 — '전체(거래처 단위)'로 되돌릴 때 null 을 보내야 한다
   s('contact_name', c.contactName === undefined ? undefined : stripHonorific(c.contactName));
-  s('honorific', c.honorific); s('position', c.position); s('phone', c.phone); s('fax', c.fax); s('email', c.email);
+  s('honorific', c.honorific); s('position', c.position); s('phone', c.phone); s('mobile', c.mobile); s('fax', c.fax); s('email', c.email);
   s('address', c.address); s('is_primary', c.isPrimary); s('note', c.note);
   s('zip_code', c.zipCode === undefined ? undefined : (/^\d{5}$/.test(c.zipCode.trim()) ? c.zipCode.trim() : null));
   s('active', c.active); s('left_at', c.leftAt ?? undefined); s('left_note', c.leftNote);

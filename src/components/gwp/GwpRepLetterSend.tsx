@@ -3,7 +3,7 @@
 // 처리(발송일·등기번호)는 문서발송 메뉴에서 — 여기서는 그 상태를 읽어 보여만 준다.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { listDocClients, type DocClient } from '../../lib/docClientsApi';
+import { listDocClients, defaultPhone, type DocClient } from '../../lib/docClientsApi';
 import {
   createSendRequests, uploadSendFile, addAttachmentRecords, listSendRequests, epostTrackingUrl, isCanceled,
   WORK_TYPES, DEADLINES, DOC_REQUESTERS, type SendRequest,
@@ -79,7 +79,7 @@ export default function GwpRepLetterSend({ fy, entityId, company, final, canWrit
       }, [{
         clientId: pick.c.id, contactId: pick.ct.id, companyName: pick.c.companyName || company,
         recipientName: pick.ct.contactName, recipientTitle: pickTitle(pick.ct.position, pick.ct.honorific),
-        address: pick.ct.address, phone: pick.ct.phone,
+        address: pick.ct.address, phone: defaultPhone(pick.ct),
       }], batchId);
       await addAttachmentRecords(batchId, metas);
       await onSent();
@@ -145,7 +145,7 @@ export default function GwpRepLetterSend({ fy, entityId, company, final, canWrit
                     <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexBasis: '100%' }}>기타 요청
                       <input value={etc} onChange={(e) => setEtc(e.target.value)} style={{ flex: 1, fontSize: 'var(--fs-1)' }} />
                     </label>
-                    {pick && <span style={{ ...small, flexBasis: '100%' }}>{pick.c.companyName} · {pick.ct.address || '주소 없음'}{pick.ct.phone ? ` · ${pick.ct.phone}` : ''}</span>}
+                    {pick && <span style={{ ...small, flexBasis: '100%' }}>{pick.c.companyName} · {pick.ct.address || '주소 없음'}{defaultPhone(pick.ct) ? ` · ${defaultPhone(pick.ct)}` : ''}</span>}
                     <span style={{ ...small, flexBasis: '100%' }}>
                       첨부: 확인서 {final ? '완성본' : <b style={{ color: 'var(--warn, #b45309)' }}>초안(완성본 전)</b>} · 거래 금융기관 명세 · 올려 둔 재무제표 PDF·특수관계자·수정사항집계표 — 📦 묶음 ZIP 과 같은 파일을 낱개로 붙입니다.
                     </span>

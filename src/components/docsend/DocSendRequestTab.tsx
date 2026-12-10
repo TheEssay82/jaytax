@@ -8,7 +8,7 @@ import { useEscape } from '../../lib/useEscape';
 import { confirmDanger } from '../common/DangerConfirm';
 import { todayYmd } from '../../lib/format';
 import { useAuth } from '../../context/AuthContext';
-import { listDocClients, type DocClient, type DocContact } from '../../lib/docClientsApi';
+import { listDocClients, defaultPhone, fmtPhone, type DocClient, type DocContact } from '../../lib/docClientsApi';
 import {
   listSendRequests,
   createSendRequests,
@@ -537,8 +537,41 @@ function toRecipient(client: DocClient, contactId: string): SendRecipient | null
     // 직함만 담는다 — 「님」은 그릴 때 붙인다(recipientLabel).
     recipientTitle: pickTitle(ct.position, ct.honorific),
     address: ct.address,
-    phone: ct.phone,
+    phone: defaultPhone(ct),
   };
+}
+
+/** 담당자에게 적힌 번호들 — 휴대전화 먼저. 발송요청에서 어느 번호를 담을지 고르는 데 쓴다. */
+function contactPhones(clients: DocClient[], contactId: string | null): { label: string; num: string }[] {
+  if (!contactId) return [];
+  const ct = clients.flatMap((c) => c.contacts).find((x) => x.id === contactId);
+  if (!ct) return [];
+  const out: { label: string; num: string }[] = [];
+  if (ct.mobile.trim()) out.push({ label: '📱 휴대', num: fmtPhone(ct.mobile) });
+  if (ct.phone.trim()) out.push({ label: '☎ 일반', num: fmtPhone(ct.phone) });
+  return out;
+}
+
+/** 번호 고르기 — 담당자에게 번호가 둘 이상 적혀 있을 때만 보인다. 고른 번호가 이 건의 연락처가 된다. */
+function PhonePick({ options, value, onPick }: { options: { label: string; num: string }[]; value: string; onPick: (num: string) => void }) {
+  if (options.length < 2) return null;
+  return (
+    <span style={{ display: 'inline-flex', gap: 3 }} title="이 건에 적을 연락처 — 휴대전화가 기본입니다">
+      {options.map((o) => {
+        const on = o.num === fmtPhone(value);
+        return (
+          <button
+            key={o.label}
+            type="button"
+            onClick={() => onPick(o.num)}
+            style={{ fontSize: 'var(--fs-0)', padding: '1px 6px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${on ? 'var(--navy)' : 'var(--rule)'}`, background: on ? 'var(--navy)' : '#fff', color: on ? '#fff' : 'var(--ink-3)' }}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </span>
+  );
 }
 
 // ── 담당자 검색(타입어헤드) — 담당자명/거래처명으로 필터, 클릭하면 선택 ─────
@@ -724,6 +757,7 @@ function AddRequestForm({
                 ) : (
                   r.phone && <span style={{ color: 'var(--ink-3)' }}>📞 {r.phone}</span>
                 )}
+                <PhonePick options={contactPhones(clients, r.contactId)} value={r.phone} onPick={(n) => updateRecipientPhone(r.contactId, n)} />
                 <RecipientAddress address={r.address} />
                 <button onClick={() => setRecipients((p) => p.filter((x) => x.contactId !== r.contactId))} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: '#c00', fontWeight: 700 }} title="제거">×</button>
               </div>
@@ -835,6 +869,9 @@ function EditRequestForm({
       <div className="frow" style={{ maxWidth: 300, marginTop: 8 }}>
         <span className="fl">수신자 연락처{isQuick && <span className="req">*</span>}</span>
         <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={isQuick ? '퀵서비스 필수' : '(선택)'} style={{ borderColor: isQuick && !phone.trim() ? '#e11d48' : undefined }} />
+      </div>
+      <div style={{ marginTop: 4 }}>
+        <PhonePick options={contactPhones(clients, picked ? picked.contactId : req.contactId)} value={phone} onPick={setPhone} />
       </div>
       <div style={{ marginTop: 10, display: 'flex', gap: 6 }}>
         <button className="btn-p" onClick={save}>저장</button>

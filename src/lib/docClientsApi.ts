@@ -13,12 +13,27 @@ export interface DocContact {
   honorific: string;
   /** 직책(과장·팀장…). 호칭과 합쳐 「성명 + 직함 + 님」이 된다 — lib/honorific.ts pickTitle. */
   position: string;
-  phone: string;
+  /** 일반전화 */ phone: string;
+  /** 휴대전화(0230) */ mobile: string;
   email: string;
   address: string;
   note: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 하이픈을 맞춘 전화번호 — 「01045940106」→「010-4594-0106」. 메모가 붙은 것 등 숫자만이 아니면 그대로. */
+export function fmtPhone(p: string): string {
+  const t = (p || '').trim();
+  if (!/^[\d\s.-]+$/.test(t)) return t;
+  const d = t.replace(/\D/g, '');
+  if (d.length < 9 || d.length > 11) return t;
+  return d.startsWith('02') ? `02-${d.slice(2, -4)}-${d.slice(-4)}` : `${d.slice(0, 3)}-${d.slice(3, -4)}-${d.slice(-4)}`;
+}
+
+/** 발송요청에 먼저 담을 번호 — 휴대전화가 있으면 휴대전화, 없으면 일반전화(사용자 2026-12-10). */
+export function defaultPhone(ct: { phone: string; mobile: string }): string {
+  return fmtPhone(ct.mobile || ct.phone || '');
 }
 
 export interface DocClient {
@@ -77,6 +92,7 @@ interface ContactRow {
   honorific: string;
   position: string | null;
   phone: string | null;
+  mobile: string | null;
   email: string | null;
   address: string | null;
   note: string | null;
@@ -103,6 +119,7 @@ function toContact(r: ContactRow): DocContact {
     honorific: r.honorific || '님',
     position: r.position || '',
     phone: r.phone || '',
+    mobile: r.mobile || '',
     email: r.email || '',
     address: r.address || '',
     note: r.note || '',

@@ -456,7 +456,8 @@ export async function applyUnifiedImport(file: File): Promise<UnifiedResult> {
       if (haveContact.has(contactKey(entityId, name, phone))) { res.contacts.skipped++; continue; }
       await createBizContact({
         entityId, contactName: name, honorific: col(row, '호칭') || '님', position: col(row, '직책') || undefined,
-        phone: phone || undefined, email: col(row, '이메일') || undefined, address: col(row, '수령지', '주소') || undefined,
+        // 010 번호는 휴대전화 칸으로(0230).
+        ...(/^\s*01[016789]/.test(phone) ? { mobile: phone } : { phone: phone || undefined }), email: col(row, '이메일') || undefined, address: col(row, '수령지', '주소') || undefined,
         isPrimary: isO(col(row, '대표여부')), note: col(row, '비고') || undefined,
       });
       haveContact.add(contactKey(entityId, name, phone));

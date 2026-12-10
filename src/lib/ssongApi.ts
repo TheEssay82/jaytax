@@ -10,7 +10,7 @@ import { supabase } from './supabase';
 import { createSalesContract, saveContractStaff, type ContractInput, type BillingCycle, type OccurrenceUnit, type BillingUnit, type AdvisoryType } from './salesContractApi';
 import { findNode, isLeaf, teamOf, type Team } from './salesContractTaxonomy';
 import { createSendRequests, WORK_TYPES, DEADLINES, SEND_KINDS, type SendCommon, type SendRecipient } from './docSendApi';
-import { listDocClients } from './docClientsApi';
+import { listDocClients, defaultPhone } from './docClientsApi';
 import { pickTitle } from './honorific';
 import { todayYmd } from './format';
 import { createManualInvoiceRequest, ERP_ACCOUNTS } from './invoiceRequestApi';
@@ -181,7 +181,7 @@ async function createDocSendFrom(p: SsongDocSendPayload): Promise<Made> {
     // 주소·전화는 쏭비서가 보내지 않는다 — 여기서 연락처 표에서 채운다.
     return {
       clientId: c.id, contactId: ct.id, companyName: c.companyName, recipientName: ct.contactName,
-      recipientTitle: pickTitle(ct.position, ct.honorific), address: ct.address, phone: ct.phone,
+      recipientTitle: pickTitle(ct.position, ct.honorific), address: ct.address, phone: defaultPhone(ct),
     };
   });
   const common: SendCommon = {

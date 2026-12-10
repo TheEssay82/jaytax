@@ -81,7 +81,7 @@ export default function BizContactsTab() {
       const s = q.trim().toLowerCase();
       arr = arr.filter(({ entity, contacts: cs }) =>
         (entity && entLabel(entity).toLowerCase().includes(s)) ||
-        cs.some((c) => c.contactName.toLowerCase().includes(s) || c.phone.includes(s) || c.email.toLowerCase().includes(s) || c.address.toLowerCase().includes(s)));
+        cs.some((c) => c.contactName.toLowerCase().includes(s) || c.phone.includes(s) || c.mobile.includes(s) || c.email.toLowerCase().includes(s) || c.address.toLowerCase().includes(s)));
     }
     arr.sort((a, b) => (a.entity ? entLabel(a.entity) : '').localeCompare(b.entity ? entLabel(b.entity) : '', 'ko'));
     return arr;
@@ -96,7 +96,8 @@ export default function BizContactsTab() {
     { key: 'contact', label: '담당자', val: (r) => recipientLabel(r.c.contactName, r.c.position, r.c.honorific), w: 130 },
     { key: 'position', label: '직책', val: (r) => r.c.position, w: 80 },
     { key: 'primary', label: '대표', val: (r) => (r.c.isPrimary ? '대표' : ''), w: 46, opts: ['대표'] },
-    { key: 'phone', label: '연락처', val: (r) => r.c.phone, w: 120 },
+    { key: 'mobile', label: '휴대전화', val: (r) => r.c.mobile, w: 120 },
+    { key: 'phone', label: '일반전화', val: (r) => r.c.phone, w: 120 },
     { key: 'fax', label: '팩스', val: (r) => r.c.fax, w: 110 },
     { key: 'email', label: '이메일', val: (r) => r.c.email, w: 150 },
     { key: 'zip', label: '우편번호', val: (r) => r.c.zipCode, w: 70 },
@@ -115,7 +116,7 @@ export default function BizContactsTab() {
   const tableRows = useMemo(() => flatContacts.filter(({ c, e }) => {
     if (q.trim()) {
       const s = q.trim().toLowerCase();
-      const hit = (e && entLabel(e).toLowerCase().includes(s)) || c.contactName.toLowerCase().includes(s) || c.phone.includes(s) || c.email.toLowerCase().includes(s) || c.address.toLowerCase().includes(s);
+      const hit = (e && entLabel(e).toLowerCase().includes(s)) || c.contactName.toLowerCase().includes(s) || c.phone.includes(s) || c.mobile.includes(s) || c.email.toLowerCase().includes(s) || c.address.toLowerCase().includes(s);
       if (!hit) return false;
     }
     return CONTACT_COLS.every((col) => { const fv = (colF[col.key] || '').trim().toLowerCase(); return !fv || col.val({ c, e }).toLowerCase().includes(fv); });
@@ -269,6 +270,7 @@ export default function BizContactsTab() {
                   )}
                   {c.position && <span style={{ color: 'var(--ink-3)' }}>{c.position}</span>}
                   {c.isPrimary && <span style={{ fontSize: 9.5, background: '#2a8', color: '#fff', padding: '1px 5px', borderRadius: 3 }}>대표</span>}
+                  {c.mobile && <span>📱 {c.mobile}</span>}
                   {c.phone && <span>☎ {c.phone}</span>}
                   {c.fax && <span>📠 {c.fax}</span>}
                   {c.email && <span>✉ {c.email}</span>}
@@ -308,6 +310,7 @@ function ContactForm({ entities, initial, onSubmit, onCancel }: {
   const [honorific, setHonorific] = useState(initial?.honorific ?? '님');
   const [position, setPosition] = useState(initial?.position ?? '');
   const [phone, setPhone] = useState(initial?.phone ?? '');
+  const [mobile, setMobile] = useState(initial?.mobile ?? '');
   const [fax, setFax] = useState(initial?.fax ?? '');
   const [email, setEmail] = useState(initial?.email ?? '');
   const [address, setAddress] = useState(initial?.address ?? '');
@@ -351,8 +354,10 @@ function ContactForm({ entities, initial, onSubmit, onCancel }: {
               </span>
             )}
           </span></div>
-        <div className="frow"><span className="fl">연락처</span>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="010-0000-0000" /></div>
+        <div className="frow"><span className="fl">휴대전화</span>
+          <input value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="010-0000-0000" title="문서발송 요청에 먼저 들어가는 번호" /></div>
+        <div className="frow"><span className="fl">일반전화</span>
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="02-000-0000 (회사·직통)" /></div>
         <div className="frow"><span className="fl">팩스</span>
           <input value={fax} onChange={(e) => setFax(e.target.value)} placeholder="02-000-0000" /></div>
         <div className="frow"><span className="fl">이메일</span>
@@ -372,7 +377,7 @@ function ContactForm({ entities, initial, onSubmit, onCancel }: {
           </span></div>
       </div>
       <div style={{ marginTop: 10, display: 'flex', gap: 6 }}>
-        <button className="btn-p" onClick={() => onSubmit({ entityId, placeId: placeId || null, contactName: name, honorific, position, phone, fax, email, address, zipCode, isPrimary, note })}>{initial ? '저장' : '담당자 등록'}</button>
+        <button className="btn-p" onClick={() => onSubmit({ entityId, placeId: placeId || null, contactName: name, honorific, position, phone, mobile, fax, email, address, zipCode, isPrimary, note })}>{initial ? '저장' : '담당자 등록'}</button>
         <button className="btn-sm" onClick={onCancel}>취소</button>
       </div>
     </div>
