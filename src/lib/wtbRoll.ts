@@ -243,7 +243,9 @@ export function readLayout(sh: SheetData): TableLayout | null {
       // 과목 열이 따로 있으면 — 두 열 모두 이름이 있는 줄(제이: B 과목 + C 계정, 아비즈: B 계정 + C Dart과목)
       const f = (sh.cells.get(`${colName(fsli)}${r}`)?.text ?? '').trim();
       if (name && !a?.formula && f) { accounts.push(r); continue; }
-    } else if (name && !a?.formula && !c?.formula && !/합계|총계/.test(name)) { accounts.push(r); continue; }
+    } else if (name && !a?.formula && !c?.formula && !/합계|총계/.test(name)
+      // 금액 없는 「자산·부채·자본」 머리 줄은 계정이 아니다 — 계정으로 세면 부채·자본으로 넘어가지 못해 부채가 (−)로 들어갔다(마크베이스 2026-12-10).
+      && !(/^(자산|부채|자본)$/.test(norm(name)) && c?.num == null)) { accounts.push(r); continue; }
     // 이름 열은 비었어도 회사제시 열에 숫자를 직접 넣은 줄(제이 WPL 「Ⅶ.법인세등」)
     const h = (sh.cells.get(`${colName(headCol)}${r}`)?.text ?? '').trim();
     if (acct !== headCol && !name && h && c?.num != null && !c.formula) accounts.push(r);
@@ -391,7 +393,8 @@ function matchTb(sh: SheetData, L: TableLayout, tb: TbLine[], alias: Map<string,
       // ①-2 묶은 줄 — 정산표 이름이 「장비사용료+소모공구비」처럼 둘을 더한 줄이면 각각 그 줄로(에스씨티 공사원가).
       if (!cands.length) cands = pool.filter((r) => label(r).includes('+') && label(r).split('+').some((x) => norm(x) === n || bare(x) === nb));
       // ② 전기 금액이 작년 수정후와 같은 줄(아직 채우지 않은 줄 가운데 하나뿐일 때) — 세목 이름이 엉뚱하게 찍힌 ERP(아비즈)
-      if (!cands.length && t.prior) {
+      //   계산 줄(합계·「상품매출원가」)은 전기 금액으로 계정 줄에 붙이지 않는다.
+      if (!cands.length && t.prior && !t.subtotal) {
         const same = rows.filter((r) => samePrior(r, t) && !sums.has(r));
         if (same.length === 1) { cands = same; how = '전기 금액'; }
       }
@@ -1370,6 +1373,9 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
     const line: TbLine = { name, section, current: kind === 'BS' ? current : undefined, bal: flip ? -amt : amt, prior, src: src ?? kind, group };
     // 합계 줄 — 재무상태표는 「총계·합계」만(「당기순이익」은 자본 계정이다), 손익·제조원가는 이익·합계 줄까지.
     if (kind === 'BS' ? /총계|합계/.test(b) : SUBTOTAL.test(b) || (kind === 'MC' && /총제조|제품제조원가|^합계/.test(b))) line.subtotal = true;
+    // 「상품매출원가」 바로 아래 「기초 상품 재고액 · 매입 · 기말」이 같은 깊이로 이어지면 그 셋의 계산 줄이다(마크베이스 2026-12-10 —
+    //   전기 금액이 「당기상품매입액」과 같아 그 줄에 더해졌다).
+    if (kind !== 'BS' && /원가$/.test(b) && nx && nx.depth === L.depth && /^기초/.test(norm(nx.name))) line.subtotal = true;
     out.push(line);
   }
   return out;
