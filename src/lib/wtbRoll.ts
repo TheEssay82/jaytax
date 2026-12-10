@@ -637,7 +637,18 @@ export function rollWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Uint8
     if (L) tables.push({ L, sh, credit: creditRows(sh, L) });
   }
   // 표가 하나도 없으면 만들 것이 없다 — 「회사 자료 0줄 · 모두 맞았습니다」로 넘어가던 것(태양빛 2026-12-09).
-  if (!tables.length) throw new Error('정산표 표(WBS·WPL — 머리 「과목」, 올해 묶음 「DR | CR」)를 찾지 못했습니다. 작년 확정 정산표가 맞는지 보세요.');
+  if (!tables.length) {
+    // 한 해가 두 칸(왼쪽 계정 · 오른쪽 소계, 「X6:Y6」 병합)인 옛 틀 — 마크베이스 FY2025(2026-12-10). 한 칸 틀로 바꿔 올려야 한다.
+    //   알아보기: 「DR」 윗줄에서 회사제시 칸(DR 왼쪽)은 비고 그 왼쪽 칸에 「제n기」가 있다(병합된 두 칸의 머리).
+    const twoCol = before.some((sh) => /^WBS$/i.test(sh.name.trim()) && [...sh.cells].some(([ref, v]) => {
+      const r = rowOf(ref), c = colNum(colOf(ref));
+      if (r > 12 || r < 2 || c < 3 || !/^DR$/i.test((v.text ?? '').trim())) return false;
+      const t = (cc: number) => (sh.cells.get(`${colName(cc)}${r - 1}`)?.text ?? '').trim();
+      return !t(c - 1) && termOf(t(c - 2)) != null;
+    }));
+    if (twoCol) throw new Error('이 정산표는 한 해 금액이 두 칸(왼쪽 계정 · 오른쪽 소계)으로 나뉜 틀이라 아직 읽지 못합니다. 한 해 한 칸 틀로 바꾼 정산표를 자료함에 올려 주세요.');
+    throw new Error('정산표 표(WBS·WPL — 머리 「과목」, 올해 묶음 「DR | CR」)를 찾지 못했습니다. 작년 확정 정산표가 맞는지 보세요.');
+  }
   for (const k of ['BS', 'PL'] as const) if (!tables.some((t) => t.L.kind === k)) report.notes.push(`${k === 'BS' ? 'WBS' : 'WPL'} 시트(머리 「과목」, 올해 묶음 「DR | CR」)를 찾지 못했습니다.`);
   // 오래전에 멈춘 원가표는 밀지 않는다 — 에스씨티 「바이오원가」는 제14기에서 멈춘 채 남아 있다(WBS 제23기). 기수가 두 해 넘게 뒤처지면 그대로 둔다.
   const bsTerm = tables.find((t) => t.L.kind === 'BS')?.L.curTerm ?? null;
@@ -772,6 +783,8 @@ export function rollWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Uint8
           return out.sort((a, b) => a.row - b.row);
         };
         const bsKeys = keyRows(bs), cfKeys = keyRows(cf);
+        // WCF 의 SUMIF 가 B열에 없는 틀(마크베이스 C·D열, 2026-12-10)은 열쇠를 못 읽는다 — 과목마다 「자리를 찾지 못했습니다」를 늘어놓지 말고 건너뛴다.
+        if (!cfKeys.length) { if (guard === 0) report.notes.push(`${wcf.name}: B열 SUMIF 줄이 없어 빠진 과목 줄 넣기는 건너뛰었습니다.`); break; }
         const have = new Map(cfKeys.map((k) => [k.key, k.row]));
         const i = bsKeys.findIndex((k) => !have.has(k.key) && nz.has(k.key));
         if (i < 0) break;
