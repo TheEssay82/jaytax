@@ -98,6 +98,7 @@ export const MENU_PERMS: Record<string, MenuPerm> = {
   'access-log': { write: READ_ONLY },
   'ssong-inbox': { write: { all: true }, note: '승인·반려만 — 쏭비서 요청을 고치지는 않는다' },
   'retention': { write: { all: true } },
+  'payroll-account': { write: { all: true }, note: '전체 번호 보기는 2차 인증 뒤에만' },
   'backlog': { write: READ_ONLY },
   'service-limits': { write: READ_ONLY },
 };

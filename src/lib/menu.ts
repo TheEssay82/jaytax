@@ -178,6 +178,8 @@ export const ICON_ITEMS: (MenuItem & { icon: string })[] = [
   // 보존기한이 지난 개인정보는 지체 없이 파기해야 한다(법 제21조). 파기는 되돌릴 수 없어
   // 개인정보 보호책임자만 볼 수 있게 둔다.
   { id: 'retention', label: '보존기한 · 파기', icon: '🗑️', cap: 'manageUsers', admin: true },
+  // 직원 급여계좌 — 보는 것도 넣는 것도 최고관리자만(사용자 2026-12-10). 서버 RPC 도 is_superuser() 로 막는다.
+  { id: 'payroll-account', label: '직원 급여계좌', icon: '🏦', cap: 'manageUsers', admin: true },
   // 개발노트(끝난 일)의 짝 — 남은 일. 착수금 금액·내부 우선순위가 담겨 최고관리자에게만 내놓는다.
   { id: 'backlog', label: '개발 백로그', icon: '📌', cap: 'manageUsers', admin: true },
   // 외부 서비스 요금제 한도. 넘기면 어느 날 갑자기 막히므로 미리 본다.

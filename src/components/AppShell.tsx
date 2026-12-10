@@ -32,6 +32,7 @@ import SettingsTab from './settings/SettingsTab';
 import StatsTab from './stats/StatsTab';
 import UsersTab from './users/UsersTab';
 import AccessLogTab from './users/AccessLogTab';
+import PayrollAccountTab from './users/PayrollAccountTab';
 import SsongInboxTab from './users/SsongInboxTab';
 import RetentionTab from './users/RetentionTab';
 import BacklogTab from './common/BacklogTab';
@@ -735,6 +736,8 @@ function TabContent({
       return <SsongInboxTab />;
     case 'retention':
       return <RetentionTab />;
+    case 'payroll-account':
+      return <PayrollAccountTab />;
     case 'backlog':
       return <BacklogTab />;
     case 'service-limits':
