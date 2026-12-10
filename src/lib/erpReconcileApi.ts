@@ -5,6 +5,7 @@
 import { supabase } from './supabase';
 import { VAT_RATE, type InvoiceRequest } from './invoiceRequestApi';
 import type { BizEntityFull } from './bizRegistryApi';
+import { bizMatchKey } from './pii';
 
 /** ERP 부서명 → 우리 팀. 파일이 어느 팀 것인지 스스로 알아내려고 쓴다. */
 export function teamOfDept(dept: string): string | null {
@@ -81,7 +82,7 @@ export async function parseErpSlipFile(
     const vat = col.vat >= 0 ? num(r[col.vat]) : Math.round(sup * VAT_RATE);
     rows.push({
       ym, slipNo, acctSlipNo: col.acct >= 0 ? txt(r[col.acct]) : '',
-      bizNo: digits(r[col.biz]), clientName: txt(r[col.name]),
+      bizNo: bizMatchKey(r[col.biz]), clientName: txt(r[col.name]),
       description: col.desc >= 0 ? txt(r[col.desc]) : '',
       kind: '매출', contractKind: col.ck >= 0 ? txt(r[col.ck]) : '',
       supplyAmount: sup, vat, total: col.tot >= 0 ? num(r[col.tot]) : sup + vat,
@@ -196,7 +197,7 @@ export function matchSlips(
   const placeByBiz = new Map<string, { placeId: string; entityId: string; name: string }>();
   for (const e of entities) {
     for (const p of e.places) {
-      const b = digits(p.bizRegNo);
+      const b = bizMatchKey(p.bizRegNo);
       if (b && !placeByBiz.has(b)) placeByBiz.set(b, { placeId: p.id, entityId: e.id, name: `${e.name} ${p.placeName}`.trim() });
     }
   }
@@ -206,7 +207,7 @@ export function matchSlips(
   const keyOf = (r: InvoiceRequest) => {
     for (const e of entities) {
       const p = e.places.find((x) => x.id === r.placeId) ?? (r.entityId === e.id ? (e.places.find((x) => x.isHeadquarters) ?? e.places[0]) : undefined);
-      if (p) return digits(p.bizRegNo);
+      if (p) return bizMatchKey(p.bizRegNo);
     }
     return '';
   };
@@ -225,7 +226,7 @@ export function matchSlips(
     if (erpName && !row.clientName) row.clientName = erpName;
     return row;
   };
-  for (const s of plus) { const r = touch(s.bizNo, s.clientName); r.erpAmount += s.supplyAmount; r.slips.push(s); }
+  for (const s of plus) { const r = touch(bizMatchKey(s.bizNo), s.clientName); r.erpAmount += s.supplyAmount; r.slips.push(s); }
   for (const q of requests) {
     if (q.status === '취소' || q.status === '수정발행') continue;
     const b = keyOf(q); if (!b) continue;
@@ -350,7 +351,7 @@ export async function importCorrection(
 ): Promise<void> {
   let entityId: string | null = null, placeId: string | null = null, name = '';
   for (const e of entities) {
-    const p = e.places.find((x) => digits(x.bizRegNo) === slip.bizNo);
+    const p = e.places.find((x) => bizMatchKey(x.bizRegNo) === bizMatchKey(slip.bizNo));
     if (p) { entityId = e.id; placeId = p.id; name = `${e.name} ${p.placeName}`.trim(); break; }
   }
   if (!entityId) throw new Error('우리 거래처관리에 없는 사업자번호입니다. 거래처를 먼저 등록해 주세요.');

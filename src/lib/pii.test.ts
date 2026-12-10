@@ -1,7 +1,7 @@
 // 개인정보 마스킹 — 국외이전 전에 지켜야 하는 선이라 경계를 하나씩 못박는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { maskPii, unmaskPii, findResidentNos, summarizeHits } from './pii';
+import { maskPii, unmaskPii, findResidentNos, summarizeHits, bizMatchKey } from './pii';
 
 test('주민등록번호를 지우고 되돌린다', () => {
   const r = maskPii('의뢰인 주민번호는 850312-1234567 입니다.');
@@ -103,4 +103,14 @@ test('주소는 건물(층·호)까지만 먹는다', () => {
   const r = maskPii('경기도 성남시 분당구 판교로 235 4층 으로 방문했습니다');
   assert.ok(r.masked.includes('으로 방문했습니다'), r.masked);
   assert.ok(!r.masked.includes('판교로'), r.masked);
+});
+
+test('사업자번호 비교 열쇠 — 가려진 주민번호와 ERP 의 13자리가 같은 열쇠가 된다(0232)', () => {
+  assert.equal(bizMatchKey('9001011234567'), '900101-1******');
+  assert.equal(bizMatchKey('900101-1234567'), '900101-1******');
+  assert.equal(bizMatchKey('900101-1******'), '900101-1******');
+  assert.equal(bizMatchKey('123-45-67890'), '1234567890');            // 사업자번호는 숫자만
+  assert.equal(bizMatchKey('110111-1234567'), '110111-1******');      // 13자리 날짜 꼴이면 주민번호로 본다
+  assert.equal(bizMatchKey('1101991234567'), '1101991234567');        // 날짜가 아니면(99일) 그대로
+  assert.equal(bizMatchKey(''), '');
 });

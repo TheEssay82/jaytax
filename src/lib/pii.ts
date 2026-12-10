@@ -174,6 +174,23 @@ export function findResidentNos(text: string): string[] {
   return out;
 }
 
+/**
+ * 사업자번호 칸을 맞춰 보는 열쇠 (마이그 0232).
+ * 사업자 없는 개인은 DB 에 주민번호가 「900101-1******」 로 가려져 있고, ERP 엑셀에는 13자리가 그대로 온다.
+ * 둘 다 「900101-1******」 로 모아 같은 사람끼리 맞게 한다. 사업자번호는 숫자만 남긴다.
+ */
+export function bizMatchKey(s: unknown): string {
+  const t = String(s ?? '').trim();
+  const masked = t.match(/^(\d{6})[-–—]?([1-8])\*{6}$/);
+  if (masked) return `${masked[1]}-${masked[2]}******`;
+  const d = t.replace(/[^0-9]/g, '');
+  if (d.length === 13) {
+    const mm = Number(d.slice(2, 4)), dd = Number(d.slice(4, 6)), g = Number(d[6]);
+    if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && g >= 1 && g <= 8) return `${d.slice(0, 6)}-${d[6]}******`;
+  }
+  return d;
+}
+
 /** 화면에 보여 줄 한 줄 요약 — "주민번호 1 · 연락처 2 를 가렸습니다". */
 export function summarizeHits(hits: PiiHit[]): string {
   if (!hits.length) return '';

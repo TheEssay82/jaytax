@@ -23,10 +23,13 @@ import {
 } from './salesContractApi';
 import { createBizContact, listBizContacts } from './bizContactApi';
 import { teamCodeOf } from './teams';
+import { bizMatchKey } from './pii';
 
 const norm = (s: string) => (s || '').replace(/\D/g, '');
+/** 사업자번호 비교 열쇠 — 사업자 없는 개인의 주민번호는 DB 에 가려져 있어(0232) 「900101-1******」 로 모아 본다. */
+const bizKey = (s: string) => bizMatchKey(s);
 /** 사업자번호 정제 — 숫자 10자리 이상일 때만 유효값, 아니면(''·'-' 등) 빈값(=null 저장, 중복충돌 방지). */
-const cleanBiz = (s: string) => (norm(s).length >= 10 ? String(s || '').trim() : '');
+const cleanBiz = (s: string) => (bizKey(s).length >= 10 ? String(s || '').trim() : '');
 const normName = (s: string) =>
   (s || '').replace(/\s+/g, '').replace(/㈜|㈲|\(주\)|주식회사|\(유\)|유한회사|\(유책\)|유한책임회사|\(합자\)|\(합\)|합자회사|사모투자합자회사|\(합명\)|합명회사|pef/gi, '').toLowerCase();
 const asCorp = (s: string): CorpForm | null => (CORP_FORMS as string[]).includes(s) ? (s as CorpForm) : null;
@@ -103,7 +106,7 @@ const MULTI_SEP = /[\n,/]+/;          // 한 셀에 여러 사업자번호·회�
 function resolveContactEntity(biznoCell: string, companyCell: string,
     placeByBizno: Map<string, { entityId: string }>, entityByName: Map<string, string>): string | undefined {
   for (const raw of (biznoCell || '').split(MULTI_SEP)) {
-    const b = norm(raw); if (b.length >= 10 && placeByBizno.has(b)) return placeByBizno.get(b)!.entityId;
+    const b = bizKey(raw); if (b.length >= 10 && placeByBizno.has(b)) return placeByBizno.get(b)!.entityId;
   }
   for (const c of (companyCell || '').split(MULTI_SEP)) {
     const id = entityByName.get(normName(parseCorpForm(c.trim()).name)); if (id) return id;
@@ -159,7 +162,7 @@ export async function previewUnifiedImport(file: File): Promise<UnifiedPreview> 
     existNames.add(normName(e.name));
     for (const p of e.places) {
       byPlaceCode.add(`${e.code}-${String(p.placeNo).padStart(2, '0')}`);
-      const b = norm(p.bizRegNo); if (b) byBizno.set(b, { entityId: e.id, placeId: p.id });
+      const b = bizKey(p.bizRegNo); if (b) byBizno.set(b, { entityId: e.id, placeId: p.id });
     }
   }
   const existContracts = await listSalesContracts();
@@ -173,7 +176,7 @@ export async function previewUnifiedImport(file: File): Promise<UnifiedPreview> 
   const attachGroups = new Map<string, { name: string; existing: boolean; members: number }>();
   for (const row of s1) {
     const code = col(row, '거래처코드').trim();
-    const bizno = norm(col(row, '사업자번호'));
+    const bizno = bizKey(col(row, '사업자번호'));
     const gk = col(row, '그룹키').trim();
     const gkE = entityCodeOf(gk);
     const matched = (code && VALID_CODE.test(code) && byPlaceCode.has(code)) || (!code && bizno && byBizno.has(bizno));
@@ -196,7 +199,7 @@ export async function previewUnifiedImport(file: File): Promise<UnifiedPreview> 
   pv.groups = [...newGroups.entries(), ...attachGroups.entries()].map(([key, v]) => ({ key, ...v }));
 
   for (const row of s2) {
-    const bizno = norm(col(row, '사업자번호'));
+    const bizno = bizKey(col(row, '사업자번호'));
     const company = col(row, '거래처명');
     const byBiz = bizno && willExistBizno.has(bizno);
     const byNm = !byBiz && company && willExistName.has(normName(parseCorpForm(company).name));
@@ -208,7 +211,7 @@ export async function previewUnifiedImport(file: File): Promise<UnifiedPreview> 
   for (const row of s3) {
     const company = col(row, '거래처명');
     if (!col(row, '담당자명').trim()) continue;
-    const biznoMatch = (col(row, '사업자번호') || '').split(MULTI_SEP).some((b) => { const n = norm(b); return n.length >= 10 && willExistBizno.has(n); });
+    const biznoMatch = (col(row, '사업자번호') || '').split(MULTI_SEP).some((b) => { const n = bizKey(b); return n.length >= 10 && willExistBizno.has(n); });
     const nameMatch = (company || '').split(MULTI_SEP).some((c) => willExistName.has(normName(parseCorpForm(c.trim()).name)));
     if (biznoMatch || nameMatch) pv.contacts.create++; else pv.contacts.unmatched++;
   }
@@ -239,7 +242,7 @@ export async function applyUnifiedImport(file: File): Promise<UnifiedResult> {
       const pc = `${e.code}-${String(p.placeNo).padStart(2, '0')}`;
       const hit: Hit = { entityId: e.id, placeId: p.id, staffNames: new Set(p.staff.map((s) => s.staffName)), place: p, entHasResident: e.hasResidentNo };
       byPlaceCode.set(pc, hit);
-      const b = norm(p.bizRegNo);
+      const b = bizKey(p.bizRegNo);
       if (b) byBizno.set(b, hit);
     }
   }
@@ -282,7 +285,7 @@ export async function applyUnifiedImport(file: File): Promise<UnifiedResult> {
   // ── 시트1: 거래처·사업장 ──
   for (const row of s1) {
     const code = col(row, '거래처코드').trim();
-    const bizno = norm(col(row, '사업자번호'));
+    const bizno = bizKey(col(row, '사업자번호'));
     const ref = code || col(row, '상호', '성명') || col(row, '사업장명') || bizno;
     try {
       // 보강 대상 사업장 찾기
@@ -394,7 +397,7 @@ export async function applyUnifiedImport(file: File): Promise<UnifiedResult> {
   for (const e of fresh) {
     entityByName.set(normName(e.name), e.id);
     placesByEntity.set(e.id, e.places.map((p) => ({ id: p.id, placeName: p.placeName })));
-    for (const p of e.places) { const b = norm(p.bizRegNo); if (b) placeByBizno.set(b, { entityId: e.id, placeId: p.id }); }
+    for (const p of e.places) { const b = bizKey(p.bizRegNo); if (b) placeByBizno.set(b, { entityId: e.id, placeId: p.id }); }
   }
   const contractStaffProfiles = await listContractStaffProfiles();
   const contractStaffByName = new Map(contractStaffProfiles.map((s) => [s.name, s.id]));
@@ -404,7 +407,7 @@ export async function applyUnifiedImport(file: File): Promise<UnifiedResult> {
   const contractKey = (entityId: string, placeId: string | null, code: string) => `${entityId}|${placeId || ''}|${code}`;
   const haveContract = new Set(existingContracts.map((c) => contractKey(c.entityId, c.placeId, c.categoryCode)));
   for (const row of s2) {
-    const bizno = norm(col(row, '사업자번호'));
+    const bizno = bizKey(col(row, '사업자번호'));
     const company = col(row, '거래처명');
     const ref = company || bizno;
     try {
