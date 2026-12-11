@@ -77,6 +77,18 @@ test('2120B — 2120A 줄을 묶어 당기·전기 칸으로', () => {
   assert.equal(m.get('J10'), 0);                                     // 없는 계정 — 작년 숫자를 0 으로
 });
 
+test('2120B — 2단계 표시(영업수익·영업비용) 영업손익', () => {
+  const rows = [
+    { label: '웹툰매출', group: 'Ⅰ. 영 업 수 익', sec: '손익', pl: true, cur: 900, prev: 1000 },
+    { label: '웹툰매출원가', group: 'Ⅱ. 영 업 비 용', sec: '손익', pl: true, cur: 0, prev: 0 },
+    { label: '급여', group: 'Ⅱ. 영 업 비 용', sec: '손익', pl: true, cur: 600, prev: 1200 },
+    { label: '이자비용', group: 'Ⅴ. 영업외비용', sec: '손익', pl: true, cur: 300, prev: 400 },
+  ];
+  const r = ratioInputs(rows, 'cur');
+  assert.equal(r.매출액, 900); assert.equal(r.영업손익, 300); assert.equal(r.법인세차감전순이익, 0);
+  assert.equal(ratioInputs(rows, 'prev').영업손익, -200);
+});
+
 test('전기 DSD 감사보고서일 — 다음 해 상반기 첫 날짜', () => {
   const xml = '<P>2025년 12월 31일 현재</P><P>2026년 3월 18일</P><P>2026년 4월 1일</P>';
   assert.equal(reportDateFromDsd(xml, 2025), '2026-03-18');

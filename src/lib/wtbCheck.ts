@@ -153,7 +153,10 @@ export function wtbChecks(book: SheetData[], tb: TbLine[], prevYear: number): Wt
       ['영업이익', /^영업(이익|손실|손익)$/, /^영업(이익|손실|손익)$/],
       ['당기순이익', /^당기순(이익|손실|손익)(\(.*\))?$/, /^당기순(이익|손실|손익)$/],   // 「Ⅹ.당기순이익(계속사업손익)」(에스씨티)
     ] as const) {
-      const v = at(wpl, C, rowOfHead(wpl.sh, wpl.L, re));
+      const row = rowOfHead(wpl.sh, wpl.L, re);
+      // 2단계 표시(영업수익 − 영업비용) 정산표엔 매출총이익 줄이 없다 — 회사 손익계산서가 3단계여도 견주지 않는다(태양빛 2026-12-11).
+      if (row == null && label === '매출총이익') continue;
+      const v = at(wpl, C, row);
       if (label === '당기순이익') wplNi = v;
       const p = hasTb ? null : printed(pre, ['손익']);
       if (label !== '당기순이익' && p == null) continue;     // 시산표엔 중간 이익이 없다

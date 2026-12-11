@@ -162,12 +162,14 @@ export function ratioInputs(rows: FsRow[], which: 'cur' | 'prev'): Record<string
   const sales = plg(/매출액|영업수익/);
   const cogs = plg(/매출원가/);
   const sga = plg(/판매비와관리비|판관비/);
+  // 2단계 표시(영업수익 − 영업비용, 태양빛 FY2026 사용자 2026-12-11) — 매출원가·판관비 묶음 없이 「영업비용」 하나.
+  const opex = cogs == null && sga == null ? plg(/영업비용/) : null;
   const nonOpIn = plg(/영업외수익|기타수익|금융수익/);
   const nonOpOut = plg(/영업외비용|기타비용|금융비용|금융원가/);
   const tax = sum(pl.filter((r) => /법인세비용|법인세등/.test(lab(r))));
   const interest = by(pl, /^이자비용/);
   const fin = plg(FIN) ?? interest;   // 금융비용 = 2120A 금융비용 묶음의 계정 합(구성은 옆 칸에 계정명으로, 사용자 2026-12-04)
-  const op = sales != null ? sales - (cogs ?? 0) - (sga ?? 0) : null;
+  const op = sales != null ? sales - (opex ?? (cogs ?? 0) + (sga ?? 0)) : null;
   const pretax = op != null ? op + (nonOpIn ?? 0) - (nonOpOut ?? 0) : null;
   const net = pretax != null ? pretax - (tax ?? 0) : null;
   const one = (re: RegExp, pool = bs) => by(pool, re);
