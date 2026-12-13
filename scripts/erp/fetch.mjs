@@ -13,7 +13,10 @@
  *
  * 원칙
  *  · **비밀번호는 이 스크립트가 다루지 않는다.** 브라우저를 띄워 주고 사람이 직접 로그인한다.
- *  · 세션은 전용 크롬 프로필에 남아 다음 달엔 로그인이 생략될 수 있다(저장소 밖에 둔다).
+ *  · **로그인은 실행할 때마다 한다.** ERP 로그인은 세션 쿠키(JSESSIONID·PHPSESSID)라 크롬을 다시 띄우면
+ *    사라진다. 프로필(저장소 밖)에 남는 건 아이디 기억 쿠키뿐이다. 「시작 시 중단한 위치에서 계속」 설정을
+ *    밖에서 넣는 방법은 크롬이 보호 항목이라 되돌려 막혔고, 쿠키를 파일로 따로 보관하는 방법은 세션 값이
+ *    평문으로 남아 하지 않기로 했다(2026-12-13). 2차 인증이 붙은 서버 세션도 한 달씩 살지 않는다.
  *  · 설치된 크롬을 그대로 쓴다(playwright-core). 브라우저 내려받기 없음.
  *  · **조회와 내려받기만 한다.** 저장·수정·전기 같은 쓰기 동작은 하지 않는다.
  *
@@ -21,7 +24,7 @@
  *  엑셀을 한 번 받고 나면 크롬이 새 탭을 못 여는 상태가 되는 일이 있다
  *  (Target.createTarget: Failed to open a new tab). 그래서 리포트마다 탭을
  *  새로 열지 않고 **같은 탭을 계속 이동**시킨다. 그래도 세션이 죽으면
- *  브라우저를 다시 띄워 그 리포트만 재시도한다(프로필이 남아 보통 재로그인 불필요).
+ *  브라우저를 다시 띄워 그 리포트만 재시도한다(이때 다시 로그인해야 한다 — 세션 쿠키가 사라지므로).
  *
  * 화면 구조(2026-09-01 확인)
  *  · 거래전표 리스트    /apps/invjunpyo/invjunpyonolist.jsp          엑셀 = xls_click()
@@ -156,7 +159,7 @@ async function waitLogin(page) {
   console.log('');
   console.log(`  🔐 열린 크롬에서 직접 로그인해 주세요. 최대 5분 대기. [프로필 ${profile}]`);
   console.log('     taxteam = 기장24팀(1024) 계정 · 감사팀 = 정우철 계정');
-  console.log('     프로필이 계정별로 나뉘어 있어 한 번 로그인하면 다음부터는 생략됩니다.');
+  console.log('     로그인은 실행할 때마다 필요합니다(세션 쿠키라 크롬을 닫으면 사라짐).');
   console.log('');
   for (let i = 0; i < 200; i++) {
     await page.waitForTimeout(1500);
@@ -544,7 +547,7 @@ async function main() {
     console.log('[ERP 수집기 환경 점검]');
     console.log('  node           ', process.version);
     console.log('  playwright-core', pkg.devDependencies?.['playwright-core'] ?? '(설치 안 됨)');
-    console.log('  프로필         ', profile, '→', PROFILE_DIR, fs.existsSync(PROFILE_DIR) ? '(있음 — 세션이 남아있을 수 있음)' : '(없음)');
+    console.log('  프로필         ', profile, '→', PROFILE_DIR, fs.existsSync(PROFILE_DIR) ? '(있음)' : '(없음)');
     console.log('  저장 폴더      ', OUT_DIR, fs.existsSync(OUT_DIR) ? '(있음)' : '(없음 — 실행 시 생성)');
     console.log('  크롬 후보:');
     for (const exe of CHROME_PATHS) console.log(`    ${fs.existsSync(exe) ? '✓' : '✗'} ${exe}`);

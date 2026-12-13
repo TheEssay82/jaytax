@@ -3,7 +3,8 @@
 #   사용법:  scripts/erp/month.sh 2026-08      (달을 안 주면 전월)
 #   크롬이 뜨면 계정으로 로그인해 주세요. 팀마다 프로필이 달라 각각 한 번씩 필요합니다.
 #            기장24팀 = 1024 부서 계정 · 감사팀(2본부5팀) = 정우철
-#   세션은 프로필(~/Library/Application Support/jaytax-erp-*)에 남아 다음 달에는 로그인이 생략됩니다.
+#   로그인은 매번 필요합니다(ERP 로그인은 세션 쿠키라 크롬을 닫으면 사라짐).
+#   프로필 위치: ~/Library/Application Support/jaytax-erp-*
 
 cd "$(dirname "$0")/../.." || exit 1
 
