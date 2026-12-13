@@ -2,9 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CATEGORIES } from './categories.js';
 import { JaytaxError, rpc } from './jaytax.js';
-import { notifyTelegram } from './telegram.js';
+import { notifyRequest, sendBriefing } from './ssongBot.js';
 import { JAYTAX_MAP } from './jaytaxMap.js';
-import { sendMorningBriefing } from './tgBriefing.js';
 
 // 문서발송 선택지 — 앱 src/lib/docSendApi.ts 와 같아야 한다(승인 때 앱이 다시 확인한다).
 export const WORK_TYPES = ['우체국', '퀵서비스', '회계사책상'] as const;
@@ -69,12 +68,12 @@ export function buildServer(): McpServer {
   // ── 아침 브리핑(텔레그램) ─────────────────────────────
   server.registerTool('send_morning_briefing', {
     title: '아침 브리핑 텔레그램으로 보내기',
-    description: '대표님 텔레그램으로 아침 브리핑을 보냅니다. works_summary 에 네이버웍스 요약(메일·일정·연차·회의)을 넣으면, 서버가 JAYTAX 브리핑(결재 대기·오늘 감사 일정·생긴 일·1주 안 감사 회사의 판단 필요 이슈·미수금)을 붙여 한 통으로 보냅니다. 받는 사람은 대표님 한 분으로 고정이고, 같은 날 두 번째부터는 보내지 않습니다. 평일 아침 쏭비서 예약 작업(ssong-morning-briefing)이 마지막에 한 번 부릅니다.',
+    description: '대표님 텔레그램으로 아침 브리핑을 보냅니다. works_summary 에 네이버웍스 요약(메일·일정·연차·회의)을 넣으면, 쏭비서 서버(ssong-bot)가 JAYTAX 브리핑(결재 대기·오늘 감사 일정·생긴 일·1주 안 감사 회사의 판단 필요 이슈·미수금)을 붙여 한 통으로 보냅니다. 받는 사람은 대표님 한 분으로 고정이고, 같은 날 두 번째부터는 보내지 않습니다. 평일 아침 쏭비서 예약 작업(ssong-morning-briefing)이 마지막에 한 번 부릅니다.',
     inputSchema: { works_summary: z.string().max(3500).optional().describe('네이버웍스 요약 본문(텔레그램용 일반 글, 마크다운 표·별표 없이 줄바꿈과 • 로)') },
   }, async ({ works_summary }) => {
     try {
-      const r = await sendMorningBriefing(new Date(), works_summary ?? null);
-      const msg = { sent: '텔레그램으로 보냈습니다.', duplicate: '오늘 브리핑은 이미 보냈습니다(하루 한 번).', off: '텔레그램 설정이 없어 보내지 못했습니다.', failed: '텔레그램 전송에 실패했습니다.' }[r];
+      const r = await sendBriefing(works_summary ?? null);
+      const msg = { sent: '텔레그램으로 보냈습니다.', duplicate: '오늘 브리핑은 이미 보냈습니다(하루 한 번).', off: '텔레그램 설정이 없어 보내지 못했습니다.', failed: '텔레그램 전송에 실패했습니다.', bad: '쏭비서 서버가 요청을 받지 않았습니다(형식 오류).' }[r];
       return r === 'sent' || r === 'duplicate' ? ok({ result: r, message: msg }) : fail(new Error(msg));
     } catch (e) { return fail(e); }
   });
@@ -303,7 +302,7 @@ export function buildServer(): McpServer {
       };
       const title = `${i.client_name} · ${cat.label} · ${won(i.amount)}`;
       const id = await rpc<string>('ssong_submit', { p_kind: 'sales_contract', p_title: title, p_payload: payload, p_reason: i.reason ?? null });
-      const phone = await notifyTelegram('sales_contract', title, i.reason);
+      const phone = await notifyRequest('sales_contract', id, title, i.reason);
       return ok({ requestId: id, status: '대기', title, phoneAlert: phone, next: '대표님이 JAYTAX ⚙ 관리 › 쏭비서 결재함에서 승인하면 등록됩니다. list_my_requests 로 결과를 봅니다.' });
     } catch (e) { return fail(e); }
   });
@@ -335,7 +334,7 @@ export function buildServer(): McpServer {
       };
       const title = `${i.client_name} · ${i.phase} · ${won(i.supply_amount)} (${i.issue_date} 발행)`;
       const id = await rpc<string>('ssong_submit', { p_kind: 'invoice_request', p_title: title, p_payload: payload, p_reason: i.reason ?? null });
-      const phone = await notifyTelegram('invoice_request', title, i.reason);
+      const phone = await notifyRequest('invoice_request', id, title, i.reason);
       return ok({ requestId: id, status: '대기', title, phoneAlert: phone, next: '대표님이 결재함에서 승인하면 발행요청이 만들어집니다. 처리 여부는 invoice_requests 로 봅니다.' });
     } catch (e) { return fail(e); }
   });
@@ -366,7 +365,7 @@ export function buildServer(): McpServer {
       };
       const title = `${i.company_name} · ${i.send_kind}${i.doc_name ? ` «${i.doc_name}»` : ''} · ${i.work_type} · 수신 ${i.recipients.length}곳`;
       const id = await rpc<string>('ssong_submit', { p_kind: 'doc_send', p_title: title, p_payload: payload, p_reason: i.reason ?? null });
-      const phone = await notifyTelegram('doc_send', title, i.reason);
+      const phone = await notifyRequest('doc_send', id, title, i.reason);
       return ok({ requestId: id, status: '대기', title, phoneAlert: phone, next: '대표님 승인 뒤 발송요청이 만들어집니다. 등기번호는 get_doc_send_status 로 봅니다.' });
     } catch (e) { return fail(e); }
   });

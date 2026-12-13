@@ -41,14 +41,37 @@ test('도구 — 고치기·지우기·취소·승인 도구가 없다', () => {
   assert.equal(tools.fss_search.annotations?.readOnlyHint, true);
 });
 
-test('텔레그램 — 결재 요약·메모·결재함 주소, 설정 없으면 건너뜀', async () => {
-  const { telegramText, notifyTelegram } = await import('../lib/telegram.js');
-  const t = telegramText('sales_contract', '명진산업개발 · 회계감사 · 1,000원', '날인본 도착');
-  assert.match(t, /매출계약 등록/);
-  assert.match(t, /명진산업개발 · 회계감사/);
-  assert.match(t, /💬 날인본 도착/);
-  assert.doesNotMatch(telegramText('doc_send', 'x', ''), /💬/);
-  assert.match(t, /tab=ssong-inbox/);
-  delete process.env.TELEGRAM_BOT_TOKEN; delete process.env.TELEGRAM_CHAT_ID;
-  assert.equal(await notifyTelegram('doc_send', 'x'), 'skipped');
+test('쏭비서 서버 알림 — /notify 로 약속대로 보낸다(결재·브리핑), 열쇠 없으면 off', async () => {
+  const { notifyRequest, sendBriefing, notifyHash, notifyUrl } = await import('../lib/ssongBot.js');
+  const { createHash } = await import('node:crypto');
+  const realFetch = globalThis.fetch;
+  const calls: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+  let reply = 'sent';
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) });
+    return new Response(reply, { status: reply === 'Not found' ? 404 : 200 });
+  }) as typeof fetch;
+  try {
+    delete process.env.SSONG_DB_KEY; delete process.env.SSONG_NOTIFY_URL;
+    assert.equal(await notifyRequest('doc_send', 'r1', 'x'), 'off');
+    assert.equal(calls.length, 0);
+
+    process.env.SSONG_DB_KEY = 'test-key';
+    assert.equal(notifyUrl(), 'https://ssong-bot.vercel.app/notify');
+    assert.equal(notifyHash(), createHash('sha256').update('test-key').digest('hex'));
+    assert.equal(await notifyRequest('sales_contract', 'r2', '명진 · 회계감사', ' 날인본 도착 '), 'sent');
+    assert.equal(calls[0].url, 'https://ssong-bot.vercel.app/notify');
+    assert.equal(calls[0].headers['x-ssong-notify'], notifyHash());
+    assert.doesNotMatch(JSON.stringify(calls[0]), /test-key/);
+    assert.deepEqual(calls[0].body, { kind: 'request', id: 'r2', requestKind: 'sales_contract', title: '명진 · 회계감사', reason: '날인본 도착' });
+
+    reply = 'duplicate';
+    assert.equal(await sendBriefing('• 메일 3'), 'duplicate');
+    assert.deepEqual(calls[1].body, { kind: 'briefing', works_summary: '• 메일 3' });
+
+    reply = 'Not found';
+    assert.equal(await notifyRequest('doc_send', 'r3', 'x'), 'failed');
+  } finally {
+    globalThis.fetch = realFetch; delete process.env.SSONG_DB_KEY;
+  }
 });

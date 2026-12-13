@@ -6,47 +6,13 @@
       "destination": "/api/mcp"
     },
     {
-      "source": "/personal",
-      "destination": "/api/personal"
-    },
-    {
-      "source": "/telegram",
-      "destination": "/api/telegram"
-    },
-    {
-      "source": "/briefing",
-      "destination": "/api/briefing"
-    },
-    {
-      "source": "/notify",
-      "destination": "/api/notify"
-    },
-    {
       "source": "/",
       "destination": "/api/index"
     }
   ],
   "functions": {
     "api/mcp.ts": {
-      "maxDuration": 30
-    },
-    "api/personal.ts": {
-      "maxDuration": 30
-    },
-    "api/telegram.ts": {
-      "maxDuration": 120
-    },
-    "api/briefing.ts": {
       "maxDuration": 60
-    },
-    "api/notify.ts": {
-      "maxDuration": 30
     }
-  },
-  "crons": [
-    {
-      "path": "/api/briefing",
-      "schedule": "0 0 * * 1-5"
-    }
-  ]
+  }
 }
