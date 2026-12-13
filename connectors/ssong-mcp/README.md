@@ -144,7 +144,7 @@ node -e "const c=require('crypto');const k=c.randomBytes(32).toString('hex');con
 대시보드로 하면 CLI 가 필요 없고, main 에 올릴 때마다 저절로 다시 배포된다.
 
 1. vercel.com → 팀 **jaytax-firm** → **Add New › Project** → GitHub `TheEssay82/jaytax` 가져오기.
-2. **Project Name** `jaytax-ssong-mcp`, **Root Directory** `connectors/ssong-mcp`, Framework **Other**(빌드 명령 비움).
+2. **Project Name** `jaytax-ssong-mcp`, **Root Directory** `connectors/ssong-mcp`, Framework **Other**(빌드 명령 비움 — package.json 의 `vercel-build` 가 `lib/jaytaxMap.ts`·`lib/categories.ts` 를 앱 소스에서 만든다. 그래서 「Include files outside the root directory」 설정이 켜져 있어야 한다).
 3. **Environment Variables** 네 개(아래 표)를 넣고 **Deploy**.
 
 ### CLI 로
@@ -185,5 +185,5 @@ SUPABASE_URL=… SUPABASE_ANON_KEY=… SSONG_DB_KEY=… MCP_SECRET=… PORT=8787
 npm install
 npm run typecheck
 npm test
-npm run gen:categories   # 앱의 매출유형 분류가 바뀌면 다시 생성
+npm run gen              # JAYTAX 지도·매출유형 목록을 앱 소스에서 만든다(test·typecheck·start 앞에서 저절로 돈다, 커밋하지 않음)
 ```

@@ -2,9 +2,9 @@
 //
 // JAYTAX 는 계속 기능이 늘어난다(대표님 2026-11-21 「쏭비서가 바뀌는 부분을 계속 catch 해야 한다」).
 // 그래서 지도를 손으로 쓰지 않고 앱이 화면에 쓰는 **같은 정의**에서 뽑는다.
-//   · 만들기:  connectors/ssong-mcp 에서  npm run gen:map  → lib/jaytaxMap.ts
-//   · 지키기:  루트 npm test 의 src/lib/ssongMap.test.ts 가 「소스와 지도가 어긋났다」면 실패한다.
-//              메뉴·개발노트·백로그를 고치고 지도를 안 만들면 테스트가 막는다.
+//   · 만들기:  배포 때 Vercel 이 vercel-build(= npm run gen)로 만든다 → lib/jaytaxMap.ts (커밋하지 않음)
+//              로컬은 npm test·typecheck·start 앞에서 저절로 만든다.
+//   · 그래서 JAYTAX 메뉴·개발노트·백로그를 고친 커밋이 쏭비서 파일을 건드리지 않는다(2026-12-13).
 import { MENU_GROUPS, ICON_ITEMS, type MenuItem } from '../../../src/lib/menu.ts';
 import { CHANGELOG } from '../../../src/lib/changelog.ts';
 import { BACKLOG } from '../../../src/lib/backlog.ts';
@@ -69,6 +69,6 @@ export function buildJaytaxMap() {
 }
 
 export function renderJaytaxMapFile(): string {
-  return `// 자동 생성 — scripts/jaytaxMap.ts (npm run gen:map). 손으로 고치지 말 것.\n` +
+  return `// 자동 생성 — scripts/jaytaxMap.ts (npm run gen, 배포 때 vercel-build). 커밋하지 않는다.\n` +
     `export const JAYTAX_MAP = ${JSON.stringify(buildJaytaxMap(), null, 2)};\n`;
 }
