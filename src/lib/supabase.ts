@@ -1,7 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+// 브라우저(Vite)는 import.meta.env, 노드 스크립트(scripts/erp/upload.ts 등 tsx 실행)는 process.env 에서 읽는다.
+const env = (import.meta.env
+  ?? (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+  ?? {}) as Record<string, string | undefined>;
+const supabaseUrl = env.VITE_SUPABASE_URL as string;
+const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY as string;
 
 if (!supabaseUrl || !supabaseAnonKey) {
   // 개발 중 환경변수 누락을 빠르게 알아채기 위함

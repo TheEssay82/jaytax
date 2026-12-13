@@ -1,5 +1,5 @@
 #!/bin/bash
-# ── 인덕 ERP 월별 4종 세트 — 기장24팀 + 감사팀 한 번에 (맥용, month.cmd 와 같은 일) ──
+# ── 인덕 ERP 월별 4종 세트 — 기장24팀 + 감사팀 받고 JAYTAX 에 올리기까지 (맥용) ──
 #   사용법:  scripts/erp/month.sh 2026-08      (달을 안 주면 전월)
 #   크롬이 뜨면 계정으로 로그인해 주세요. 팀마다 프로필이 달라 각각 한 번씩 필요합니다.
 #            기장24팀 = 1024 부서 계정 · 감사팀(2본부5팀) = 정우철
@@ -20,4 +20,10 @@ echo "===== 감사팀 (2본부5팀) ====="
 node scripts/erp/fetch.mjs --profile audit --bu 0205 --dept 감사팀 "${MONTHARG[@]}"
 
 echo
-echo "끝났습니다. jaytax 기장등청구관리 > ERP 발행내역 대사에서 올리세요."
+echo "===== JAYTAX 에 올리기 ====="
+# 받은 파일을 앱과 같은 규칙으로 DB 에 넣는다(원장·미수금대장·거래전표). 올리지 않으려면 NO_UPLOAD=1
+if [ -n "$NO_UPLOAD" ]; then
+  echo "NO_UPLOAD 이라 건너뜁니다. 나중에: npx tsx scripts/erp/upload.ts ${MONTHARG[*]}"
+else
+  npx tsx scripts/erp/upload.ts "${MONTHARG[@]}"
+fi

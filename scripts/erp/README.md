@@ -24,9 +24,29 @@ node scripts/erp/fetch.mjs --profile audit --bu 0205 --dept 감사팀 --month 20
 # 두 팀을 한 번에 (Windows)
 scripts\erp\month.cmd 2026-08
 
-# 두 팀을 한 번에 (맥미니) — 저장은 ~/Library/CloudStorage/Dropbox/4.영업관리/…, 프로필은 ~/Library/Application Support/jaytax-erp-*
+# 두 팀을 한 번에 (맥미니) — 받은 뒤 JAYTAX 에 올리기까지. 저장은 ~/Library/CloudStorage/Dropbox/4.영업관리/…
 scripts/erp/month.sh 2026-08
+
+# 받아 둔 파일만 JAYTAX 에 올리기 (--dry 는 DB 와 비교만)
+npx tsx scripts/erp/upload.ts --month 2026-08
 ```
+
+### JAYTAX 에 올리기 (`upload.ts`)
+
+받은 파일 셋을 **앱 화면과 같은 코드**(`src/lib/receiptApi`·`arLedgerApi`·`erpReconcileApi`)로 읽어 같은 표에 넣습니다.
+
+| 파일 | 들어가는 곳 |
+|---|---|
+| `_원장.xls` | 💰 수금·미수금 › 📥 원장 마감(입금) |
+| `_미수금대장.xls` | 💰 수금·미수금 › 🕰️ 미수금대장 |
+| `_거래전표.xls` | 📥 ERP 발행내역 대사 |
+| `_미수금현황.xls` | 올리지 않음 — 원장 기말·대장 잔액 검산에만 |
+
+앱으로 올릴 때와 다른 점은 **사람이 해 둔 결정을 지우지 않는 것**입니다. 같은 달을 다시 올려도 그 달에 손으로 붙인
+사업장·「제외」가 남고, 원장 입금은 이전 달에 제외한 거래처코드를 이어서 제외합니다(미수금대장은 앱도 이어받음).
+거래전표가 이미 올린 것과 같으면 다시 쓰지 않아 「대사 끝」 표시가 풀리지 않습니다.
+끝에 「확인할 것」(미연결 거래처·대사 차이·검산 차이)을 모아 보여 줍니다 — 그건 앱 화면에서 사람이 정합니다.
+DB 는 `.env.local` 의 서비스 키로 쓰므로 「올린 사람」 칸은 비어 있습니다. 2026-11분 앱 결과와 줄 단위로 같음을 확인했습니다(`--dry`).
 
 크롬이 뜨면 **사람이 직접 로그인**합니다. 비밀번호는 스크립트가 다루지 않습니다.
 **로그인은 실행할 때마다 합니다.** ERP 로그인은 창을 닫으면 버리는 세션 쿠키라 크롬을 다시 띄우면 사라집니다
@@ -116,6 +136,7 @@ Vercel 같은 서버리스에서는 못 돕니다. 실무적인 선택지:
 
 - `fetch.mjs` — 수집기 본체
 - `month.cmd` — 두 팀을 한 번에 받는 Windows 실행 파일
-- `month.sh` — 같은 일을 하는 맥용 실행 파일
+- `month.sh` — 맥용 실행 파일(두 팀 받기 + JAYTAX 에 올리기)
+- `upload.ts` — 받은 파일을 JAYTAX 에 올리기(`--dry` 비교만, `--fresh` 새 달처럼 시험)
 - `explore.mjs` — 화면 구조 탐색기(자동화 코드를 짤 때 쓴 조사 도구)
 - `_explore.json` — 탐색 결과(gitignore)
