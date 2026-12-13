@@ -23,6 +23,9 @@ node scripts/erp/fetch.mjs --profile audit --bu 0205 --dept 감사팀 --month 20
 
 # 두 팀을 한 번에 (Windows)
 scripts\erp\month.cmd 2026-08
+
+# 두 팀을 한 번에 (맥미니) — 저장은 ~/Library/CloudStorage/Dropbox/4.영업관리/…, 프로필은 ~/Library/Application Support/jaytax-erp-*
+scripts/erp/month.sh 2026-08
 ```
 
 크롬이 뜨면 **사람이 직접 로그인**합니다. 비밀번호는 스크립트가 다루지 않습니다.
@@ -109,5 +112,6 @@ Vercel 같은 서버리스에서는 못 돕니다. 실무적인 선택지:
 
 - `fetch.mjs` — 수집기 본체
 - `month.cmd` — 두 팀을 한 번에 받는 Windows 실행 파일
+- `month.sh` — 같은 일을 하는 맥용 실행 파일
 - `explore.mjs` — 화면 구조 탐색기(자동화 코드를 짤 때 쓴 조사 도구)
 - `_explore.json` — 탐색 결과(gitignore)

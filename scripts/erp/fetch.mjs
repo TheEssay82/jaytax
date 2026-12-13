@@ -54,14 +54,20 @@ const has = (k) => argv.includes(`--${k}`);
  *   --profile tax(기본) | audit | 아무 이름
  */
 const profile = arg('profile', 'tax');
-const BASE = process.env.LOCALAPPDATA || os.tmpdir();
+const IS_MAC = process.platform === 'darwin';
+// 맥은 LOCALAPPDATA 가 없고 os.tmpdir() 는 macOS 가 비울 수 있어 로그인 세션이 날아간다 → ~/Library/Application Support
+const BASE = process.env.LOCALAPPDATA
+  || (IS_MAC ? path.join(os.homedir(), 'Library', 'Application Support') : os.tmpdir());
 // tax = 1024 부서 계정 프로필. 예전 정남지 프로필(jaytax-erp-profile)은 더 쓰지 않는다.
 const PROFILE_DIR = path.join(BASE, `jaytax-erp-${profile === 'tax' ? 'tax1024' : profile}`);
 // 팀마다 폴더가 다르다. --out 으로 언제든 바꿀 수 있다.
+// Dropbox 위치: 윈도우 노트북 D:/Dropbox, 맥미니 ~/Library/CloudStorage/Dropbox (그 아래 경로는 같다)
+const DROPBOX = IS_MAC ? path.join(os.homedir(), 'Library', 'CloudStorage', 'Dropbox') : 'D:/Dropbox';
+const BIZ = path.join(DROPBOX, '4.영업관리', '5520_사업부관리');
 const OUT_BY_PROFILE = {
-  tax: 'D:/Dropbox/4.영업관리/5520_사업부관리/기장사업부/기장24팀ERP데이터',
-  tax1024: 'D:/Dropbox/4.영업관리/5520_사업부관리/기장사업부/기장24팀ERP데이터',
-  audit: 'D:/Dropbox/4.영업관리/5520_사업부관리/2본부5팀',
+  tax: path.join(BIZ, '기장사업부', '기장24팀ERP데이터'),
+  tax1024: path.join(BIZ, '기장사업부', '기장24팀ERP데이터'),
+  audit: path.join(BIZ, '2본부5팀'),
 };
 const OUT_DIR = arg('out') || process.env.ERP_OUT_DIR || OUT_BY_PROFILE[profile] || OUT_BY_PROFILE.tax;
 
