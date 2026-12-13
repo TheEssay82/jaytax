@@ -1,6 +1,6 @@
 // 앱의 매출유형 분류(src/lib/salesContractTaxonomy.ts)에서 맨 아래 단계(leaf)만 뽑아
 // lib/categories.ts 로 적는다. 규칙이 두 벌이 되지 않게 손으로 고치지 않는다.
-//   npm run gen   (connectors/ssong-mcp 에서 — 배포 때는 vercel-build 가 돌린다, 결과는 커밋하지 않음)
+//   npm run gen   (connectors/jaytax-mcp 에서 — 배포 때는 vercel-build 가 돌린다, 결과는 커밋하지 않음)
 import { writeFileSync } from 'node:fs';
 import { TAXONOMY, isLeaf, pathLabel, type TaxNode, type Team } from '../../../src/lib/salesContractTaxonomy.ts';
 

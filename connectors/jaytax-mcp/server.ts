@@ -17,4 +17,4 @@ createServer((req, res) => {
     catch { res.statusCode = 400; res.end('Bad JSON'); return; }
     void handleMcp(req, res, body);
   });
-}).listen(port, () => console.log(`ssong-mcp listening on :${port}`));
+}).listen(port, () => console.log(`jaytax-mcp listening on :${port}`));

@@ -27,7 +27,7 @@ export async function rpc<T = unknown>(name: SsongRpc, args: Record<string, unkn
       Authorization: `Bearer ${anon}`,
       'Content-Type': 'application/json',
       'x-ssong-key': env('SSONG_DB_KEY'),
-      'User-Agent': 'ssong-mcp/0.1',
+      'User-Agent': 'jaytax-mcp/0.1',
     },
     body: JSON.stringify(args),
   });

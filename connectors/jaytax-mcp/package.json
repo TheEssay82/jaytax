@@ -1,8 +1,8 @@
 {
-  "name": "jaytax-ssong-mcp",
+  "name": "jaytax-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "쏭비서 전용 JAYTAX 연결 — 매출계약·문서발송 결재 올리기와 꼭 필요한 조회만",
+  "description": "JAYTAX 외부 창구(MCP) — 결재 올리기와 꼭 필요한 조회만. 지금 쓰는 곳은 쏭비서",
   "type": "module",
   "engines": {
     "node": ">=20"
