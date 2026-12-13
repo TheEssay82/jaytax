@@ -39,7 +39,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright-core';
 
-const ERP = 'http://induk.ibcenter.kr';
+// 2026-12 확인: ERP 가 https 로 옮겼다. http 로 열면 https 로 넘겨 주지만, 로그인 뒤 크롬이 http 이동을
+// 막아(ERR_BLOCKED_BY_CLIENT) 첫 리포트가 깨지고 다음 화면은 「레코드가 없습니다」만 뜬다(2026-12-13 맥미니).
+const ERP = 'https://induk.ibcenter.kr';
 const NL = String.fromCharCode(10);
 
 const argv = process.argv.slice(2);
@@ -130,8 +132,26 @@ async function launch() {
     '  · CHROME_PATH 환경변수로 크롬 경로를 지정할 수 있습니다.'].join(NL));
 }
 
+/**
+ * 로그인이 끝났는지 — 비밀번호 칸이 사라진 것에 더해, 같은 쿠키로 리포트 화면 하나를 **탭을 건드리지 않고**
+ * 불러 보아 「로그인되지 않았습니다」가 안 오면 끝난 것으로 본다. 2차 인증은 로그인 화면 안에서 끝나므로
+ * 비밀번호 칸이 사라지면 대개 바로 인정된다(2026-12-13 기록). 로그인된 화면에도 password 칸 글자가 들어 있어
+ * 본문의 password 로는 판단하지 않는다.
+ */
+const PROBE = `${ERP}/apps/common/buperiodselect.jsp`;
+async function authed(page) {
+  if ((await page.locator('input[type="password"]').count().catch(() => 0)) > 0) return false;
+  try {
+    const r = await page.context().request.get(PROBE, { timeout: 60000 });
+    const body = await r.text();
+    // 로그인 전이면 200 으로 <script>alert('로그인되지 않았습니다.'); location.href='/'</script> 만 온다(151바이트)
+    const bounced = /로그인되지 않았/.test(body);
+    return r.ok() && !bounced;
+  } catch { return false; }
+}
+
 async function waitLogin(page) {
-  const done = async () => (await page.locator('input[type="password"]').count().catch(() => 0)) === 0;
+  const done = () => authed(page);
   if (await done()) return;
   console.log('');
   console.log(`  🔐 열린 크롬에서 직접 로그인해 주세요. 최대 5분 대기. [프로필 ${profile}]`);

@@ -1,6 +1,6 @@
 # 인덕 ERP 월별 자료 수집기
 
-인덕회계법인 ERP(IBCENTER, `http://induk.ibcenter.kr`)에서 **월 4종 세트**를 자동으로 받아 오는 스크립트입니다.
+인덕회계법인 ERP(IBCENTER, `https://induk.ibcenter.kr`)에서 **월 4종 세트**를 자동으로 받아 오는 스크립트입니다.
 지금은 개발·검증용이지만, 나중에 jaytax 안에서 버튼 하나로 돌리기 위한 **원형(prototype)** 이기도 합니다.
 
 ## 지금 누가 쓰나

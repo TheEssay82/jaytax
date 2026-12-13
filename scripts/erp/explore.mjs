@@ -15,7 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright-core';
 
-const ERP = 'http://induk.ibcenter.kr';
+const ERP = 'https://induk.ibcenter.kr';
 const PROFILE_DIR = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'jaytax-erp-profile');
 const OUT = path.join(process.cwd(), 'scripts', 'erp', '_explore.json');
 
