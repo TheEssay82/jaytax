@@ -21,6 +21,8 @@ import {
 } from '../../lib/confirmApi';
 import { FAX_STEPS, faxReady, faxNumberOf, defaultFaxCover, downloadFaxCover, type FaxCoverFields } from '../../lib/confirmFax';
 import TrackingLink from '../docsend/TrackingLink';
+import { Grid, GridExport, useGrid, type GridCol } from '../billing/grid';
+import { ColumnSettings } from '../clients/tableKit';
 import DateParts from '../common/DateParts';
 import { useAuth } from '../../context/AuthContext';
 
@@ -97,6 +99,53 @@ export default function ConfirmDispatchTab() {
     return summarize(all);
   }, [rows, items]);
 
+  // 거래처 한 줄 = 조회서 하나. 표는 Grid 한 부품으로 — 정렬·열 필터·열 숨김/순서·너비·복사(2026-12-13).
+  // 줄을 누르면 아래에 조회처별 발송 처리 상자가 펼쳐진다(부품의 detail).
+  type Row = { conf: Confirmation; its: ConfirmItem[]; p: ReturnType<typeof summarize>; stage: ReturnType<typeof sendStage> };
+  const perClient: Row[] = useMemo(() => rows.map((conf) => {
+    const its = items[conf.id] ?? [];
+    const p = summarize(its);
+    return { conf, its, p, stage: sendStage(p.sent, p.total) };
+  }), [rows, items]);
+  const sentDateOf = (x: Row) => (x.stage === '발송완료' && x.p.lastSentDate ? x.p.lastSentDate : x.p.firstSentDate ?? '');
+  const cols: GridCol<Row>[] = [
+    { key: 'open', label: '', width: 30, value: () => '', style: { textAlign: 'center' },
+      cell: (x) => <span style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)' }}>{openId === x.conf.id ? '▾' : '▸'}</span> },
+    { key: 'company', label: '거래처명', width: 200, value: (x) => x.conf.companyName,
+      cell: (x) => <b style={{ color: 'var(--navy)' }}>{x.conf.companyName}</b> },
+    { key: 'baseDate', label: '기준일', width: 100, value: (x) => x.conf.baseDate ?? '',
+      style: { textAlign: 'center' }, cell: (x) => x.conf.baseDate?.replace(/-/g, '.') },
+    { key: 'acct', label: '담당회계사', width: 92, value: (x) => x.conf.accountantName ?? '',
+      cell: (x) => x.conf.accountantName || <span style={{ color: 'var(--ink-4)' }}>—</span> },
+    { key: 'progress', label: '발송 진행', width: 160, num: true,
+      value: (x) => (x.p.total ? Math.round((x.p.sent / x.p.total) * 100) : 0),
+      cell: (x) => <Bar done={x.p.sent} total={x.p.total} color="#1E40AF" />,
+      foot: (rs) => {
+        const t = summarize(rs.flatMap((x) => x.its));
+        return <Bar done={t.sent} total={t.total} color="#1E40AF" />;
+      } },
+    { key: 'method', label: '전자 / 실물', width: 120, value: (x) => x.p.elecTotal - x.p.elecSent + x.p.postTotal - x.p.postSent,
+      style: { textAlign: 'center' },
+      cell: (x) => (
+        <>
+          <span style={{ color: '#1E40AF' }}>전자 {x.p.elecSent}/{x.p.elecTotal}</span>
+          <span style={{ color: 'var(--ink-4)' }}> · </span>
+          <span style={{ color: '#8a5a00' }}>실물 {x.p.postSent}/{x.p.postTotal}</span>
+        </>
+      ) },
+    { key: 'stage', label: '상태', width: 90, value: (x) => x.stage, opts: ['미발송', '발송중', '발송완료'],
+      style: { textAlign: 'center' },
+      cell: (x) => <span className="bdg" style={{ fontSize: 'var(--fs-0)', ...stageStyle(x.stage) }}>{x.stage}</span> },
+    { key: 'sentDate', label: '발송일', width: 100, value: sentDateOf, style: { textAlign: 'center' },
+      cell: (x) => (x.stage === '발송완료' && x.p.lastSentDate
+        ? x.p.lastSentDate.replace(/-/g, '.')
+        : x.p.firstSentDate
+          ? <span style={{ color: 'var(--ink-3)' }}>{x.p.firstSentDate.replace(/-/g, '.')}~</span>
+          : <span style={{ color: 'var(--ink-4)' }}>—</span>) },
+  ];
+  const grid = useGrid('confirm-dispatch', cols, perClient);
+  const tblH = Math.max(320, Math.round(window.innerHeight * 0.62));
+
   if (loading) {
     return (
       <div className="card">
@@ -127,64 +176,33 @@ export default function ConfirmDispatchTab() {
           발송 {totals.sent}/{totals.total}
         </span>
         <button className="btn-sm" style={{ fontSize: 'var(--fs-1)', padding: '2px 8px' }} onClick={() => void load()}>🔄 새로고침</button>
+        <GridExport grid={grid} name={`조회서발송_${year}`} onMessage={flash} />
+        <ColumnSettings cols={grid.ordered} view={grid.view} onMessage={flash} />
+        {grid.filterCount > 0 && (
+          <button className="btn-sm" onClick={grid.clearFilters}>열 필터 지우기 ({grid.filterCount})</button>
+        )}
       </div>
 
-      <div className="tbl-scroll">
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th style={{ width: 30 }}></th>
-              <th>거래처명</th>
-              <th style={{ width: 110, textAlign: 'center' }}>기준일</th>
-              <th style={{ width: 92 }}>담당회계사</th>
-              <th style={{ width: 150, textAlign: 'center' }}>발송 진행</th>
-              <th style={{ width: 108, textAlign: 'center' }}>전자 / 실물</th>
-              <th style={{ width: 96, textAlign: 'center' }}>상태</th>
-              <th style={{ width: 100, textAlign: 'center' }}>발송일</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
-              <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--ink-4)', padding: 24 }}>
-                {year}년에 등록된 조회서가 없습니다. ‘조회서등록’에서 먼저 등록하세요.
-              </td></tr>
-            )}
-            {rows.map((r) => {
-              const its = items[r.id] ?? [];
-              const p = summarize(its);
-              const stage = sendStage(p.sent, p.total);
-              const open = openId === r.id;
-              return (
-                <ClientRows
-                  key={r.id}
-                  conf={r}
-                  items={its}
-                  progress={p}
-                  stage={stage}
-                  open={open}
-                  busy={busy || readonly}
-                  onToggle={() => setOpenId(open ? null : r.id)}
-                  onRun={run}
-                />
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Grid grid={grid} rowKey={(x) => x.conf.id} maxHeight={tblH}
+        rowStyle={(x) => (openId === x.conf.id ? { background: '#EEF6FF' } : {})}
+        detail={{
+          isOpen: (x) => openId === x.conf.id,
+          onToggle: (x) => setOpenId(openId === x.conf.id ? null : x.conf.id),
+          render: (x) => <ClientDetail conf={x.conf} items={x.its} busy={busy || readonly} onRun={run} />,
+        }}
+        footerLabel={`거래처 ${grid.rowsView.length}곳`}
+        empty={`${year}년에 등록된 조회서가 없습니다. ‘조회서등록’에서 먼저 등록하세요.`} />
     </div>
   );
 }
 
-function ClientRows({
-  conf, items, progress: p, stage, open, busy, onToggle, onRun,
+/** 거래처를 펼쳤을 때 — 일괄 처리 바 + 조회처별 발송 처리 표. 표 부품이 줄 아래에 끼워 넣는다. */
+function ClientDetail({
+  conf, items, busy, onRun,
 }: {
   conf: Confirmation;
   items: ConfirmItem[];
-  progress: ReturnType<typeof summarize>;
-  stage: string;
-  open: boolean;
   busy: boolean;
-  onToggle: () => void;
   onRun: (job: () => Promise<void>, done?: string) => Promise<void>;
 }) {
   const [date, setDate] = useState(todayYmd());
@@ -192,41 +210,7 @@ function ClientRows({
   const unsentElecIds = items.filter((i) => !i.sent && i.isElectronic).map((i) => i.id);
 
   return (
-    <>
-      <tr style={open ? { background: '#EEF6FF' } : undefined}>
-        <td style={{ textAlign: 'center' }}>
-          <button className="btn-sm" style={{ fontSize: 'var(--fs-0)', padding: '1px 5px' }} onClick={onToggle} title="조회처 펼치기">
-            {open ? '▾' : '▸'}
-          </button>
-        </td>
-        <td style={{ fontSize: 'var(--fs-2)' }}>
-          <b style={{ color: 'var(--navy)', cursor: 'pointer' }} onClick={onToggle}>{conf.companyName}</b>
-        </td>
-        <td style={{ textAlign: 'center', fontSize: 'var(--fs-1)' }}>{conf.baseDate?.replace(/-/g, '.')}</td>
-        <td style={{ fontSize: 'var(--fs-2)' }}>{conf.accountantName || <span style={{ color: 'var(--ink-4)' }}>—</span>}</td>
-        <td>
-          <Bar done={p.sent} total={p.total} color="#1E40AF" />
-        </td>
-        <td style={{ textAlign: 'center', fontSize: 'var(--fs-1)' }}>
-          <span style={{ color: '#1E40AF' }}>전자 {p.elecSent}/{p.elecTotal}</span>
-          <span style={{ color: 'var(--ink-4)' }}> · </span>
-          <span style={{ color: '#8a5a00' }}>실물 {p.postSent}/{p.postTotal}</span>
-        </td>
-        <td style={{ textAlign: 'center' }}>
-          <span className="bdg" style={{ fontSize: 'var(--fs-0)', ...stageStyle(stage) }}>{stage}</span>
-        </td>
-        <td style={{ textAlign: 'center', fontSize: 'var(--fs-1)' }}>
-          {stage === '발송완료' && p.lastSentDate
-            ? p.lastSentDate.replace(/-/g, '.')
-            : p.firstSentDate
-              ? <span style={{ color: 'var(--ink-3)' }}>{p.firstSentDate.replace(/-/g, '.')}~</span>
-              : <span style={{ color: 'var(--ink-4)' }}>—</span>}
-        </td>
-      </tr>
-
-      {open && (
-        <tr>
-          <td colSpan={8} style={{ background: '#F7FAFF', padding: 10 }}>
+    <div style={{ background: '#F7FAFF', padding: 10 }}>
             {/* 일괄 처리 바 */}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
               <label style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -279,10 +263,7 @@ function ClientRows({
                 ))}
               </tbody>
             </table>
-          </td>
-        </tr>
-      )}
-    </>
+    </div>
   );
 }
 

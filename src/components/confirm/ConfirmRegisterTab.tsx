@@ -18,6 +18,8 @@ import {
   type Confirmation,
 } from '../../lib/confirmApi';
 import ConfirmItemsModal from './ConfirmItemsModal';
+import { Grid, GridExport, useGrid, type GridCol } from '../billing/grid';
+import { ColumnSettings } from '../clients/tableKit';
 import DateParts from '../common/DateParts';
 import { useAuth } from '../../context/AuthContext';
 
@@ -110,6 +112,44 @@ export default function ConfirmRegisterTab() {
     () => (filterYear === 'all' ? rows : rows.filter((r) => r.fiscalYear === filterYear)),
     [rows, filterYear],
   );
+
+  // 표는 Grid 한 부품으로 — 정렬·열 필터·열 숨김/순서·너비·복사가 함께 온다(2026-12-13).
+  // 「✏️」을 누르면 그 줄이 통째로 고치는 폼으로 바뀌고, 그동안 정렬·필터는 잠긴다.
+  const cols: GridCol<Confirmation>[] = [
+    { key: 'fy', label: '회계연도', width: 78, num: true, value: (r) => r.fiscalYear,
+      style: { textAlign: 'center' } },
+    { key: 'company', label: '거래처명', width: 220, value: (r) => r.companyName,
+      cell: (r) => <b style={{ color: 'var(--navy)' }}>{r.companyName}</b> },
+    { key: 'baseDate', label: '조회발송기준일', width: 116, value: (r) => r.baseDate ?? '',
+      style: { textAlign: 'center' }, cell: (r) => r.baseDate?.replace(/-/g, '.') },
+    { key: 'acct', label: '담당회계사', width: 100, value: (r) => r.accountantName ?? '',
+      cell: (r) => r.accountantName || <span style={{ color: 'var(--ink-4)' }}>—</span> },
+    { key: 'items', label: '조회처', width: 96, num: true, value: (r) => r.itemCount,
+      sum: (r) => r.itemCount, style: { textAlign: 'center' },
+      cell: (r) => (
+        <button className="btn-sm btn-sm-blue" style={{ fontSize: 'var(--fs-1)', padding: '2px 8px' }}
+          onClick={() => setItemsFor(r)} title="조회처(금융기관) 명세 입력·수정">
+          {r.itemCount > 0 ? `${r.itemCount}건 ✏️` : '＋ 입력'}
+        </button>
+      ) },
+    { key: 'status', label: '상태', width: 80, value: (r) => r.status, opts: ['작성중', '등록완료'],
+      style: { textAlign: 'center' },
+      cell: (r) => (
+        <span className="bdg" style={{
+          fontSize: 'var(--fs-0)',
+          ...(r.status === '등록완료' ? { background: '#D1FAE5', color: '#065F46' } : { background: '#FEF3C7', color: 'var(--warn)' }),
+        }}>{r.status}</span>
+      ) },
+    ...(readonly ? [] : [{ key: 'act', label: '관리', width: 84, value: () => '',
+      cell: (r: Confirmation) => (
+        <div style={{ display: 'flex', gap: 4 }}>
+          <button className="btn-sm btn-sm-blue" title="수정" onClick={() => setEditId(r.id)}>✏️</button>
+          <button className="btn-sm btn-sm-del" title="삭제" onClick={() => void handleDelete(r)}>🗑</button>
+        </div>
+      ) } as GridCol<Confirmation>]),
+  ];
+  const grid = useGrid('confirm-register', cols, view, undefined, editId !== null);
+  const tblH = Math.max(260, Math.round(window.innerHeight * 0.5));
 
   /** 이름만 입력하고 목록에서 안 고른 경우 — 이름이 딱 맞거나 후보가 하나뿐이면 그것으로 본다(사용자 2026-12-01 「+등록 반응이 없다」). */
   const bare = (s: string) => s.replace(/\s|주식회사|㈜|\(주\)|\(유\)|유한회사/g, '').toLowerCase();
@@ -261,77 +301,30 @@ export default function ConfirmRegisterTab() {
             <option key={y} value={y}>{y}년</option>
           ))}
         </select>
-        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{view.length}건</span>
+        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{grid.rowsView.length === view.length ? `${view.length}건` : `${grid.rowsView.length} / ${view.length}건`}</span>
         <button className="btn-sm" style={{ fontSize: 'var(--fs-1)', padding: '2px 8px' }} onClick={() => void load()}>🔄 새로고침</button>
+        <GridExport grid={grid} name="조회서등록" onMessage={flash} />
+        <ColumnSettings cols={grid.ordered} view={grid.view} onMessage={flash} />
+        {grid.filterCount > 0 && (
+          <button className="btn-sm" onClick={grid.clearFilters}>열 필터 지우기 ({grid.filterCount})</button>
+        )}
       </div>
 
-      <div className="tbl-scroll">
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th style={{ width: 78, textAlign: 'center' }}>회계연도</th>
-              <th>거래처명</th>
-              <th style={{ width: 116, textAlign: 'center' }}>조회발송기준일</th>
-              <th style={{ width: 100 }}>담당회계사</th>
-              <th style={{ width: 96, textAlign: 'center' }}>조회처</th>
-              <th style={{ width: 80, textAlign: 'center' }}>상태</th>
-              <th style={{ width: 120 }}>관리</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.length === 0 && (
-              <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--ink-4)', padding: 24 }}>등록된 조회서가 없습니다.</td></tr>
-            )}
-            {view.map((r) =>
-              editId === r.id ? (
-                <EditRow
-                  key={r.id}
-                  row={r}
-                  people={people}
-                  onCancel={() => setEditId(null)}
-                  onSaved={async () => { setEditId(null); await load(); flash('✅ 수정했습니다.'); }}
-                />
-              ) : (
-                <tr key={r.id}>
-                  <td style={{ textAlign: 'center', fontSize: 'var(--fs-2)' }}>{r.fiscalYear}</td>
-                  <td style={{ fontSize: 'var(--fs-2)' }}><b style={{ color: 'var(--navy)' }}>{r.companyName}</b></td>
-                  <td style={{ textAlign: 'center', fontSize: 'var(--fs-1)' }}>{r.baseDate?.replace(/-/g, '.')}</td>
-                  <td style={{ fontSize: 'var(--fs-2)' }}>{r.accountantName || <span style={{ color: 'var(--ink-4)' }}>—</span>}</td>
-                  <td style={{ textAlign: 'center' }}>
-                    <button
-                      className="btn-sm btn-sm-blue"
-                      style={{ fontSize: 'var(--fs-1)', padding: '2px 8px' }}
-                      onClick={() => setItemsFor(r)}
-                      title="조회처(금융기관) 명세 입력·수정"
-                    >
-                      {r.itemCount > 0 ? `${r.itemCount}건 ✏️` : '＋ 입력'}
-                    </button>
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <span
-                      className="bdg"
-                      style={{
-                        fontSize: 'var(--fs-0)',
-                        ...(r.status === '등록완료'
-                          ? { background: '#D1FAE5', color: '#065F46' }
-                          : { background: '#FEF3C7', color: 'var(--warn)' }),
-                      }}
-                    >
-                      {r.status}
-                    </span>
-                  </td>
-                  <td>
-                    {!readonly && <div style={{ display: 'flex', gap: 4 }}>
-                      <button className="btn-sm btn-sm-blue" title="수정" onClick={() => setEditId(r.id)}>✏️</button>
-                      <button className="btn-sm btn-sm-del" title="삭제" onClick={() => void handleDelete(r)}>🗑</button>
-                    </div>}
-                  </td>
-                </tr>
-              ),
-            )}
-          </tbody>
-        </table>
-      </div>
+      <Grid grid={grid} rowKey={(r) => r.id} maxHeight={tblH}
+        detail={{
+          isOpen: () => false,
+          render: () => null,
+          replace: (r) => (editId === r.id ? (
+            <EditRow
+              row={r}
+              people={people}
+              onCancel={() => setEditId(null)}
+              onSaved={async () => { setEditId(null); await load(); flash('✅ 수정했습니다.'); }}
+            />
+          ) : null),
+        }}
+        footerLabel={`${grid.rowsView.length}건`}
+        empty="등록된 조회서가 없습니다." />
 
       {itemsFor && (
         <ConfirmItemsModal
@@ -459,13 +452,18 @@ function EditRow({
     }
   }
 
+  // 표 부품이 이 줄 자리에 통째로 끼워 넣는다(colSpan 은 부품이 맞춤) — 그래서 tr 이 아니라 한 줄 폼이다.
   return (
-    <tr style={{ background: '#EEF6FF' }}>
-      <td style={{ textAlign: 'center', fontSize: 'var(--fs-2)' }}>{row.fiscalYear}</td>
-      <td style={{ fontSize: 'var(--fs-2)' }}>{row.companyName}</td>
-      <td><DateParts value={baseDate} onChange={(v) => setBaseDate(v)} style={{ width: '100%', fontSize: 'var(--fs-1)' }} /></td>
-      <td>
-        <select value={acctId} onChange={(e) => setAcctId(e.target.value)} style={{ width: '100%', fontSize: 'var(--fs-2)' }}>
+    <div style={{ background: '#EEF6FF', padding: '6px 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--fs-2)' }}>
+      <b style={{ color: 'var(--navy)' }}>{row.fiscalYear} · {row.companyName}</b>
+      <span style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>조회처 {row.itemCount}건</span>
+      <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>기준일</span>
+        <DateParts value={baseDate} onChange={(v) => setBaseDate(v)} style={{ fontSize: 'var(--fs-1)' }} />
+      </label>
+      <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>담당회계사</span>
+        <select value={acctId} onChange={(e) => setAcctId(e.target.value)} style={{ fontSize: 'var(--fs-2)' }}>
           <option value="">선택</option>
           {/* 지금 담당이 후보에 없으면(등급이 바뀐 사람 등) 그대로 보여 준다 — 빈칸으로 열려 지워지던 것 */}
           {row.accountantId && !people.some((p) => p.id === row.accountantId) && (
@@ -473,21 +471,19 @@ function EditRow({
           )}
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
-      </td>
-      <td style={{ textAlign: 'center', fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{row.itemCount}건</td>
-      <td>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: '100%', fontSize: 'var(--fs-1)' }}>
+      </label>
+      <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>상태</span>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ fontSize: 'var(--fs-1)' }}>
           <option value="작성중">작성중</option>
           <option value="등록완료">등록완료</option>
         </select>
-      </td>
-      <td>
-        <div style={{ display: 'flex', gap: 4 }}>
-          <button className="btn-sm btn-p" disabled={busy} onClick={() => void save()}>저장</button>
-          <button className="btn-sm" disabled={busy} onClick={onCancel}>취소</button>
-        </div>
-      </td>
-    </tr>
+      </label>
+      <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+        <button className="btn-sm btn-p" disabled={busy} onClick={() => void save()}>저장</button>
+        <button className="btn-sm" disabled={busy} onClick={onCancel}>취소</button>
+      </span>
+    </div>
   );
 }
 
