@@ -31,6 +31,19 @@ scripts/erp/month.sh 2026-08
 npx tsx scripts/erp/upload.ts --month 2026-08
 ```
 
+### 월 마감 반자동 (`month-remind.mjs`, 맥미니)
+
+맥미니가 **매일 10:00·15:00** 에 확인해, 매달 **12일부터** 지난달 미수금대장이 두 팀 다 JAYTAX 에 없으면
+화면에 「JAYTAX 월 마감」 창을 띄웁니다. **[지금 수집]** → 터미널에서 `month.sh` 가 돌고(로그인·2차 인증만 사람이),
+끝나면 JAYTAX 🔔 알림에 팀별 미수금 잔액을 남깁니다. **[내일 다시]** → 그날은 더 안 묻습니다. 앱으로 올린 달도 올라간 것으로 봅니다.
+
+```bash
+node scripts/erp/month-remind.mjs --install      # 예약 걸기(launchd, ~/Library/LaunchAgents/kr.jaytax.month-close.plist)
+node scripts/erp/month-remind.mjs --uninstall    # 예약 떼기
+node scripts/erp/month-remind.mjs --now --month 2026-12 --dry   # 창만 띄워 보기(알림·수집 없음)
+```
+시작일은 `MONTH_CLOSE_START_DAY`(기본 12). 기록은 `~/Library/Application Support/jaytax-erp-remind/remind.log`.
+
 ### JAYTAX 에 올리기 (`upload.ts`)
 
 받은 파일 셋을 **앱 화면과 같은 코드**(`src/lib/receiptApi`·`arLedgerApi`·`erpReconcileApi`)로 읽어 같은 표에 넣습니다.
@@ -137,6 +150,7 @@ Vercel 같은 서버리스에서는 못 돕니다. 실무적인 선택지:
 - `fetch.mjs` — 수집기 본체
 - `month.cmd` — 두 팀을 한 번에 받는 Windows 실행 파일
 - `month.sh` — 맥용 실행 파일(두 팀 받기 + JAYTAX 에 올리기)
+- `month-remind.mjs` — 월 마감 반자동(맥미니 예약이 묻고, 누르면 month.sh)
 - `upload.ts` — 받은 파일을 JAYTAX 에 올리기(`--dry` 비교만, `--fresh` 새 달처럼 시험)
 - `explore.mjs` — 화면 구조 탐색기(자동화 코드를 짤 때 쓴 조사 도구)
 - `_explore.json` — 탐색 결과(gitignore)
