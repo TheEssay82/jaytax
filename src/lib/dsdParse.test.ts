@@ -124,3 +124,19 @@ test('회사 이름은 감사의견 문장에서 — 문서 정보에 남은 옛
   assert.ok(bareName(auditeeName(PEF)).includes(bareName('오큘러스제1호')));
   assert.equal(auditeeName(XML), '');
 });
+
+// PEF·SPC 는 「(단위:천원)」을 표지판 표가 아니라 **표 안 첫 줄**에 둔다(오큘러스 FY24·25 업무위탁·유가증권).
+const unitTable = (lead: string) => `<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><SECTION-2><TITLE ATOC="Y">주석</TITLE>
+<P>1. 일반사항</P><P>${lead}</P>
+<P>2. 업무위탁</P>
+<TABLE><TBODY><TR><TD COLSPAN="3">(단위:천원)</TD></TR>
+<TR><TD>구분</TD><TD>당기</TD><TD>전기</TD></TR>
+<TR><TD>수탁수수료</TD><TD>11,023</TD><TD>10,542</TD></TR></TBODY></TABLE>
+</SECTION-2></DOCUMENT>`;
+
+test('표 안 첫 줄 단위 — PEF·SPC 보고서만 읽는다(일반회사는 ② 를 이미 만든 건이 있어 그대로)', () => {
+  const unitOf = (xml: string) => parseNoteBlocks(xml).find((n) => n.title === '업무위탁')!.blocks.find((b) => b.kind === 'table')!.unit;
+  assert.equal(unitOf(unitTable('당사는 기관전용 사모집합투자기구입니다.')), '천원');
+  assert.equal(unitOf(unitTable('당사는 1990년에 설립되었습니다.')), undefined);
+});

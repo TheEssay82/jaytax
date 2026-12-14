@@ -38,26 +38,43 @@ const DIFF = /차이/;
 const SKIP_NOTE = /현금흐름|약정|우발|담보|보증|보험/;
 const sq = (s: string) => s.replace(/\s+/g, '');
 
-/** 정산표에서 짝 후보를 모은다. prevYear = 작년(이월 정산표의 전기 열 해). */
-export function wtbSources(book: SheetData[], prevYear: number | null): WtbSource[] {
+/**
+ * 정산표에서 짝 후보를 모은다. prevYear = 작년(이월 정산표의 전기 열 해).
+ * fund — PEF·SPC 보고서(notePef.isFundPlans)일 때만 켜는 읽기(「제 4(당) 기」 머리·두 칸 금액·본문 아래 손계산 빼기).
+ * 일반회사 정산표에 켜면 후보가 늘고 줄어 연결이 바뀐다(아비즈 −54 · 헬릭스 −43, 2026-12-15 실측) — 넓히려면 그때 회사별로 다시 잴 것.
+ */
+export function wtbSources(book: SheetData[], prevYear: number | null, opts: { fund?: boolean } = {}): WtbSource[] {
+  const fund = opts.fund === true;
   const out: WtbSource[] = [];
   for (const sh of book) {
     const cell = (c: number, r: number) => sh.cells.get(`${colName(c)}${r}`);
     if (/^보고서/.test(sh.name)) {
       const terms = new Map<number, number>(); let hr = 0;
       for (const [ref, c] of sh.cells) {
-        const m = /^\s*(?:제\s*)?(\d{1,3})\s*기\s*$/.exec(c.text ?? '');
+        const m = (fund ? /^\s*(?:제\s*)?(\d{1,3})\s*(?:\(\s*[당전]\s*\))?\s*기\s*$/ : /^\s*(?:제\s*)?(\d{1,3})\s*기\s*$/).exec(c.text ?? ''); // 「11기」 · PEF 「제 4(당) 기」
         if (m) { terms.set(Number(m[1]), colNum(/^[A-Z]+/.exec(ref)![0])); hr = Math.max(hr, Number(/\d+$/.exec(ref)![0])); }
       }
       if (terms.size < 2) continue;
       const cur = Math.max(...terms.keys()); const cc = terms.get(cur)!, pc = terms.get(cur - 1);
       if (pc == null) continue;
       const pl = /PL|손익/.test(sh.name);
+      // 머리글 한 칸이 금액 두 칸을 덮는 모양(PEF 「제 4(당) 기 | (빈칸) | 제 3(전) 기」 — 세부 과목 B열, 소계·총계 C열).
+      // 당기 머리가 전기 머리 왼쪽에 붙어 있고 사이가 비었으면 그 폭만큼 같은 거리로 짝짓는다.
+      const width = fund && pc > cc && ![...terms.values()].some((x) => x > cc && x < pc) ? Math.min(pc - cc, 2) : 1;
+      const labOf = (r: number) => Array.from({ length: Math.min(pc, cc) - 1 }, (_, i) => cell(i + 1, r)?.text ?? '').join(' ').replace(/\s+/g, ' ').trim();
+      // 재무제표 본문은 과목 이름이 빈 줄에서 끝난다 — 그 아래는 검증(true)·손계산 칸이다
+      // (PEF 보고서BS 아래 이익잉여금 맞추기·기준가격, 보고서PL 아래 가중평균좌수 계산).
+      let end = Infinity;
+      if (fund) for (const [ref, c] of sh.cells) {
+        const r = Number(/\d+$/.exec(ref)![0]);
+        if (r > hr && r < end && !labOf(r) && (c.num != null || /^(true|false)$/i.test(c.text ?? ''))) end = r;
+      }
       for (const [ref, c] of sh.cells) {
         const r = Number(/\d+$/.exec(ref)![0]);
-        if (colNum(/^[A-Z]+/.exec(ref)![0]) !== pc || r <= hr || !c.num) continue;
-        const lab = Array.from({ length: Math.min(pc, cc) - 1 }, (_, k) => cell(k + 1, r)?.text ?? '').join(' ').replace(/\s+/g, ' ').trim();
-        out.push({ v: c.num, f: `${q(sh.name)}!${colName(cc)}${r}`, what: `${sh.name} ${lab}`.trim(), rep: true, pl });
+        const k = colNum(/^[A-Z]+/.exec(ref)![0]) - pc;
+        if (k < 0 || k >= width || r <= hr || r >= end || !c.num) continue;
+        const lab = labOf(r);
+        out.push({ v: c.num, f: `${q(sh.name)}!${colName(cc + k)}${r}`, what: `${sh.name} ${lab}`.trim(), rep: true, pl });
       }
       continue;
     }
@@ -179,11 +196,40 @@ export function linkHalfToWtb(rolled: SheetPlan[], plain: SheetPlan[], src: Half
   return { plans, links, ambiguous };
 }
 
+/** 과목 이름만 — 번호·괄호 꼬리·띄어쓰기를 뗀다(「V.당기순이익(손실)」 → 「당기순이익」). */
+const bare = (t: string) => sq(t).replace(/^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+|[IVX]+|\d+|\(\d+\))[.)]?/, '').replace(/\(.*?\)$/, '');
+
+/**
+ * 같은 금액 줄이 여럿일 때 하나로 좁힌다 — 좁히지 못하면 그대로 돌려준다(→ 비워 둔다).
+ *   ① 주석 줄 이름과 과목 이름이 같은 것(「당기순이익」 ↔ 「V.당기순이익(손실)」 — 법인세차감전순이익과 금액이 같다).
+ *   ② 같은 시트의 바로 위아래 줄 — 과목이 하나뿐인 소계와 그 과목(「I.원본」·「원본」). 어느 쪽이든 같은 값이다.
+ */
+function settle(xs: WtbSource[], label: string): WtbSource[] {
+  if (xs.length < 2) return xs;
+  const L = bare(label);
+  if (L.length >= 2) {
+    const named = xs.filter((x) => bare(x.what.replace(/^\S+\s*/, '')) === L);
+    if (named.length === 1) return named;
+  }
+  // 보고서 시트의 「Ⅰ.원본 / 원본」 — 과목 하나뿐인 묶음의 소계와 그 과목. 묶음(소계) 쪽을 고른다.
+  const HEAD = /^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+|[IVX]+)\.|^\(\d+\)/;
+  if (xs.length === 2 && xs.every((x) => x.rep)) {
+    const at = xs.map((x) => /^(.*)!([A-Z]+)(\d+)$/.exec(x.f));
+    if (at[0] && at[1] && at[0][1] === at[1][1]) {
+      const [u, d] = Number(at[0][3]) < Number(at[1][3]) ? [0, 1] : [1, 0];
+      const name = (x: WtbSource) => sq(x.what.replace(/^\S+\s*/, ''));
+      const gap = Number(at[d]![3]) - Number(at[u]![3]);
+      if (gap >= 1 && gap <= 3 && HEAD.test(name(xs[u])) && !HEAD.test(name(xs[d]))) return [xs[u]];
+    }
+  }
+  return xs;
+}
+
 /**
  * rolled = 이월한 배치(노란 칸이 당기), plain = 이월하지 않은 배치(같은 자리에 작년 값). 자리는 둘이 같다(noteLink 참고).
  * 이미 수식이 든 노란 칸(표준주석엑셀에서 이어받은 것)은 건드리지 않는다.
  */
-export function linkToWtb(rolled: SheetPlan[], plain: SheetPlan[], src: WtbSource[]):
+export function linkToWtb(rolled: SheetPlan[], plain: SheetPlan[], src: WtbSource[], opts: { fund?: boolean } = {}):
   { plans: SheetPlan[]; links: WtbLink[]; ambiguous: number } {
   const links: WtbLink[] = []; let ambiguous = 0;
   const plans = rolled.map((p, i) => {
@@ -206,7 +252,7 @@ export function linkToWtb(rolled: SheetPlan[], plain: SheetPlan[], src: WtbSourc
       const hit = src.filter((s) => (!flow || s.pl) && Math.round(Math.abs(s.v) / k) * k === Math.abs(v));
       const uniq = (xs: WtbSource[]) => [...new Map(xs.map((x) => [x.f, x])).values()];
       const rep = uniq(hit.filter((s) => s.rep));
-      const pick = rep.length ? rep : uniq(hit);
+      const pick = opts.fund ? settle(rep.length ? rep : uniq(hit), lab) : (rep.length ? rep : uniq(hit));
       if (pick.length !== 1) { if (pick.length > 1) ambiguous++; return c; }
       const s = pick[0];
       const f = Math.sign(s.v) === Math.sign(v) ? s.f : `-(${s.f})`;

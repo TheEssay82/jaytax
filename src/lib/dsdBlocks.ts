@@ -272,7 +272,7 @@ export function unitMark(rows: TableCell[][]): string | null {
  *
  * 주석이 바뀌면 초기화한다 — 앞 주석의 단위가 뒤로 새면 ③ 대조에서 천 배가 어긋난다.
  */
-function markUnits(notes: NoteBlocks[]): void {
+function markUnits(notes: NoteBlocks[], innerUnits = false): void {
   for (const n of notes) {
     let cur: string | undefined;
     let per: '당기' | '전기' | undefined;
@@ -295,6 +295,12 @@ function markUnits(notes: NoteBlocks[]): void {
         b.isUnitMark = true;
         continue;
       }
+      // PEF·SPC 보고서는 표지판을 따로 두지 않고 **표 안 첫 줄**에 「(단위:천원)」을 넣는다(오큘러스 FY24·25).
+      // 그 줄도 단위로 읽는다 — 못 읽으면 천원 표를 원으로 보고 ② 정산표 연결·③ 대조가 천 배 어긋난다.
+      // ⚠️ PEF·SPC 보고서에만 — 일반회사(더그림 11번·휴식 유형자산)에도 같은 모양이 있지만, 이미 ② 엑셀을 만든 건이
+      //    있어 규칙을 바꾸면 ④ 가 어긋난다(②③④ 같은 규칙). 일반회사는 다음 해 첫 ② 때 함께 넓힐 것(backlog).
+      const inner = innerUnits && b.rows.length > 1 ? unitMark([b.rows[0]]) : null;
+      if (inner) cur = inner;
       if (cur) b.unit = cur;
       // **기간 표지판은 바로 다음 표 하나만 거느린다.** 뒤따르는 표는 남남이다 —
       // 명진 12. 특수관계자는 「<전기>」 뒤에 자금거래·채권채무·담보제공 표가 줄줄이 오는데
@@ -305,6 +311,15 @@ function markUnits(notes: NoteBlocks[]): void {
       if (pt) { b.markText = pt; perText = pt; }
     }
   }
+}
+
+/**
+ * PEF(기관전용 사모집합투자기구·사모투자전문회사)·SPC(투자목적회사) 감사보고서인가 — 주석 1번 일반사항에 적혀 있다.
+ * 이런 보고서만 표 안 첫 줄의 「(단위:천원)」을 단위로 읽는다(markUnits).
+ */
+export const FUND_RE = /사모집합투자기구|사모투자전문회사|투자목적회사|사모투자\s*합자회사/;
+export function isFundReport(xml: string): boolean {
+  return FUND_RE.test(notesSection(xml ?? ''));
 }
 
 /** 어느 구간에 속하는지 — 표/행의 범위를 찾는다. */
@@ -471,6 +486,6 @@ export function parseNoteBlocks(xml: string): NoteBlocks[] {
   });
   flushTable();
 
-  markUnits(notes);
+  markUnits(notes, isFundReport(s));
   return notes;
 }

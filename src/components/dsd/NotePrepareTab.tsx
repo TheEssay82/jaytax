@@ -19,6 +19,7 @@ import {
 } from '../../lib/notePick';
 import { findLinks, layoutTieSheet } from '../../lib/noteLink';
 import { inheritFormulas } from '../../lib/noteInherit';
+import { pefFormulas, isFundPlans } from '../../lib/notePef';
 import { injectSheets } from '../../lib/xlsxInject';
 import { readWorkbook, sheetNames, type SheetData } from '../../lib/xlsxRead';
 import { removeSheets } from '../../lib/xlsxTransplant';
@@ -174,15 +175,23 @@ export default function NotePrepareTab(
 
       // 당기 칸을 정산표에 미리 연결 — 작년 금액이 같은 정산표 줄의 당기 칸(noteWtbLink). 이어받은 수식이 있으면 그대로 둔다.
       let linked = 0, ambiguous = 0;
+      // PEF·SPC 보고서 — 정산표 보고서BS·PL 읽기와 같은 금액 줄 고르기를 그 모양에 맞춘다(notePef·noteWtbLink).
+      const fund = isFundPlans(plans);
       const extra: ReturnType<typeof linkListSheet>[] = [];
       // 다른 회사 틀은 잇지 않는다 — 짝을 찾을 열쇠(작년 값)가 다른 회사 숫자다.
       if (roll && link && !borrow && !keep && kept.length) {
         // 반기 틀은 열쇠 칸(전기말·전반기 값)으로 정산표 줄을 찾는다 — 올해 반기 값은 중간 정산표에 없다.
         const r = half != null
           ? linkHalfToWtb(plans, planNotes(p, false, spare, layout), wtbHalfSources(kept, half))
-          : linkToWtb(plans, planNotes(p, false, spare, layout), wtbSources(kept, eng.fy - 1));
+          : linkToWtb(plans, planNotes(p, false, spare, layout), wtbSources(kept, eng.fy - 1, { fund }), { fund });
         plans = r.plans; linked = r.links.length; ambiguous = r.ambiguous;
         if (r.links.length) extra.push(linkListSheet(r.links));
+      }
+      // PEF·SPC — 기준가격·좌당순이익·처분계산서·약정금비율을 셈으로(notePef). 이월할 때만 — 사전작성본·다른 회사 틀은 그대로.
+      let pef = 0;
+      if (roll && !borrow && !keep && half == null && fund) {
+        const r = pefFormulas(plans);
+        plans = r.plans; pef = r.filled;
       }
 
       const index = layoutIndex(p.map(({ title }, i) => ({
@@ -211,6 +220,7 @@ export default function NotePrepareTab(
           ? ` ${linked}칸은 반기 보고서의 전기말·전반기 금액이 같은 정산표 줄에 미리 연결했습니다(파란 칸 — 「정산표연결」 시트에 목록).`
           : ` 당기 칸 ${linked}개는 작년 금액이 같은 정산표 줄에 미리 연결했습니다(파란 칸 — 「정산표연결」 시트에 목록).`)
           + (ambiguous ? ` ${ambiguous}칸은 같은 금액 줄이 여럿이라 비워 두었습니다.` : '') : '')
+        + (pef ? ` PEF 계산 칸 ${pef}개(기준가격·좌당순이익·처분계산서·약정금비율)에 수식을 넣었습니다 — 흰 칸, 정산표에 이은 칸으로 셈합니다.` : '')
         + (dropped.length ? ` 정산표에서 ${dropped.join(' · ')} 시트를 뺐습니다.` : '')
         + (links.length ? ` 맞아야 하는 숫자 짝 ${links.length}개를 「대사표」 시트에 걸어 두었습니다.` : '')
         + (fresh.length ? ` 그 가운데 ${fresh.length}개는 작년 보고서에 없어 빈 서식으로 두었습니다 — ${fresh.join(' · ')}` : ''));
