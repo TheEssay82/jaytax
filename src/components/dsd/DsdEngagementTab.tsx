@@ -18,8 +18,8 @@ import { useAuth } from '../../context/AuthContext';
 import { listBizEntities, type BizEntityFull } from '../../lib/bizRegistryApi';
 import {
   listEngagements, updateEngagement, deleteEngagement,
-  listNotes, replaceNotes, listAuditEntityIds, setDemo,
-  type Engagement, type NoteRow, type Basis, type SheetLayout,
+  listNotes, replaceNotes, listAuditEntityIds, setDemo, listDsdFacets,
+  type Engagement, type DsdFacetOf, type NoteRow, type Basis, type SheetLayout,
 } from '../../lib/dsdApi';
 import { getNoteBook, type NoteBook } from '../../lib/dsdBookApi';
 import { LAYOUT_LABEL } from '../../lib/notePick';
@@ -46,6 +46,17 @@ const TABS: TabDef[] = [
   { key: '3', no: '③', label: '검증', when: '기말감사', needsDsd: true },
   { key: '4', no: '④', label: 'DSD 완성', when: '보고서', needsDsd: true },
 ];
+
+// 목록 거르기 — 감사 구분 세 묶음 · 담당 네 사람(사용자 2026-12-14).
+//   구분: 공시대상(상장+외감) / 임의감사 / PEF·SPC. 모르는 건(계약·일정 없음)은 외감처럼 공시대상으로.
+//   담당: 계약 책임회계사. 「법인(지정)」은 지정, 넷 밖은 「기타」(있을 때만 보인다).
+type KindGroup = '공시' | '임의' | 'PAPER';
+const KIND_GROUPS: { key: KindGroup; label: string }[] = [
+  { key: '공시', label: '공시대상(상장+외감)' }, { key: '임의', label: '임의감사' }, { key: 'PAPER', label: 'PEF·SPC' },
+];
+const CPAS = ['정우철', '조현규', '김준성', '지정'] as const;
+const kindGroupOf = (k: string | null): KindGroup => (k === '임의' ? '임의' : k === 'PEF' || k === 'SPC' ? 'PAPER' : '공시');
+const cpaGroupOf = (c: string | null): string => (!c ? '기타' : c === '법인(지정)' || c.includes('지정') ? '지정' : (CPAS as readonly string[]).includes(c) ? c : '기타');
 
 const STATUS_TONE: Record<string, { bg: string; ink: string }> = {
   미할당: { bg: '#EEF0F3', ink: 'var(--ink-3)' },
@@ -76,6 +87,9 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
   const [at, setAt] = useState('1');
   const [listOpen, setListOpen] = useState(true);
   const [progFilter, setProgFilter] = useState<DsdProgressKey | null>(null);
+  const [kindFilter, setKindFilter] = useState<KindGroup | null>(null);
+  const [cpaFilter, setCpaFilter] = useState<string | null>(null);
+  const [facetOf, setFacetOf] = useState<DsdFacetOf | null>(null);
   // 작년 감사보고서와 「채워 넣은 엑셀」은 **탭들이 함께 쓴다** — 같은 파일을 세 번 고르지 않는다.
   const dsdFile = useDsdFile();
   const [filled, setFilled] = useState<Filled | null>(null);
@@ -102,6 +116,8 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
         isExternal ? Promise.resolve(new Set<string>()) : listAuditEntityIds(),
       ]);
       setEngs(list);
+      // 구분·담당은 거르기에만 쓴다 — 못 읽어도(외부인·체험) 목록은 그대로.
+      if (!isExternal) void listDsdFacets([...new Set(list.map((e) => e.fy))]).then((f) => setFacetOf(() => f)).catch(() => setFacetOf(null));
       setEnts(es);
       setAuditIds(aud);
       // 다른 화면(📒 정산표 관리)에서 「주석·DSD 관리로」를 누르고 오면 그 회사를 골라 둔다.
@@ -209,9 +225,26 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
 
   if (loading) return <div className="card">불러오는 중…</div>;
 
+  const facet = (e: Engagement) => {
+    const f = facetOf?.(e.fy, e.entityId) ?? { kind: null, cpa: null };
+    return { kind: f.kind, cpa: f.cpa, kg: kindGroupOf(f.kind), cg: cpaGroupOf(f.cpa) };
+  };
+  // 세 거르기는 함께 건다. 칩마다 숫자는 「나머지 둘을 건 상태에서」 센다.
+  const passKind = (e: Engagement) => !kindFilter || facet(e).kg === kindFilter;
+  const passCpa = (e: Engagement) => !cpaFilter || facet(e).cg === cpaFilter;
+  const passProg = (e: Engagement) => !progFilter || progOf(e) === progFilter;
   const counts = new Map<DsdProgressKey, number>();
-  for (const e of inYear) { const k = progOf(e); counts.set(k, (counts.get(k) ?? 0) + 1); }
-  const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : inYear.filter((e) => !progFilter || progOf(e) === progFilter);
+  for (const e of inYear) if (passKind(e) && passCpa(e)) { const k = progOf(e); counts.set(k, (counts.get(k) ?? 0) + 1); }
+  const kindCounts = new Map<KindGroup, number>();
+  const cpaCounts = new Map<string, number>();
+  for (const e of inYear) {
+    const f = facet(e);
+    if (passCpa(e) && passProg(e)) kindCounts.set(f.kg, (kindCounts.get(f.kg) ?? 0) + 1);
+    if (passKind(e) && passProg(e)) cpaCounts.set(f.cg, (cpaCounts.get(f.cg) ?? 0) + 1);
+  }
+  const cpaKeys = [...CPAS, ...(cpaCounts.get('기타') ? ['기타'] : [])];
+  const baseN = inYear.filter((e) => passKind(e) && passCpa(e)).length;
+  const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : inYear.filter((e) => passKind(e) && passCpa(e) && passProg(e));
   const chip = (on: boolean, n: number) => ({
     display: 'inline-flex', alignItems: 'center', gap: 5, cursor: n ? 'pointer' : 'default', fontFamily: 'inherit', fontSize: 'var(--fs-1)',
     border: `1px solid ${on ? 'var(--navy)' : 'var(--rule)'}`, background: on ? 'var(--navy-bg)' : '#fff', color: 'var(--ink-2)',
@@ -253,7 +286,7 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 9 }}>
           <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', letterSpacing: '.04em' }}>사업연도</span>
           {years.map((y) => (
-            <button key={y} onClick={() => { setFyAt(y); setListOpen(true); setProgFilter(null); }} style={{
+            <button key={y} onClick={() => { setFyAt(y); setListOpen(true); setProgFilter(null); setKindFilter(null); setCpaFilter(null); }} style={{
               cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)',
               border: `1px solid ${y === fy ? 'var(--navy)' : 'var(--rule)'}`, background: y === fy ? 'var(--navy)' : '#fff',
               color: y === fy ? '#fff' : 'var(--ink-2)', fontWeight: y === fy ? 700 : 400, borderRadius: 999, padding: '3px 11px',
@@ -263,8 +296,36 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
         {engs.length === 0 && <Empty text="아직 없습니다. 「새 건 만들기」로 시작하세요." />}
         {inYear.length > 0 && (
           <>
+            {facetOf && (
+              <>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+                  <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', width: 34 }}>구분</span>
+                  <button style={chip(!kindFilter, 1)} onClick={() => { setKindFilter(null); setListOpen(true); }}>전체</button>
+                  {KIND_GROUPS.map(({ key, label }) => {
+                    const n = kindCounts.get(key) ?? 0;
+                    return (
+                      <button key={key} style={chip(kindFilter === key, n)} disabled={!n && kindFilter !== key}
+                        title={`${label}만 보기 — 다시 누르면 전체`}
+                        onClick={() => { setKindFilter(kindFilter === key ? null : key); setListOpen(true); }}>{label} {n}</button>
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+                  <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', width: 34 }}>담당</span>
+                  <button style={chip(!cpaFilter, 1)} onClick={() => { setCpaFilter(null); setListOpen(true); }}>전체</button>
+                  {cpaKeys.map((c) => {
+                    const n = cpaCounts.get(c) ?? 0;
+                    return (
+                      <button key={c} style={chip(cpaFilter === c, n)} disabled={!n && cpaFilter !== c}
+                        title={c === '지정' ? '지정감사(담당 「법인(지정)」)만 보기' : c === '기타' ? '계약 담당이 없거나 넷 밖인 건' : `${c} 회계사 담당만 보기`}
+                        onClick={() => { setCpaFilter(cpaFilter === c ? null : c); setListOpen(true); }}>{c} {n}</button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-              <button style={chip(!progFilter, inYear.length)} onClick={() => { setProgFilter(null); setListOpen(true); }}>전체 {inYear.length}</button>
+              <button style={chip(!progFilter, baseN)} onClick={() => { setProgFilter(null); setListOpen(true); }}>전체 {baseN}</button>
               {(Object.keys(DSD_PROGRESS) as DsdProgressKey[]).map((k) => (
                 <button key={k} style={chip(progFilter === k, counts.get(k) ?? 0)} disabled={!counts.get(k)}
                   title={`${DSD_PROGRESS[k].label}인 회사만 보기 — 다시 누르면 전체`}
@@ -294,6 +355,7 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
                       <span style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--navy)' }}>{e.entityName}</span>
                       <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>
                         {e.scope} · {e.moneyUnit}{cnt.on ? ` · 주석 ${cnt.on}` : ''}
+                        {facetOf && (() => { const f = facet(e); return ` · ${f.kind === 'PEF' || f.kind === 'SPC' ? f.kind : f.kind ?? '외감'} · ${f.cg === '기타' ? (f.cpa ?? '담당 없음') : f.cg}`; })()}
                       </span>
                       {e.isDemo && <span style={{ marginLeft: 6, fontSize: 'var(--fs-0)', fontWeight: 700, color: 'var(--warn)' }}>시연용</span>}
                     </span>

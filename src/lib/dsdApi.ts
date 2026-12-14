@@ -6,6 +6,8 @@ import { supabase } from './supabase';
 import { renumber, cloneForNextYear, type Basis, type NoteRow } from './dsdNotes';
 import type { SheetLayout } from './notePick';
 import { removeNoteBookOf } from './dsdBookApi';
+import { listAuditKinds } from './gwpQcApi';
+import type { AuditKind } from './auditKind';
 
 export type { Basis, NoteRow, NoteSource, NoteStatus } from './dsdNotes';
 export type { SheetLayout } from './notePick';
@@ -116,6 +118,38 @@ export async function listAuditEntityIds(): Promise<Set<string>> {
     .eq('category_code', 'AUD.AUDIT');
   if (error) throw error;
   return new Set(((data ?? []) as { entity_id: string }[]).map((r) => r.entity_id));
+}
+
+/**
+ * 목록 거르기용 — 회사별 감사 구분(상장·외감·임의·PEF·SPC)과 책임회계사(계약 cpa).
+ * 구분은 감사 진행 현황과 같은 순서(그 줄에 적은 것 → 기말감사일정·계약 비고 → 다음 해 → 앞 해),
+ * 담당은 그해 계약 → 다음 해 계약. 못 읽는 계정(외부인·체험)은 빈 표 — 화면이 거르기 줄을 숨긴다.
+ */
+export type DsdFacetOf = (fy: number, entityId: string) => { kind: AuditKind | null; cpa: string | null };
+export async function listDsdFacets(fys: number[]): Promise<DsdFacetOf> {
+  if (!fys.length) return () => ({ kind: null, cpa: null });
+  const all = [...new Set(fys.flatMap((y) => [y - 1, y, y + 1]))];
+  const [kinds, con, prog] = await Promise.all([
+    listAuditKinds(all).catch(() => new Map<string, AuditKind>()),
+    supabase.from('biz_sales_contract').select('entity_id, cpa, fiscal_year').eq('category_code', 'AUD.AUDIT').in('fiscal_year', all),
+    supabase.from('audit_progress').select('entity_id, fiscal_year, kind').in('fiscal_year', fys),
+  ]);
+  const cpa = new Map<string, string>();
+  for (const c of (con.error ? [] : con.data ?? []) as { entity_id: string; cpa: string | null; fiscal_year: number }[]) {
+    const k = `${c.fiscal_year}:${c.entity_id}`;
+    if (c.cpa && !cpa.has(k)) cpa.set(k, c.cpa);
+  }
+  const own = new Map<string, AuditKind>();
+  for (const r of (prog.error ? [] : prog.data ?? []) as { entity_id: string; fiscal_year: number; kind: string | null }[]) {
+    if (r.kind) own.set(`${r.fiscal_year}:${r.entity_id}`, r.kind as AuditKind);
+  }
+  return (y, id) => {
+    const at = (n: number) => `${n}:${id}`;
+    return {
+      kind: own.get(at(y)) ?? kinds.get(at(y)) ?? kinds.get(at(y + 1)) ?? kinds.get(at(y - 1)) ?? null,
+      cpa: cpa.get(at(y)) ?? cpa.get(at(y + 1)) ?? null,
+    };
+  };
 }
 
 /**
