@@ -202,3 +202,24 @@ test('더존 재무상태표(더그림 2026-09) — 같은 이름 감가상각�
   assert.equal(netIncomeOf(p), 130);
   assert.equal(netIncomeOf(p.filter((x) => !x.subtotal)), 130);   // 순이익 줄이 없으면 더하되 기말재고는 뺀다
 });
+
+test('Dart_BS — 머리 날짜·기수 올리기, 전기 칸 = 작년 당기 칸(세원특수금속 2026-12-14)', async () => {
+  const { rollDartSheet } = await import('./wtbRoll');
+  const c = (r: string, inner: string) => `<c r="${r}"${inner}`;
+  const s = (r: string, t: string) => c(r, ` t="inlineStr"><is><t>${t}</t></is></c>`);
+  const xml = `<worksheet><sheetData>`
+    + `<row r="1">${s('C1', '2025.12.31')}${s('E1', '2024.12.31')}${s('J1', '제 24(당) 기')}${s('L1', '제 23(전) 기')}</row>`
+    + `<row r="5">${s('B5', '당기제품제조원가')}${c('C5', '><f>SUMIF(WBS!$B$3:$B$113,A5,WBS!$W$3:$W$113)</f><v>1</v></c>')}${c('E5', '><f>SUMIF(WBS!$B$3:$B$113,A5,WBS!$S$3:$S$113)</f><v>2</v></c>')}${c('J5', '><f>C5</f><v>1</v></c>')}${s('L5', '3,952,782,223 ')}</row>`
+    + `<row r="6">${c('K6', '><f>K5+J5</f><v>1</v></c>')}${s('M6', '27,383,510,315 ')}</row>`
+    + `<row r="7">${s('L7', '1,561,350')}</row>`
+    + `</sheetData></worksheet>`;
+  const r = rollDartSheet(xml, null, '2025-12-31', '2026-10-31', new Map([['WBS', ['W', 'S']]]));
+  assert.match(r.xml, /<t[^>]*>2026\.10\.31<\/t>/);
+  assert.match(r.xml, /<t[^>]*>2025\.12\.31<\/t>/);
+  assert.match(r.xml, /<t[^>]*>제 25\(당\) 기<\/t>/);
+  assert.match(r.xml, /<t[^>]*>제 24\(전\) 기<\/t>/);
+  assert.match(r.xml, /<c r="L5"[^>]*><f>E5<\/f>/);          // 당기 =C5 → 전기 =E5
+  assert.match(r.xml, /<c r="M6"[^>]*><f>M5\+L5<\/f>/);      // 오른쪽 묶음 안 합계 식은 열만 옮김
+  assert.doesNotMatch(r.xml, /1,561,350/);                   // 당기가 빈 줄의 두 해 전 숫자는 지운다
+  assert.match(r.xml, /<c r="E5"[^>]*><f>SUMIF\(WBS!\$B\$3:\$B\$113,A5,WBS!\$S\$3/); // 이미 식인 전기 칸은 그대로
+});

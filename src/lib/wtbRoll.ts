@@ -754,6 +754,13 @@ export function rollWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Uint8
 
   // ⑥-2 보고서·WCF 전기 열의 값 칸 — 같은 줄 당기 열이 WBS·WPL 수정후 열을 가리키면, 전기 열은 새 전기 열을 가리키게(제이 보고서BS D19 「0」).
   const adjToPrior = new Map(tables.map((t) => [t.L.sheet, [colName(t.L.adj + 1), colName(t.L.cur)] as [string, string]]));
+
+  // ⑥-1 Dart_BS · Dart_PL(세원특수금속 — 보고서BS·PL 과 같은 것, 2026-12-14) — 머리 날짜·기수, 전기 묶음 = 작년 당기 묶음.
+  for (const e of entries()) {
+    if (!/^Dart_?(BS|PL)/i.test(e.name)) continue;
+    const r = rollDartSheet(dec(files[e.part]), sharedStrings(files), o.prevEnd, o.closing, adjToPrior);
+    if (r.n) { files[e.part] = enc(r.xml); report.notes.push(`${e.name}: 머리 날짜·기수를 올해로, 전기 칸 ${r.n}개를 작년 당기 칸으로 바꿨습니다.`); }
+  }
   for (const e of entries()) {
     if (!/^보고서|^WCF/.test(e.name)) continue;
     const r = fillPriorLinks(dec(files[e.part]), sharedStrings(files), adjToPrior);
@@ -1079,6 +1086,75 @@ function cellText(xml: string, ref: string, sstr: string[] | null): string {
   if (t === 'inlineStr') return [...body.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => unescXml(x[1])).join('');
   if (t === 'str') return unescXml(/<v>([\s\S]*?)<\/v>/.exec(body)?.[1] ?? '');
   return '';
+}
+
+/**
+ * Dart_BS · Dart_PL(세원특수금속) — 한 시트에 당기·전기 묶음이 둘 있다.
+ *   왼쪽: C·D 「2025.12.31」(=SUMIF WBS 수정후) · E·F 「2024.12.31」(=SUMIF WBS 전기) — 글자 날짜.
+ *   오른쪽(DART 붙여 넣은 표): J·K 「제 24(당) 기」(=C5 링크) · L·M 「제 23(전) 기」(DART 에서 붙인 글자 금액).
+ * 머리(1~8행): 글자 날짜 작년 결산일 → 올해 기준일, 그 전해 결산일 → 작년 결산일, 기수 +1((당)·(전) 모양 그대로).
+ * 전기 칸 = **작년 당기 칸**: 당기 칸이 식이면 같은 시트 당기 열 → 전기 열(C→E, J→L), WBS·WPL 수정후 열 → 새 전기 열로 옮긴 식,
+ *   값이면 그 값, 비었으면 비운다(두 해 전 숫자가 남지 않게). 전기 칸이 이미 식이면(왼쪽 E·F) 그대로 둔다.
+ */
+export function rollDartSheet(xml0: string, sstr: string[] | null, prevEndIso: string, closingIso: string, adjToPrior: Map<string, [string, string]>): { xml: string; n: number } {
+  // 공유 수식을 풀어야 J8 「=C9」 같은 칸이 식으로 읽힌다(안 풀면 값으로 보여 전기 칸에 숫자가 박힌다).
+  const xml = unshareFormulas(xml0);
+  const sh = readSheetXml(xml);
+  const prevOldIso = `${Number(prevEndIso.slice(0, 4)) - 1}${prevEndIso.slice(4)}`;
+  const dateRe = /((?:19|20)\d{2})([.\-/])(\d{1,2})\2(\d{1,2})/;
+  const isoOf = (m: RegExpExecArray) => `${m[1]}-${m[3].padStart(2, '0')}-${m[4].padStart(2, '0')}`;
+  const edits: CellEdit[] = [];
+  // 머리 — 줄마다 날짜·기수 칸을 모아, 왼쪽부터 (당기, 전기) 짝.
+  const pairs: [number, number][] = [];
+  let headLast = 0;
+  for (let r = 1; r <= 8; r++) {
+    const hits: { c: number; k: number }[] = [];
+    const rowEdits: CellEdit[] = [];
+    for (let c = 1; c <= 30; c++) {
+      const ref = `${colName(c)}${r}`;
+      if (sh.get(ref)?.formula) continue;
+      const t = cellText(xml, ref, sstr);
+      const m = dateRe.exec(t);
+      if (m) {
+        const iso = isoOf(m);
+        const to = iso === prevEndIso ? closingIso : iso === prevOldIso ? prevEndIso : null;
+        if (to) rowEdits.push({ ref, text: t.replace(m[0], `${to.slice(0, 4)}${m[2]}${to.slice(5, 7)}${m[2]}${to.slice(8)}`) });
+        hits.push({ c, k: Number(iso.replace(/-/g, '')) });
+        continue;
+      }
+      const tm = termOf(t);
+      if (tm != null && /기/.test(t)) { rowEdits.push({ ref, text: reTerm(t, tm + 1, /\(\s*전\s*\)/.test(t)) }); hits.push({ c, k: tm }); }
+    }
+    const before = pairs.length;
+    for (let i = 0; i + 1 < hits.length; i++) if (hits[i].k > hits[i + 1].k) { pairs.push([hits[i].c, hits[i + 1].c]); headLast = Math.max(headLast, r); i++; }
+    if (pairs.length > before) edits.push(...rowEdits);   // 짝이 나온 줄만 머리(본문 과목 글자는 건드리지 않는다)
+  }
+  if (!pairs.length) return { xml: xml0, n: 0 };
+  // 당기 열 → 전기 열(묶음 너비만큼 — C·D → E·F, J·K → L·M)
+  const toPrior = new Map<string, string>();
+  for (const [a, b] of pairs) for (let c = a; c < b; c++) toPrior.set(colName(c), colName(c + (b - a)));
+  const mapF = (f: string) => mapRefs(f, (sname, ref) => {
+    const m = sname ? adjToPrior.get(sname) : undefined;
+    return ref.replace(/(\$?)([A-Z]{1,3})(?=\$?\d|:|$)/g, (x, d: string, c: string) => (sname ? (m && c === m[0] ? `${d}${m[1]}` : x) : toPrior.has(c) ? `${d}${toPrior.get(c)}` : x));
+  });
+  let n = 0;
+  const maxRow = Math.max(0, ...[...sh.keys()].map(rowOf));
+  for (const [cur, pri] of toPrior) for (let r = headLast + 1; r <= maxRow; r++) {
+    const p = sh.get(`${pri}${r}`), c = sh.get(`${cur}${r}`);
+    if (p?.formula) continue;
+    const ref = `${pri}${r}`;
+    if (c?.formula) edits.push({ ref, formula: mapF(c.formula) });
+    else if (c?.num != null) edits.push({ ref, num: c.num });
+    else {
+      const ct = cellText(xml, `${cur}${r}`, sstr);
+      const amt = (t: string) => !!t.trim() && /^[\s\d,.()\-]+$/.test(t);
+      if (amt(ct)) edits.push({ ref, text: ct });
+      else if (!ct.trim() && p && (p.num != null || amt(cellText(xml, ref, sstr)))) edits.push({ ref, clear: true });
+      else continue;
+    }
+    n++;
+  }
+  return { xml: edits.length ? setCells(xml, edits) : xml, n };
 }
 
 /** 머리(1~8행) — 날짜 일련번호를 map 대로, 「10기」·「제 10 기」를 한 해 앞으로. */

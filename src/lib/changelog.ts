@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.131.2',
+    date: '2026-12-14',
+    title: '📒 정산표 이월 — Dart_BS · Dart_PL 도 올해로',
+    highlights: [
+      '보고서BS·PL 을 「Dart_BS」「Dart_PL」 이라는 이름으로 둔 정산표도 이월 때 머리 날짜(2025.12.31 → 기준일)·기수(제 24(당) 기 → 제 25(당) 기)를 올립니다.',
+      'DART 를 붙여 넣은 전기 칸(글자 금액)은 작년 당기 칸으로 바뀝니다 — 당기가 =C5 링크면 전기는 =E5, 당기가 빈 줄의 두 해 전 숫자는 지웁니다.',
+    ],
+  },
+  {
     version: '3.131.1',
     date: '2026-12-14',
     title: '📒 정산표 이월 — 제조원가 「기초·기말재공품재고액(순액)」 식 줄을 짝으로 묻지 않기',
