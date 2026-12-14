@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { contentsOf } from '../../lib/dsdWrite';
 import { borrowSource } from '../../lib/dsdBorrow';
 import { auditeeName, companyName } from '../../lib/dsdParse';
-import { PLACEHOLDER, guessKind, partyCandidates, sanitizeDsd, type TemplateKind, type AuditType } from '../../lib/dsdTemplate';
+import { PLACEHOLDER, guessKind, partyCandidates, sanitizeDsd, repairTemplate, type TemplateKind, type AuditType } from '../../lib/dsdTemplate';
 import { listTemplates, saveTemplate, deleteTemplate, templateBytes, type DsdTemplate } from '../../lib/dsdTemplateApi';
 import { download } from './dsdUi';
 import type { LoadedDsd, BorrowState } from './DsdShell';
@@ -30,7 +30,7 @@ export function TemplatePick(
   async function pick(t: DsdTemplate) {
     setMsg('');
     try {
-      const bytes = await templateBytes(t);
+      const bytes = repairTemplate(await templateBytes(t));   // 예전 틀의 머리 숫자(서식 버전 0.0 등) 되살리기 — 편집기 읽기 전용 막기
       await take(new File([bytes as BlobPart], t.fileName || `${t.title}.dsd`));
       setBorrow({ on: true, names: t.placeholder });
       setList(null);

@@ -111,6 +111,21 @@ export interface SanitizeResult {
 const letter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : `Z${i - 25}`);
 
 export function sanitizeXml(xml: string, o: SanitizeOpts): SanitizeResult {
+  // **문서 머리(DOCUMENT-HEADER)는 숫자를 건드리지 않는다** — 서식 버전 「6.0」·감사인 고유번호를 0 으로 바꿨더니
+  // 편집기가 읽기 전용으로 열었다(NH이니어스현대 사전작성본, 사용자 2026-12-15). 머리에서는 회사 이름만 지우고
+  // 틀 회사의 법인등록번호는 비운다.
+  const cut = xml.indexOf('</DOCUMENT-HEADER>');
+  if (cut > 0) {
+    const names = [...new Set(o.names.map((x) => x.trim()).filter((x) => x.length >= 2))].sort((a, b) => b.length - a.length);
+    const head = mapText(xml.slice(0, cut), (t) => { let u = t; for (const n of names) u = u.split(n).join(PLACEHOLDER); return u; })
+      .replace(/(<EXTRACTION ACODE="CRP_RGS_NO"[^>]*>)[^<]*(<\/EXTRACTION>)/, '$1$2');
+    const body = sanitizeBody(xml.slice(cut), o);
+    return { ...body, xml: head + body.xml };
+  }
+  return sanitizeBody(xml, o);
+}
+
+function sanitizeBody(xml: string, o: SanitizeOpts): SanitizeResult {
   const names = [...new Set(o.names.map((s) => s.trim()).filter((s) => s.length >= 2))].sort((a, b) => b.length - a.length);
   const parties = [...new Set(o.parties.map((s) => s.trim()).filter((s) => s.length >= 2))];
   const partyMap: [string, string][] = parties.map((p, i) => [p, `${letter(i)}사`]);
@@ -135,7 +150,43 @@ export function sanitizeXml(xml: string, o: SanitizeOpts): SanitizeResult {
 
 /** meta.xml 의 회사 이름(regname) — 복사해 만든 파일이면 엉뚱한 회사가 남아 있다 */
 function sanitizeMeta(meta: string): string {
-  return meta.replace(/(regname=")[^"]*(")/i, `$1${PLACEHOLDER}$2`).replace(/(regcik=")[^"]*(")/i, '$100000000$2');
+  // 비워 둔다 — 새로 만든 문서와 같은 모양(「00000000」·「○○○」 은 편집기에 엉뚱한 회사로 보인다)
+  return meta.replace(/(regname=")[^"]*(")/i, '$1$2').replace(/(regcik=")[^"]*(")/i, '$1$2');
+}
+
+/** 편집기가 쓰는 ZIP 항목 속성 — 편집기로 저장한 원본이 모두 이 값이다(dsdWrite.zipMeta). */
+const DSD_ATTRS = 0x81B40020;
+/** 우리 법인의 DART 감사인 고유번호 — 우리가 낸 감사보고서 머리 「AUDIT_CIK」 에 모두 이 값 */
+export const FIRM_AUDIT_CIK = '00260277';
+
+/** 지운 결과를 편집기가 여는 모양으로 묶는다 — 항목 속성은 원본 편집기 값으로. */
+function packDsd(files: Record<string, Uint8Array>): Uint8Array {
+  const packed: Record<string, [Uint8Array, { level: 6; attrs: number; os: number }]> = {};
+  for (const [name, b] of Object.entries(files)) packed[name] = [b, { level: 6, attrs: DSD_ATTRS, os: 0 }];
+  return zipSync(packed);
+}
+
+/**
+ * **이미 올린 틀 고치기** — v3.134~3.136.1 에 만든 틀은 문서 머리 숫자까지 0 으로 바뀌어(서식 버전 「0.0」·감사인 「00000000」)
+ * 편집기가 읽기 전용으로 연다. 「표준 틀에서 고르기」로 내려받을 때 되살린다 — 서버의 틀은 다시 올리지 않아도 된다.
+ * 고칠 것이 없으면 들어온 바이트를 그대로 돌려준다.
+ */
+export function repairTemplate(src: Uint8Array): Uint8Array {
+  const files = unzipSync(src);
+  const body = files['contents.xml'];
+  if (!body) return src;
+  const xml = strFromU8(body);
+  const fixed = xml
+    // 서식 버전 — 감사보고서(00760)의 2022-10-27 서식은 6.0
+    .replace(/(<FORMULA-VERSION ADATE="20221027">)0\.0(<\/FORMULA-VERSION>)/, (m, a: string, b: string) => (/<DOCUMENT-NAME ACODE="00760"/.test(xml) ? `${a}6.0${b}` : m))
+    .replace(/(<EXTRACTION ACODE="AUDIT_CIK"[^>]*>)0{8}(<\/EXTRACTION>)/, `$1${FIRM_AUDIT_CIK}$2`)
+    .replace(/(<EXTRACTION ACODE="CRP_RGS_NO"[^>]*>)0+(<\/EXTRACTION>)/, '$1$2');
+  const meta = files['meta.xml'] ? strFromU8(files['meta.xml']) : '';
+  const metaFixed = meta.replace(/regcik="0{8}"/i, 'regcik=""').replace(new RegExp(`regname="${PLACEHOLDER}"`), 'regname=""');
+  if (fixed === xml && metaFixed === meta) return src;
+  files['contents.xml'] = strToU8(fixed);
+  if (files['meta.xml']) files['meta.xml'] = strToU8(metaFixed);
+  return packDsd(files);
 }
 
 /** .dsd 바이트 → 지운 .dsd 바이트 */
@@ -145,7 +196,5 @@ export function sanitizeDsd(src: Uint8Array, o: SanitizeOpts): { bytes: Uint8Arr
   const r = sanitizeXml(strFromU8(body), o);
   const files = unzipSync(buildDsd(src, r.xml));
   if (files['meta.xml']) files['meta.xml'] = strToU8(sanitizeMeta(strFromU8(files['meta.xml'])));
-  const packed: Record<string, [Uint8Array, { level: 6 }]> = {};
-  for (const [name, b] of Object.entries(files)) packed[name] = [b, { level: 6 }];
-  return { bytes: zipSync(packed), named: r.named, zeroed: r.zeroed, partyMap: r.partyMap };
+  return { bytes: packDsd(files), named: r.named, zeroed: r.zeroed, partyMap: r.partyMap };
 }
