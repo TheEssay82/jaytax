@@ -1,4 +1,4 @@
-// PEF·SPC 표준 보고서 틀 — 이름·주소·금액 지우기(dsdTemplate)
+// PEF·유한회사 표준 보고서 틀 — 이름·주소·금액 지우기(dsdTemplate)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
@@ -47,5 +47,5 @@ test('sanitizeDsd — meta.xml 의 회사 이름도 지운다 · 종류는 합�
   assert.ok(strFromU8(f['meta.xml']).includes(`regname="${PLACEHOLDER}"`));
   assert.ok(!strFromU8(f['contents.xml']).includes('오큘러스제1호'));
   assert.equal(guessKind('오큘러스제1호사모투자 합자회사'), 'PEF');
-  assert.equal(guessKind('이니어스인프라하유한회사'), 'SPC');
+  assert.equal(guessKind('이니어스인프라하유한회사'), '유한회사');
 });

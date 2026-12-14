@@ -1,24 +1,31 @@
-// ① 작년 보고서 칸 — PEF·SPC **표준 보고서 틀**(0235 · dsdTemplate).
+// ① 작년 보고서 칸 — PEF·유한회사 × 계속·초도감사 **표준 보고서 틀**(0235·0236 · dsdTemplate).
 //   고르기: 서버의 비운 틀을 내려 「다른 회사 보고서를 틀로」 켠 채로 연다(초도감사 — NH이니어스현대 FY2026).
 //   만들기: 지금 고른 작년 보고서에서 이름·주소·금액을 **브라우저에서** 지우고 그 결과만 올린다.
 import { useState } from 'react';
 import { contentsOf } from '../../lib/dsdWrite';
 import { borrowSource } from '../../lib/dsdBorrow';
 import { auditeeName, companyName } from '../../lib/dsdParse';
-import { PLACEHOLDER, guessKind, partyCandidates, sanitizeDsd, type TemplateKind } from '../../lib/dsdTemplate';
+import { PLACEHOLDER, guessKind, partyCandidates, sanitizeDsd, type TemplateKind, type AuditType } from '../../lib/dsdTemplate';
 import { listTemplates, saveTemplate, deleteTemplate, templateBytes, type DsdTemplate } from '../../lib/dsdTemplateApi';
 import { download } from './dsdUi';
 import type { LoadedDsd, BorrowState } from './DsdShell';
 
 /** 「표준 틀에서 고르기」 — 파일이 없을 때 파일 고르기 옆에 */
 export function TemplatePick(
-  { take, setBorrow }: { take: (f: File | undefined) => Promise<void>; setBorrow: (p: Partial<BorrowState>) => void },
+  { take, setBorrow, first }: {
+    take: (f: File | undefined) => Promise<void>; setBorrow: (p: Partial<BorrowState>) => void;
+    /** 작업 건이 제1기(신설)면 초도감사 틀을 앞에 */ first?: boolean;
+  },
 ) {
   const [list, setList] = useState<DsdTemplate[] | null>(null);
   const [msg, setMsg] = useState('');
   async function open() {
     setMsg('');
-    try { setList(await listTemplates()); } catch (e) { setMsg(e instanceof Error ? e.message : '틀 목록을 읽지 못했습니다.'); }
+    try {
+      const all = await listTemplates();
+      const want: AuditType = first ? '초도' : '계속';
+      setList([...all.filter((t) => t.auditType === want), ...all.filter((t) => t.auditType !== want)]);
+    } catch (e) { setMsg(e instanceof Error ? e.message : '틀 목록을 읽지 못했습니다.'); }
   }
   async function pick(t: DsdTemplate) {
     setMsg('');
@@ -32,14 +39,14 @@ export function TemplatePick(
   return (
     <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
       {list == null
-        ? <button className="btn-sm" onClick={() => void open()} title="초도감사 — 작년 보고서가 없는 PEF·SPC">표준 틀에서 고르기</button>
+        ? <button className="btn-sm" onClick={() => void open()} title="작년 보고서가 없는 PEF·유한회사 — 계속감사·초도감사 틀">표준 틀에서 고르기</button>
         : list.length === 0
           ? <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>저장된 표준 틀이 없습니다. <button className="btn-sm" onClick={() => setList(null)}>닫기</button></span>
           : (
             <>
               {list.map((t) => (
                 <button key={t.id} className="btn-sm btn-sm-navy" onClick={() => void pick(t)} title={`${t.baseNote} · 주석 ${t.noteCount}개`}>
-                  {t.kind} · {t.title}
+                  {t.kind} · {t.auditType}감사 · {t.title}
                 </button>
               ))}
               <button className="btn-sm" onClick={() => setList(null)}>닫기</button>
@@ -54,6 +61,7 @@ export function TemplatePick(
 export function TemplateMake({ dsd }: { dsd: LoadedDsd }) {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<TemplateKind>('PEF');
+  const [audit, setAudit] = useState<AuditType>('계속');
   const [title, setTitle] = useState('');
   const [names, setNames] = useState('');
   const [parties, setParties] = useState('');
@@ -68,7 +76,7 @@ export function TemplateMake({ dsd }: { dsd: LoadedDsd }) {
       const ns = [...new Set([...borrowSource(xml).names, companyName(xml)].filter(Boolean))];
       const k = guessKind(auditeeName(xml));
       setKind(k);
-      setTitle(`${k} 표준 틀`);
+      setTitle(`${k} 계속감사 표준 틀`);
       setNames(ns.join(', '));
       setParties(partyCandidates(xml, ns).join(', '));
       setSaved(await listTemplates().catch(() => []));
@@ -92,7 +100,7 @@ export function TemplateMake({ dsd }: { dsd: LoadedDsd }) {
     try {
       const r = make();
       const t = await saveTemplate({
-        kind, title: title.trim(), placeholder: PLACEHOLDER, noteCount: dsd.blocks.length, bytes: r.bytes,
+        kind, auditType: audit, title: title.trim(), placeholder: PLACEHOLDER, noteCount: dsd.blocks.length, bytes: r.bytes,
         baseNote: `${dsd.company || dsd.name}${dsd.docFy ? ` FY${dsd.docFy}` : ''} 바탕`,
       });
       setSaved((s) => [t, ...s]);
@@ -109,7 +117,7 @@ export function TemplateMake({ dsd }: { dsd: LoadedDsd }) {
   if (!open) {
     return (
       <div style={{ marginTop: 6 }}>
-        <button className="btn-sm" onClick={() => void start()} title="PEF·SPC — 이름·금액을 지운 틀을 서버에 둡니다">이 파일로 표준 틀 만들기</button>
+        <button className="btn-sm" onClick={() => void start()} title="PEF·유한회사 — 이름·금액을 지운 틀을 서버에 둡니다">이 파일로 표준 틀 만들기</button>
         {msg && <span style={{ marginLeft: 8, fontSize: 'var(--fs-1)', color: msg.ok ? 'var(--good)' : 'var(--bad)' }}>{msg.text}</span>}
       </div>
     );
@@ -119,10 +127,13 @@ export function TemplateMake({ dsd }: { dsd: LoadedDsd }) {
     <div style={{ marginTop: 8, padding: '9px 11px', borderRadius: 'var(--r-sm)', background: '#fff', border: '1px solid var(--rule)', fontSize: 'var(--fs-2)', display: 'grid', gap: 7 }}>
       <b style={{ color: 'var(--navy)' }}>표준 틀 만들기 — 이 파일에서 이름·주소·금액을 지우고, 지운 것만 서버에 둡니다</b>
       <div style={row}>
-        <span>종류 · 이름</span>
+        <span>종류 · 감사 · 이름</span>
         <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <select className="btn-sm" value={kind} onChange={(e) => setKind(e.target.value as TemplateKind)}>
-            <option value="PEF">PEF</option><option value="SPC">SPC</option>
+          <select className="btn-sm" value={kind} onChange={(e) => { const k = e.target.value as TemplateKind; setKind(k); setTitle((t) => t.replace(/^(PEF|유한회사)/, k)); }}>
+            <option value="PEF">PEF</option><option value="유한회사">유한회사</option>
+          </select>
+          <select className="btn-sm" value={audit} onChange={(e) => { const a = e.target.value as AuditType; setAudit(a); setTitle((t) => t.replace(/(계속|초도)감사/, `${a}감사`)); }}>
+            <option value="계속">계속감사</option><option value="초도">초도감사</option>
           </select>
           <input className="btn-sm" style={{ width: 240 }} value={title} onChange={(e) => setTitle(e.target.value)} />
         </span>
@@ -152,7 +163,7 @@ export function TemplateMake({ dsd }: { dsd: LoadedDsd }) {
           저장된 틀:{' '}
           {saved.map((t) => (
             <span key={t.id} style={{ marginRight: 10 }}>
-              {t.kind} · {t.title} <span style={{ color: 'var(--ink-3)' }}>({t.baseNote})</span>{' '}
+              {t.kind} · {t.auditType}감사 · {t.title} <span style={{ color: 'var(--ink-3)' }}>({t.baseNote})</span>{' '}
               <button className="btn-sm btn-sm-del" onClick={() => void remove(t)}>지우기</button>
             </span>
           ))}

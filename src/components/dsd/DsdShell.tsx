@@ -159,7 +159,7 @@ export function Note({ tone, children }: { tone: 'good' | 'bad'; children: React
 /** ① 의 감사보고서 올리기 — 보통 **작년** 것. ②③④ 가 함께 쓴다. */
 export function DsdBar(
   { dsd, err, take, clear, setHalf, setBorrow, setKeep, takePrior, expect, fy, term, coach, tplPick = false, tplMake = false }: ReturnType<typeof useDsdFile> & {
-    /** PEF·SPC 표준 틀에서 고르기(초도감사) — 체험 계정은 끈다(저장소를 못 읽는다) */ tplPick?: boolean;
+    /** PEF·유한회사 표준 틀에서 고르기 — 체험 계정은 끈다(저장소를 못 읽는다) */ tplPick?: boolean;
     /** 이 파일로 표준 틀 만들기 — 쓰기 권한 */ tplMake?: boolean;
     expect?: string;
     /** 작업 건의 사업연도 — 반기 틀이 몇 년 기말로 바뀌는지 보여 준다 */ fy?: number;
@@ -191,7 +191,7 @@ export function DsdBar(
           </>
         ) : (
           <>
-            {tplPick && <TemplatePick take={take} setBorrow={setBorrow} />}
+            {tplPick && <TemplatePick take={take} setBorrow={setBorrow} first={term === 1} />}
             <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>
               ②③④ 가 모두 이 파일을 틀로 씁니다. 서버에 올리지 않고, 창을 닫으면 지워집니다.
             </span>
