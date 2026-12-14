@@ -17,7 +17,7 @@ import { readWorkbook } from '../../lib/xlsxRead';
 import { writeNotes, buildDsd, contentsOf } from '../../lib/dsdWrite';
 import { rollStatements } from '../../lib/dsdRoll';
 import { halfStatements } from '../../lib/dsdHalf';
-import { borrowStatements, type BorrowOpts } from '../../lib/dsdBorrow';
+import { borrowStatements, markPlaceholders, type BorrowOpts } from '../../lib/dsdBorrow';
 import type { Engagement, NoteRow } from '../../lib/dsdApi';
 import { registerNoteBook, type NoteBook } from '../../lib/dsdBookApi';
 import { StepHead, Opt, type LoadedDsd, type NoteFrom } from './DsdShell';
@@ -97,7 +97,7 @@ export default function NoteDsdCard(
         return;
       }
 
-      download(buildDsd(dsd.bytes, r.xml),
+      download(buildDsd(dsd.bytes, borrow ? markPlaceholders(r.xml) : r.xml),
         `감사보고서_${safeName(eng.entityName)}_FY${eng.fy}.DSD`, 'application/octet-stream');
       // **행을 짓거나 없앴으면 반드시 말해 준다.** 사람이 첫 열을 잘못 지워 줄이 사라지는
       // 일을 막을 유일한 방법이다 — 무엇이 없어졌는지 눈으로 보고 알아채야 한다.

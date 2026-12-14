@@ -20,6 +20,28 @@ export interface BorrowOpts {
   /** 기수 차이 */ dt: number;
   /** 틀의 회사 이름(바꿀 것) — 「더그림엔터테인먼트」 */ names: string[];
   /** 이 회사 이름 — 「태양빛」 */ to: string;
+  /**
+   * 이 건의 회계기간 시작일(YYYY-MM-DD) — 신설 회사의 제1기는 1월 1일에 시작하지 않는다.
+   * 틀의 「…01월 01일부터」·「….01.01(당기초)」·PERIODFROM 을 이 날로(NH이니어스현대 2026-10-01, 사용자 2026-12-15).
+   */
+  from?: string | null;
+}
+
+/** 기간 시작일이 1월 1일이 아닐 때만 [월, 일] */
+function startMd(o: BorrowOpts): [number, number] | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(o.from ?? '');
+  if (!m || Number(m[1]) !== o.fy) return null;
+  const mo = Number(m[2]), d = Number(m[3]);
+  return mo === 1 && d === 1 ? null : [mo, d];
+}
+
+/** 이 해 1월 1일(「2026년 01월 01일」·「2026.1.01」·「2026-01-01」) → 기간 시작일. 자릿수(01·1) 모양은 둔다. */
+function applyStart(t: string, o: BorrowOpts): string {
+  const md = startMd(o);
+  if (!md) return t;
+  const pad = (orig: string, n: number) => (orig.length >= 2 ? String(n).padStart(2, '0') : String(n));
+  return t.replace(new RegExp(`(${o.fy})(\\s*[년.\\-/]\\s*)(0?1)(\\s*[월.\\-/]\\s*)(0?1)(?!\\d)`, 'g'),
+    (_m, y: string, a: string, mo: string, b: string, d: string) => `${y}${a}${pad(mo, md[0])}${b}${pad(d, md[1])}`);
 }
 
 const TERM = /(제\s*)(\d{1,3})(\s*(?:\([당전]\))?\s*기)/g;
@@ -55,10 +77,10 @@ export function borrowText(text: string, o: BorrowOpts, longDates = false): stri
   // 연도 한 칸(「2022」) — 뒤에 「년」이 없어 아래 규칙이 못 잡는다
   if (/^\s*(?:19|20)\d{2}\s*$/.test(t)) return t.replace(/(?:19|20)\d{2}/, (y) => String(Number(y) + o.dy));
   if (isTidyB(t)) {
-    return t.replace(TERM, (_m, h: string, n: string, tail: string) => `${h}${Number(n) + o.dt}${tail}`)
-      .replace(YEARISH, (y) => String(Number(y) + o.dy));
+    return applyStart(t.replace(TERM, (_m, h: string, n: string, tail: string) => `${h}${Number(n) + o.dt}${tail}`)
+      .replace(YEARISH, (y) => String(Number(y) + o.dy)), o);
   }
-  return longDates ? t.replace(YMD, (_m, y: string, rest: string) => `${Number(y) + o.dy}${rest}`) : t;
+  return longDates ? applyStart(t.replace(YMD, (_m, y: string, rest: string) => `${Number(y) + o.dy}${rest}`), o) : t;
 }
 
 /** 틀의 해·기수·회사 이름을 읽는다. 회사 이름은 「주식회사 X(이하 "회사")」에서. */
@@ -129,7 +151,7 @@ export function borrowStatements(
     const next = plain && AMOUNT.test(plain) && !/^(19|20)\d{2}$/.test(plain) ? '' : noteInline ? borrowNames(sl.raw, o) : borrowText(sl.raw, o, true);
     if (next === sl.raw) return;
     edits.push({ start: sl.start, end: sl.end, raw: next });
-    const tag = bumpTag(s, sl.start, o.dy, mark);
+    const tag = bumpTag(s, sl.start, o, mark);
     if (tag) edits.push(tag);
     terms += 1;
   });
@@ -194,21 +216,133 @@ export function borrowStatements(
   edits.sort((a, b) => b.start - a.start);
   let out = s;
   for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
+  out = alignUnitHeads(out);   // 이니셜 붉게(markPlaceholders)는 주석을 다 쓴 뒤 ②④ 가 — 사람이 엑셀에 실제 이름을 넣은 칸은 붉히지 않게
   return { xml: out, terms, amounts, leftovers, priorFilled, priorLeft };
 }
 
+/** 여는 태그에 붉은 글자 표시를 더한다(이미 있으면 그대로). */
+function addRed(open: string): string {
+  const has = /USERMARK="([^"]*)"/.exec(open);
+  if (has) return has[1].split(/\s+/).includes(RED) ? open : open.replace(/USERMARK="([^"]*)"/, (_m, v: string) => `USERMARK="${v.trim()} ${RED}"`);
+  return open.replace(/^<([A-Z][A-Z0-9-]*)/, (_m, t: string) => `<${t} USERMARK="${RED}"`);
+}
+
+/** 표준 틀이 지운 이름 자리 — 상대방 「A사」·「Z2사」, 주소·전화 「○○」. */
+const PLACE = /(?<![A-Za-z0-9])(?:[A-Z]|Z\d+)사(?![A-Za-z])|○○/;
+
+/**
+ * 표준 틀의 이니셜(A사·B사…)·「○○」 칸을 **붉게** — 실제 이름으로 고칠 자리가 편집기에서 바로 보이게(사용자 2026-12-15).
+ * 여는 태그의 속성만 고친다 — 마디 수·자리는 그대로라 ④ 가 주석 자리를 찾는 데 지장이 없다.
+ */
+export function markPlaceholders(xml: string): string {
+  const s = xml ?? '';
+  const edits: { start: number; end: number; raw: string }[] = [];
+  for (const sl of slots(s)) {
+    if (!PLACE.test(unescapeXml(stripInline(sl.raw)))) continue;
+    const lt = s.lastIndexOf('<', sl.start - 1);
+    if (lt < 0) continue;
+    const open = s.slice(lt, sl.start);
+    const next = addRed(open);
+    if (next !== open) edits.push({ start: lt, end: sl.start, raw: next });
+  }
+  edits.sort((a, b) => b.start - a.start);
+  let out = s;
+  for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
+  return out;
+}
+
+/** 「(단위 : 원)」 칸 너비 — 「(단위 : 천원)」까지 한 줄. 나머지는 회사 이름 칸에 준다. */
+const UNIT_W = 90;
+
+/** 편집기 글자 폭(px) 어림 — 한글 15, 영숫자 8, 빈칸 4(사용자 화면: 한글 18자+숫자 1자 = 275px). */
+function textPx(t: string): number {
+  let w = 0;
+  for (const ch of t) w += /\s/.test(ch) ? 4 : /[\x21-\x7e]/.test(ch) ? 8 : 15;
+  return Math.ceil(w);
+}
+
+/** 표의 첫 열을 `d` 만큼 넓힌다 — 표·COLGROUP·첫 COL·첫 열 칸의 WIDTH. 첫 칸이 여러 줄에 걸치면(ROWSPAN) 그 줄들은 건너뛴다. */
+function widenFirstCol(tbl: string, d: number): string {
+  let first = true;
+  let skip = 0;
+  const bump = (t: string) => t.replace(/WIDTH="(\d+)"/, (_m, v: string) => `WIDTH="${Number(v) + d}"`);
+  return tbl
+    .replace(/^<TABLE\b[^>]*>/, bump)
+    .replace(/<COLGROUP\b[^>]*>/, (t) => (/WIDTH=/.test(t) ? bump(t) : t))
+    .replace(/<COL\b[^>]*>/g, (t) => (first ? ((first = false), bump(t)) : t))
+    .replace(/<TR\b[\s\S]*?<\/TR>/g, (tr) => {
+      if (skip > 0) { skip -= 1; return tr; }
+      return tr.replace(/<(TD|TH|TU|TE)\b[^>]*>/, (t) => { skip = (numAttr(t, 'ROWSPAN') ?? 1) - 1; return bump(t); });
+    });
+}
+
+/**
+ * 「회사 이름 | (단위 : 원)」 머리 표의 너비를 **바로 아래 표**와 맞춘다 — 어긋나면 인쇄할 때 열이 옆으로 밀린다(사용자 2026-12-15).
+ * 단위 칸은 {@link UNIT_W} 로 좁히고 나머지를 회사 이름 칸에 준다. 칸 WIDTH 는 열 너비 − 9(편집기 관례).
+ */
+export function alignUnitHeads(xml: string): string {
+  const s = xml ?? '';
+  const edits: { start: number; end: number; raw: string }[] = [];
+  // 「<TABLE-GROUP」 도 \b 에 걸린다 — 표만
+  for (const m of s.matchAll(/<TABLE(?=[\s>])[^>]*>[\s\S]*?<\/TABLE>/g)) {
+    const tbl = m[0];
+    if (!/\(\s*단\s*위/.test(tbl)) continue;
+    const cols = [...tbl.matchAll(/<COL\b[^>]*WIDTH="(\d+)"/g)];
+    if (cols.length !== 2) continue;
+    const after = s.slice(m.index! + tbl.length);
+    const nx = /^\s*<TABLE(?=[\s>])([^>]*)>([\s\S]*?)<\/COLGROUP>/.exec(after);
+    if (!nx) continue;
+    let w = numAttr(nx[1], 'WIDTH') ?? [...nx[2].matchAll(/<COL\b[^>]*WIDTH="(\d+)"/g)].reduce((a, c) => a + Number(c[1]), 0);
+    if (!w || w <= UNIT_W * 2) continue;
+    // 회사 이름이 한 줄에 들지 않으면 아래 표의 과목 열을 넓힌다(사용자 2026-12-15 — 「엔에이치투자증권…합자회사」가 두 줄)
+    const nameText = Math.max(0, ...[...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)]
+      .map((tr) => /<(?:TD|TH|TU)\b([^>]*)>([\s\S]*?)<\/(?:TD|TH|TU)>/.exec(tr[0]))
+      .filter((c): c is RegExpExecArray => !!c && (numAttr(c[1], 'COLSPAN') ?? 1) < 2)
+      .map((c) => textPx(unescapeXml(c[2].replace(/<[^>]+>/g, '')).replace(/&cr;/g, '').trim())));
+    const need = nameText + 16 + 9 - (w - UNIT_W);
+    if (need > 0) {
+      const start = m.index! + tbl.length + (after.length - after.trimStart().length);
+      const end = s.indexOf('</TABLE>', start) + '</TABLE>'.length;
+      edits.push({ start, end, raw: widenFirstCol(s.slice(start, end), need) });
+      w += need;
+    }
+    const nameW = w - UNIT_W;
+    let k = 0;
+    const next = tbl
+      .replace(/^<TABLE\b[^>]*>/, (t) => (/WIDTH="\d+"/.test(t) ? t.replace(/WIDTH="\d+"/, `WIDTH="${w}"`) : t))
+      .replace(/<COLGROUP\b([^>]*)>/, (t) => t.replace(/WIDTH="\d+"/, `WIDTH="${w}"`))
+      .replace(/<COL\b([^>]*)WIDTH="\d+"/g, (_t, a: string) => `<COL${a}WIDTH="${k++ === 0 ? nameW : UNIT_W}"`)
+      .replace(/<TR\b[\s\S]*?<\/TR>/g, (tr) => {
+        let c = 0;
+        return tr.replace(/<(TD|TH|TU|TE)\b([^>]*)>/g, (t, _n: string, a: string) => {
+          const span = numAttr(a, 'COLSPAN') ?? 1;
+          const cw = span >= 2 ? w : c === 0 ? nameW : UNIT_W;
+          c += span;
+          return /WIDTH="\d+"/.test(t) ? t.replace(/WIDTH="\d+"/, `WIDTH="${cw - 9}"`) : t;
+        });
+      });
+    if (next !== tbl) edits.push({ start: m.index!, end: m.index! + tbl.length, raw: next });
+  }
+  edits.sort((a, b) => b.start - a.start);
+  let out = s;
+  for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
+  return out;
+}
+
 /** 여는 태그의 날짜 속성(AUNITVALUE="20221231")을 연도 차이만큼 — 글자만 바꾸면 편집기가 문서를 못 연다. 표시하라면 붉게. */
-function bumpTag(xml: string, contentStart: number, dy: number, mark: boolean): { start: number; end: number; raw: string } | null {
+function bumpTag(xml: string, contentStart: number, o: BorrowOpts, mark: boolean): { start: number; end: number; raw: string } | null {
+  const dy = o.dy;
   if (contentStart <= 0 || xml[contentStart - 1] !== '>') return null;
   const lt = xml.lastIndexOf('<', contentStart - 1);
   if (lt < 0) return null;
   const open = xml.slice(lt, contentStart);
   if (!/^<[A-Z][A-Z0-9-]*[\s>/]/.test(open)) return null;
   let next = open.replace(/AUNITVALUE="((?:19|20)\d{2})(\d{4})"/g, (_m, y: string, r: string) => `AUNITVALUE="${Number(y) + dy}${r}"`);
-  if (mark) {
-    const has = /USERMARK="([^"]*)"/.exec(next);
-    if (has) { if (!has[1].split(/\s+/).includes(RED)) next = next.replace(/USERMARK="([^"]*)"/, (_m, v: string) => `USERMARK="${v.trim()} ${RED}"`); }
-    else next = next.replace(/^<([A-Z][A-Z0-9-]*)/, (_m, t: string) => `<${t} USERMARK="${RED}"`);
+  // 기간 시작 속성도 시작일로 — 글자만 바꾸고 속성을 두면 편집기·공시 기간이 어긋난다
+  const md = startMd(o);
+  if (md && /AUNIT="PERIODFROM2?"/.test(next)) {
+    next = next.replace(`AUNITVALUE="${o.fy}0101"`, `AUNITVALUE="${o.fy}${String(md[0]).padStart(2, '0')}${String(md[1]).padStart(2, '0')}"`);
   }
+  if (mark) next = addRed(next);
   return next === open ? null : { start: lt, end: contentStart, raw: next };
 }

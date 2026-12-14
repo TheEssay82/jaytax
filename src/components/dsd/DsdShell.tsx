@@ -389,7 +389,7 @@ export function NeedDsd({ goFirst }: { goFirst: () => void }) {
 }
 
 /** ②③④ 가 쓰는 다른 회사 틀 설정 — 켜져 있고 기수·연도를 다 알 때만. */
-export function borrowOptsOf(d: LoadedDsd | null, eng: { fy: number; termNo: number | null; entityName: string } | null): BorrowOpts | null {
+export function borrowOptsOf(d: LoadedDsd | null, eng: { fy: number; termNo: number | null; entityName: string; periodFrom?: string | null } | null): BorrowOpts | null {
   if (!d || !eng || !d.borrow.on || d.borrow.fy == null || d.borrow.term == null || eng.termNo == null) return null;
   return {
     fy: eng.fy, dy: eng.fy - d.borrow.fy, dt: eng.termNo - d.borrow.term,
@@ -397,5 +397,6 @@ export function borrowOptsOf(d: LoadedDsd | null, eng: { fy: number; termNo: num
     // 틀 글에는 「○○○ 합자회사(이하」처럼 법인격이 따로 적혀 있다 — 거래처 이름 끝의 법인격을 떼야 두 번 붙지 않는다
     //   (엔에이치투자증권이니어스현대투자제1호사모투자합자회사, 2026-12-15). 법인격 없는 이름(태양빛)은 그대로.
     to: eng.entityName.trim().replace(/\s*(?:합자회사|유한책임회사|유한회사|주식회사|\(주\)|㈜)$/, '').trim() || eng.entityName,
+    from: eng.periodFrom ?? null,
   };
 }

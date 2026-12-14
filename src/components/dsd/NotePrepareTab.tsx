@@ -25,7 +25,7 @@ import { readWorkbook, sheetNames, type SheetData } from '../../lib/xlsxRead';
 import { removeSheets } from '../../lib/xlsxTransplant';
 import { wtbSources, linkToWtb, linkListSheet, leftoverSheets, wtbHalfSources, linkHalfToWtb } from '../../lib/noteWtbLink';
 import { halfStatements } from '../../lib/dsdHalf';
-import { borrowStatements, type BorrowOpts } from '../../lib/dsdBorrow';
+import { borrowStatements, markPlaceholders, type BorrowOpts } from '../../lib/dsdBorrow';
 import { useCoach, CoachSpot, CoachBubble } from '../common/CoachBubble';
 import { readLayout } from '../../lib/wtbRoll';
 import { writeNotes, buildDsd, sheetsFromPlans, contentsOf } from '../../lib/dsdWrite';
@@ -245,7 +245,7 @@ export default function NotePrepareTab(
         : half != null ? halfStatements(xml, half, skip, true) : rollStatements(xml, 1, skip, true);
       xml = rolled.xml;
       const r = writeNotes(xml, plans, sheetsFromPlans(plans));
-      download(buildDsd(dsd.bytes, r.xml),
+      download(buildDsd(dsd.bytes, borrow ? markPlaceholders(r.xml) : r.xml),
         `감사보고서_${safeName(eng.entityName)}_FY${eng.fy}_사전작성.DSD`, 'application/octet-stream');
 
       const why = new Map<string, number>();

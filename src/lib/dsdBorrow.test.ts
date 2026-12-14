@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { borrowText, borrowSource, isTidyB, cleanLabel, type BorrowOpts } from './dsdBorrow.ts';
+import { borrowText, borrowSource, isTidyB, cleanLabel, markPlaceholders, alignUnitHeads, borrowStatements, type BorrowOpts } from './dsdBorrow.ts';
 import { pickNotes } from './notePick.ts';
 import { parseNoteBlocks } from './dsdBlocks.ts';
 import { layoutNote } from './noteSheet.ts';
@@ -90,4 +90,49 @@ test('올해 사전작성본을 틀로(keep) — 글자·기수 그대로, 빈 �
 test('PEF·SPC 이름 — 합자회사·유한회사 앞 이름만 바꿀 것으로 잡는다', () => {
   const x = '<P>오큘러스제1호사모투자 합자회사(이하 &quot;당사&quot;)는</P><P>이니어스인프라하유한회사(이하 "당사")는</P>';
   assert.deepEqual(borrowSource(x).names, ['오큘러스제1호사모투자', '이니어스인프라하']);
+});
+
+// NH이니어스현대 FY2026 제1기(2026-10-01 설립) ← PEF 초도 표준 틀(제3기 FY2025) — 사용자 2026-12-15
+const NH: BorrowOpts = { fy: 2026, dy: 1, dt: -2, names: ['○○○'], to: '엔에이치투자증권이니어스현대투자제1호사모투자', from: '2026-10-01' };
+
+test('제1기 — 기간 시작은 1월 1일이 아니라 작업 건의 시작일', () => {
+  assert.equal(borrowText('제 3 기 2025년 01월 01일 부터', NH), '제 1 기 2026년 10월 01일 부터');
+  assert.equal(borrowText('2025.01.01(당기초)', NH), '2026.10.01(당기초)');
+  assert.equal(borrowText('제3기 2025년 1월 1일부터 2025년 12월 31일까지', NH), '제1기 2026년 10월 1일부터 2026년 12월 31일까지');
+  // 시작일이 1월 1일이면 그대로
+  assert.equal(borrowText('2025년 01월 01일 부터', { ...NH, from: '2026-01-01' }), '2026년 01월 01일 부터');
+  // 속성(PERIODFROM)도 — 글자만 바꾸면 편집기·공시 기간이 어긋난다
+  const x = '<TU AUNIT="PERIODFROM" AUNITVALUE="20250101">2025년 01월 01일</TU><TU AUNIT="PERIODTO" AUNITVALUE="20251231">2025년 12월 31일</TU>';
+  const out = borrowStatements(x, NH).xml;
+  assert.match(out, /AUNIT="PERIODFROM" AUNITVALUE="20261001">2026년 10월 01일</);
+  assert.match(out, /AUNIT="PERIODTO" AUNITVALUE="20261231">2026년 12월 31일</);
+});
+
+test('표준 틀 이니셜(A사)·○○ 칸은 붉게 — 속성만, 글자·마디 수는 그대로', () => {
+  const x = '<TD WIDTH="100">A사</TD><TD>(주)뮤즈엠</TD><P USERMARK="F-BT">Z2사 지분 100%</P><TD>○○</TD><TD>ABC사이트</TD>';
+  const out = markPlaceholders(x);
+  assert.match(out, /<TD USERMARK="0X0000FF" WIDTH="100">A사<\/TD>/);
+  assert.match(out, /<TD>\(주\)뮤즈엠<\/TD>/);
+  assert.match(out, /<P USERMARK="F-BT 0X0000FF">Z2사 지분 100%<\/P>/);
+  assert.match(out, /<TD USERMARK="0X0000FF">○○<\/TD>/);
+  assert.match(out, /<TD>ABC사이트<\/TD>/);
+});
+
+test('(단위 : 원) 머리 표 너비 = 아래 표 너비, 긴 회사 이름이면 과목 열을 넓힌다', () => {
+  const head = (name: string) => '<TABLE ACLASS="EXTRACTION" WIDTH="765"><COLGROUP WIDTH="765"><COL WIDTH="300"></COL><COL WIDTH="465"></COL></COLGROUP><TBODY>'
+    + '<TR><TD COLSPAN="2" WIDTH="756">제1기 2026년 12월 31일 현재</TD></TR>'
+    + `<TR><TD WIDTH="291">${name}</TD><TU WIDTH="456" AUNIT="WON">(단위 : 원)</TU></TR></TBODY></TABLE>\n`;
+  const fin = '<TABLE ACLASS="FINANCE" WIDTH="474"><COLGROUP WIDTH="474"><COL WIDTH="239"></COL><COL WIDTH="118"></COL><COL WIDTH="117"></COL></COLGROUP>'
+    + '<THEAD><TR><TH ROWSPAN="1" WIDTH="230">과 목</TH><TH COLSPAN="2" WIDTH="226">제 1(당) 기</TH></TR></THEAD><TBODY><TR><TE WIDTH="230">Ⅰ.운용수익</TE><TE WIDTH="109"></TE><TE WIDTH="108"></TE></TR></TBODY></TABLE>';
+  const short = alignUnitHeads(head('태양빛') + fin);
+  assert.match(short, /<TABLE ACLASS="EXTRACTION" WIDTH="474"><COLGROUP WIDTH="474"><COL WIDTH="384"><\/COL><COL WIDTH="90">/);
+  assert.match(short, /<TD COLSPAN="2" WIDTH="465">/);
+  assert.match(short, /<TD WIDTH="375">태양빛<\/TD><TU WIDTH="81"/);
+  assert.match(short, /<TABLE ACLASS="FINANCE" WIDTH="474">/);   // 짧은 이름이면 아래 표는 그대로
+  const long = alignUnitHeads(head('엔에이치투자증권이니어스현대투자제1호사모투자합자회사') + fin);
+  const w = Number(/<TABLE ACLASS="FINANCE" WIDTH="(\d+)"/.exec(long)![1]);
+  assert.ok(w > 474);
+  assert.match(long, new RegExp(`<TABLE ACLASS="EXTRACTION" WIDTH="${w}"`));
+  assert.match(long, new RegExp(`<COL WIDTH="${239 + w - 474}"></COL><COL WIDTH="118">`));
+  assert.match(long, new RegExp(`<TE WIDTH="${230 + w - 474}">Ⅰ.운용수익`));
 });
