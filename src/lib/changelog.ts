@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.131.4',
+    date: '2026-12-14',
+    title: '📒 정산표 — 보고서BS·PL(Dart_BS·PL)에 줄이 없는 계정 알림',
+    highlights: [
+      '정산표를 만들 때, 회사제시 금액이 있는데 보고서BS·PL(또는 Dart_BS·PL)에 그 과목 줄이 없거나 과목 칸이 빈 계정을 알림으로 보여 줍니다 — 보고서 합계가 정산표와 어긋나는 것을 미리 잡습니다.',
+    ],
+  },
+  {
     version: '3.131.3',
     date: '2026-12-14',
     title: '📒 정산표 이월 — 증감 열이 두 해 전과 비교하던 것을 직전 해로',

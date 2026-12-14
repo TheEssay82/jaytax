@@ -872,6 +872,7 @@ export function rollWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Uint8
     report.renamed = [...ren];
     report.notes = report.notes.map((n) => [...ren].reduce((x, [from, to]) => x.split(`${from}:`).join(`${to}:`), n));
   }
+  try { report.notes.push(...reportKeyGaps(readWorkbook(zipFn(files)))); } catch { /* 검사는 못 해도 파일은 낸다 */ }
   dropCalcChain(files);
   forceRecalc(files);
   return { bytes: zipFn(files), report };
@@ -945,6 +946,7 @@ export function refreshWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Ui
     const ed = sceDateEdits(x, sharedStrings(files), o.prevEnd, o.closing, 'cClose');
     if (ed.length) files[sce.part] = enc(setCells(x, ed));
   }
+  try { report.notes.push(...reportKeyGaps(readWorkbook(zipFn(files)))); } catch { /* 검사는 못 해도 파일은 낸다 */ }
   dropCalcChain(files);
   forceRecalc(files);
   return { bytes: zipFn(files), report };
@@ -1178,6 +1180,55 @@ export function rollDartSheet(xml0: string, sstr: string[] | null, prevEndIso: s
     n++;
   }
   return { xml: edits.length ? setCells(xml, edits) : xml, n };
+}
+
+/**
+ * 보고서 칸 검사(세원특수금속 2026-12-14) — 정산표 줄에 금액이 있는데 보고서BS·PL(또는 Dart_BS·PL)의 SUMIF 가
+ * 그 줄의 과목(Dart과목) 열쇠를 하나도 안 집으면 보고서 합계가 정산표와 어긋난다(장기매출채권 65,350,735 ·
+ * 과목이 빈 「전도금(포천제비용차감)」 −308,417,913 → Dart_BS 대차 차이 373,768,648). 만들 때 알림으로 알린다.
+ */
+export function reportKeyGaps(book: SheetData[]): string[] {
+  const out: string[] = [];
+  const reports = book.filter((s) => /^(보고서|Dart_?)(BS|PL)/i.test(s.name));
+  if (!reports.length) return out;
+  for (const sh of book) {
+    const L = readLayout(sh);
+    if (!L || L.kind === 'MC' || L.fsli == null) continue;
+    const mine = reports.filter((r) => /BS/i.test(r.name) === (L.kind === 'BS'));
+    const keys = new Set<string>();
+    const linked = new Set<number>();   // 보고서가 칸을 바로 가리키는 줄(Dart_PL 「=WPL!V84」 법인세등)
+    let uses = false;
+    for (const r of mine) for (const [, c] of r.cells) {
+      if (!c.formula) continue;
+      mapRefs(c.formula, (sn, ref) => { const m = /^\$?[A-Z]{1,3}\$?(\d+)$/.exec(ref); if (sn === L.sheet && m) linked.add(Number(m[1])); return ref; });
+      for (const m of c.formula.matchAll(/SUMIFS?\(\s*'?([^'!(),]+)'?!\$?[A-Z]{1,3}\$?\d*:\$?[A-Z]{1,3}\$?\d*\s*,\s*([^,]+?)\s*,/gi)) {
+        if (m[1] !== L.sheet) continue;
+        uses = true;
+        const k = m[2].replace(/\$/g, '');
+        if (/^".*"$/.test(k)) keys.add(norm(k.slice(1, -1)));
+        else if (/^[A-Z]{1,3}\d+$/.test(k)) { const t = r.cells.get(k)?.text; if (t) keys.add(norm(t)); }
+      }
+    }
+    if (!uses) continue;
+    const miss: string[] = [];
+    // 계정 줄 + 과목 칸이 빈 줄(세원 「전도금(포천제비용차감)」 — 계정 줄로 안 잡힌다)도 본다. 식 칸(합계)은 뺀다.
+    //   계정 줄 사이에 있고 머리·합계 이름(Ⅰ. · (1) · 총계·합계)이 아닌 줄만 — 엑셀이 저장한 파일은 공유 수식이라 식 칸이 값으로 읽힐 수 있다.
+    const lo = Math.min(...L.accounts), hi = Math.max(...L.accounts);
+    for (let row = lo; row <= hi; row++) {
+      const cv = sh.cells.get(`${colName(L.cur)}${row}`);
+      if (!cv || cv.formula || L.derived.includes(row)) continue;
+      const v = cv.num;
+      const lb = sh.cells.get(`${colName(L.acct)}${row}`)?.text?.trim() ?? '';
+      if (!v || (!L.accounts.includes(row) && (!lb || /^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]|[IVX]+\.|\(\d+\)|\d+\))|총계|합계|소계/.test(lb)))) continue;
+      const key = sh.cells.get(`${colName(L.fsli)}${row}`)?.text ?? '';
+      const name = sh.cells.get(`${colName(L.acct)}${row}`)?.text ?? key;
+      if (linked.has(row)) continue;
+      if (!key.trim()) miss.push(`${name.trim()}(${row}행, 과목 빈칸) ${Math.round(v).toLocaleString('ko-KR')}`);
+      else if (!keys.has(norm(key))) miss.push(`${name.trim()}(${row}행, 과목 「${key.trim()}」) ${Math.round(v).toLocaleString('ko-KR')}`);
+    }
+    if (miss.length) out.push(`${L.sheet}: 회사제시 금액이 있는데 ${mine.map((r) => r.name).join('·')} 에 줄이 없습니다 — ${miss.join(' · ')}. 보고서 합계가 정산표와 어긋납니다(보고서에 줄을 넣거나 과목을 고르십시오).`);
+  }
+  return out;
 }
 
 /** 머리(1~8행) — 날짜 일련번호를 map 대로, 「10기」·「제 10 기」를 한 해 앞으로. */
