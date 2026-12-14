@@ -420,8 +420,11 @@ function matchTb(sh: SheetData, L: TableLayout, tb: TbLine[], alias: Map<string,
     }
     if (!cands.length) {
       // 정산표에서 식으로 더하는 합계 줄과 이름이 같으면 짝이 필요 없다(에스씨티 「Ⅵ. 당기총공사비용」 — 정산표는 「Ⅴ.당기총공사비용」 =M12+M11+M7+M3).
+      // 꼬리 괄호도 뗀다 — 세원특수금속 WMS 「Ⅴ.기초재공품재고액(순액)」 =Q41 · 「Ⅶ.기말재공품재고액(순액)」 =WBS 재공품+평가충당금(2026-12-14).
+      //   이걸 못 알아봐 「넣을 곳」으로 물었고, 사람이 둘 다 「타계정으로대체액」에 걸어 6,209,247,736 이 들어갔다.
+      const lbare = (r: number) => bare(label(r)).replace(/\([^()]*\)$/, '');
       const isTotal = !contra && !!nb && Array.from({ length: L.last - L.dateRow }, (_, i) => L.dateRow + 1 + i)
-        .some((r) => !rows.includes(r) && bare(label(r)) === nb && !!sh.cells.get(`${colName(L.adj)}${r}`)?.formula);
+        .some((r) => !rows.includes(r) && lbare(r) === nb.replace(/\([^()]*\)$/, '') && !!sh.cells.get(`${colName(L.adj)}${r}`)?.formula);
       if ((t.bal || t.prior) && !t.subtotal && !isTotal) unmatched.push(t);
       continue;
     }
