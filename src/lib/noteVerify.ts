@@ -15,7 +15,7 @@ import type { FsLine } from './fsParse';
 import type { LinkGroup } from './noteLink';
 
 export type Level = '틀림' | '살펴볼 것' | '안 채움';
-export type Kind = '풋팅' | '빈칸' | '전기값' | '단수차이' | '수식' | '대사' | '주석대사';
+export type Kind = '풋팅' | '빈칸' | '전기값' | '단수차이' | '수식' | '대사' | '주석대사' | '문구';
 
 export interface Finding {
   sheet: string;

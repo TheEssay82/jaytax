@@ -25,6 +25,9 @@ import type { NoteRow } from '../../lib/dsdApi';
 import { StepHead, Opt, More, type LoadedDsd, type NoteFrom } from './DsdShell';
 import type { BorrowOpts } from '../../lib/dsdBorrow';
 import { download } from './dsdUi';
+import { unzipSync, strFromU8 } from 'fflate';
+import { fundChecks } from '../../lib/fundCheck';
+import { isFundReport } from '../../lib/dsdBlocks';
 
 const TONE: Record<Level, { bg: string; ink: string }> = {
   틀림: { bg: 'var(--bad-bg)', ink: 'var(--bad)' },
@@ -49,6 +52,7 @@ export default function NoteVerifyCard(
   const [src, setSrc] = useState<'xlsx' | 'dsd'>('xlsx');
   const [ties, setTies] = useState<TieRow[]>([]);
   const [linkCount, setLinkCount] = useState(0);
+  const [fundCount, setFundCount] = useState<number | null>(null);
   const [res, setRes] = useState<VerifyResult | null>(null);
   const [say, setSay] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -101,6 +105,12 @@ export default function NoteVerifyCard(
       // 다른 회사 틀도 마찬가지 — 틀의 재무제표가 다른 회사 숫자다.
       const tie = (half != null || borrow || keep) && src !== 'dsd' ? { rows: [], findings: [] } : tieOut(dsd.fs, refs, sheets, src === 'dsd' ? false : roll);
       out.findings.push(...tie.findings, ...checkLinks(links, sheets));
+      // PEF·유한회사 문구·대사 점검 — ① 의 DSD 글은 ④ 에서 그대로 이어지므로 늘 본다.
+      // 숫자(순자산 대사·지분율 빈칸)는 완성 DSD 를 그대로 볼 때만 — 엑셀 갈래의 ① 은 작년 것(또는 틀)이다.
+      const xml = strFromU8(unzipSync(dsd.bytes)['contents.xml'] ?? new Uint8Array());
+      const fund = fundChecks(xml, dsd.fs, dsd.blocks, src === 'dsd');
+      setFundCount(isFundReport(xml) ? fund.length : null);
+      out.findings.push(...fund);
       setLinkCount(links.length);
       const rank: Record<Level, number> = { 틀림: 0, '살펴볼 것': 1, '안 채움': 2 };
       out.findings.sort((a, b) => rank[a.level] - rank[b.level]);
@@ -135,6 +145,8 @@ export default function NoteVerifyCard(
         line={<>다 채운 주석 엑셀을 훑어 <b>합계 · 주석끼리 맞아야 할 숫자 · 전기 숫자 · 재무제표↔주석</b>이 맞는지 봅니다.</>}
         more={<>
           파일은 브라우저 안에서만 열립니다. 여기서 고른 엑셀은 ④ 도 그대로 씁니다.
+          PEF·유한회사 보고서는 ① 의 DSD 문구도 함께 봅니다 — 감사의견↔경영진 책임 작성기준, 개편 전 조문·명칭, 「(우)」 오기,
+          자본변동표↔재무상태표 과목 이름. 완성 DSD 를 그대로 검사할 때는 기준가격 주석 순자산↔재무상태표, 지분증권 주식수·지분율 빈칸도 봅니다.
         </>}
       />
 
@@ -193,6 +205,7 @@ export default function NoteVerifyCard(
             <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>
               주석 시트 {res.scanned.sheets}장 · 표 {res.scanned.tables}장 · 채운 칸 {res.filled.done}/{res.filled.total}
               {linkCount > 0 && ` · 맞춰 본 숫자 짝 ${linkCount}개`}
+              {fundCount != null && ` · PEF·유한회사 점검 ${fundCount}건`}
             </span>
             <label style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 'auto' }}>
               <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />{' '}
