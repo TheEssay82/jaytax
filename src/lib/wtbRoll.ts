@@ -529,6 +529,19 @@ function tableEdits(p: Planned, o: { closing: number; prevEnd: number; term: num
   return { edits, zeroed, normalized, inc, ratio };
 }
 
+/** 증감 열의 식 가운데 같은 줄 `wrong` 열(상대 참조)을 가리키는 것 → `right` 열로. sheetXml 은 끼운 뒤(표 시트는 공유 수식이 풀려 있다). */
+function pointToPrior(xml: string, col: string, from: number, to: number, wrong: string, right: string): { xml: string; n: number } {
+  const sh = readSheetXml(xml);
+  const edits: CellEdit[] = [];
+  for (let r = from; r <= to; r++) {
+    const f = sh.get(`${col}${r}`)?.formula;
+    if (!f) continue;
+    const g = mapRefs(f, (sn, ref) => (sn ? ref : ref === `${wrong}${r}` ? `${right}${r}` : ref));
+    if (g !== f) edits.push({ ref: `${col}${r}`, formula: g });
+  }
+  return { xml: edits.length ? setCells(xml, edits) : xml, n: edits.length };
+}
+
 /** 증감 열의 값 칸 → 같은 열 가까운 식을 줄만 옮겨. sheetXml 은 끼운 뒤. */
 function normalizeColumn(xml: string, col: string, from: number, to: number, skip: Set<number>): { xml: string; n: number } {
   const sh = readSheetXml(xml);
@@ -722,6 +735,16 @@ export function rollWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Uint8
     const skip = new Set<number>();
     if (te.inc) { const r = normalizeColumn(xml, colName(te.inc), t.L.dateRow + 1, t.L.last, skip); xml = r.xml; normalized += r.n; }
     if (te.ratio) { const r = normalizeColumn(xml, colName(te.ratio), t.L.dateRow + 1, t.L.last, skip); xml = r.xml; normalized += r.n; }
+    // 증감·증감율이 **두 해 전 열**(새 전기 바로 왼쪽)과 비교하면 새 전기 열로 — 작년 틀부터 그랬다(세원특수금속 WPL X =W*12/MONTH-R · WMS V, 2026-12-14).
+    {
+      let fixed = 0;
+      for (const c of [te.inc, te.ratio]) {
+        if (!c) continue;
+        const r = pointToPrior(xml, colName(c), t.L.dateRow + 1, t.L.last, colName(t.L.cur - 1), colName(t.L.cur));
+        xml = r.xml; fixed += r.n;
+      }
+      if (fixed) report.notes.push(`${t.L.sheet}: 증감 열이 두 해 전 열(${colName(t.L.cur - 1)})과 비교하던 ${fixed}칸을 전기 열(${colName(t.L.cur)})로 바꿨습니다.`);
+    }
     // ⑬ 최근 n 해만 — 남길 과거 열: 새 전기(끼운 열) + 그 앞 (years-2) 해. 묶음(제n기 | 수정 DR·CR | 수정후)은 첫 열부터 남긴다.
     const keepYears = [...t.L.history.keys()].sort((a, b) => b - a).slice(0, (o.years ?? 4) - 2);
     const first = Math.max(t.L.acct, t.L.fsli ?? 0) + 1;

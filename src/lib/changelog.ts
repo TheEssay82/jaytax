@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.131.3',
+    date: '2026-12-14',
+    title: '📒 정산표 이월 — 증감 열이 두 해 전과 비교하던 것을 직전 해로',
+    highlights: [
+      '작년 정산표의 증감액·증감율 식이 두 해 전 열과 비교하고 있었으면(=W*12/MONTH(..)-R), 이월 때 직전 해(새 전기) 열로 바로잡습니다. 바꾼 칸 수는 알림에 나옵니다.',
+    ],
+  },
+  {
     version: '3.131.2',
     date: '2026-12-14',
     title: '📒 정산표 이월 — Dart_BS · Dart_PL 도 올해로',
