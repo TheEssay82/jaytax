@@ -368,6 +368,7 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
             />
 
             <DsdBar {...dsdFile} expect={picked.entityName} fy={picked.fy} term={picked.termNo}
+              tplPick={!sandbox} tplMake={!lockWrite && !sandbox}
               coach={(
                 <CoachBubble show={(!!dsdFile.dsd?.half || !!dsdFile.dsd?.borrow.on || keep) && coach.step === 'half'} n={1} of={4} onOff={() => coach.setOff(true)}>
                   {keep

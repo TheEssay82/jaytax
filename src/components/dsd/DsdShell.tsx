@@ -14,6 +14,8 @@ import { companyName, auditeeName, bareName, documentPeriod } from '../../lib/ds
 import { parseStatements, type FsLine } from '../../lib/fsParse';
 import { isHalfReport } from '../../lib/dsdHalf';
 import { borrowSource, type BorrowOpts } from '../../lib/dsdBorrow';
+import { FUND_RE } from '../../lib/dsdBlocks';
+import { TemplatePick, TemplateMake } from './DsdTemplateBox';
 import { fsLinesFromXlsx, mergeFs } from '../../lib/fsXlsx';
 import { LAYOUT_LABEL, type SheetLayout } from '../../lib/notePick';
 
@@ -156,7 +158,9 @@ export function Note({ tone, children }: { tone: 'good' | 'bad'; children: React
 
 /** ① 의 감사보고서 올리기 — 보통 **작년** 것. ②③④ 가 함께 쓴다. */
 export function DsdBar(
-  { dsd, err, take, clear, setHalf, setBorrow, setKeep, takePrior, expect, fy, term, coach }: ReturnType<typeof useDsdFile> & {
+  { dsd, err, take, clear, setHalf, setBorrow, setKeep, takePrior, expect, fy, term, coach, tplPick = false, tplMake = false }: ReturnType<typeof useDsdFile> & {
+    /** PEF·SPC 표준 틀에서 고르기(초도감사) — 체험 계정은 끈다(저장소를 못 읽는다) */ tplPick?: boolean;
+    /** 이 파일로 표준 틀 만들기 — 쓰기 권한 */ tplMake?: boolean;
     expect?: string;
     /** 작업 건의 사업연도 — 반기 틀이 몇 년 기말로 바뀌는지 보여 준다 */ fy?: number;
     /** 작업 건의 기수 — 다른 회사 틀의 기수를 여기에 맞춘다 */ term?: number | null;
@@ -186,11 +190,17 @@ export function DsdBar(
             <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={clear}>비우기</button>
           </>
         ) : (
-          <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>
-            ②③④ 가 모두 이 파일을 틀로 씁니다. 서버에 올리지 않고, 창을 닫으면 지워집니다.
-          </span>
+          <>
+            {tplPick && <TemplatePick take={take} setBorrow={setBorrow} />}
+            <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>
+              ②③④ 가 모두 이 파일을 틀로 씁니다. 서버에 올리지 않고, 창을 닫으면 지워집니다.
+            </span>
+          </>
         )}
       </div>
+      {dsd && tplMake && !dsd.half && !dsd.borrow.on && !dsd.keep
+        && dsd.blocks.slice(0, 2).some((b) => b.blocks.some((x) => x.kind === 'para' && x.parts.some((t) => FUND_RE.test(t))))
+        && <TemplateMake dsd={dsd} />}
       {dsd && (dsd.looksHalf || dsd.half) && (
         <div style={{ position: 'relative', marginTop: 8, padding: '7px 10px', borderRadius: 'var(--r-sm)', background: '#fff', border: '1px solid var(--rule)', fontSize: 'var(--fs-2)', lineHeight: 1.6 }}>
           {coach}
@@ -383,6 +393,9 @@ export function borrowOptsOf(d: LoadedDsd | null, eng: { fy: number; termNo: num
   if (!d || !eng || !d.borrow.on || d.borrow.fy == null || d.borrow.term == null || eng.termNo == null) return null;
   return {
     fy: eng.fy, dy: eng.fy - d.borrow.fy, dt: eng.termNo - d.borrow.term,
-    names: d.borrow.names.split(/[,，]/).map((x) => x.trim()).filter(Boolean), to: eng.entityName,
+    names: d.borrow.names.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
+    // 틀 글에는 「○○○ 합자회사(이하」처럼 법인격이 따로 적혀 있다 — 거래처 이름 끝의 법인격을 떼야 두 번 붙지 않는다
+    //   (엔에이치투자증권이니어스현대투자제1호사모투자합자회사, 2026-12-15). 법인격 없는 이름(태양빛)은 그대로.
+    to: eng.entityName.trim().replace(/\s*(?:합자회사|유한책임회사|유한회사|주식회사|\(주\)|㈜)$/, '').trim() || eng.entityName,
   };
 }
