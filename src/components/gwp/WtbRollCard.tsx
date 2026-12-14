@@ -11,9 +11,10 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Engagement } from '../../lib/dsdApi';
 import { findEngagement } from '../../lib/dsdApi';
 import { readWorkbook, type SheetData } from '../../lib/xlsxRead';
-import { unzip, zip } from '../../lib/xlsxTransplant';
+import { unzip, zip, sheetEntries } from '../../lib/xlsxTransplant';
+import { unshareFormulas } from '../../lib/xlsxCols';
 import { CoachBubble, CoachSpot, useCoach } from '../common/CoachBubble';
-import { rollWtb, refreshWtb, tbFromSheet, fsFromSheet, suggestMcPairs, wtbOutline, wtbA500People, pairKey, type TbLine, type WtbPlace, type WtbRollReport, type WtbRow, type TableKind } from '../../lib/wtbRoll';
+import { rollWtb, refreshWtb, readLayout, reportKeyGaps, tbFromSheet, fsFromSheet, suggestMcPairs, wtbOutline, wtbA500People, pairKey, type TbLine, type WtbPlace, type WtbRollReport, type WtbRow, type TableKind } from '../../lib/wtbRoll';
 import { listFiles, latestFile, uploadFile, type EngFile } from '../../lib/gwpStageApi';
 import { fileBytes, downloadFile } from '../../lib/gwpApi';
 import { wtbChecks, type WtbCheckResult } from '../../lib/wtbCheck';
@@ -279,6 +280,41 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
     await downloadFile(f.storagePath, f.fileName);
   }
 
+  /**
+   * 고친 파일 올리기(세원특수금속 2026-12-14) — 엑셀에서 손본 최종본(주석 시트·Dart 갱신 등)을 이 건 자료함에 「이월정산표」로 남긴다.
+   * 그러면 정산표 관리 목록·기말 갱신이 이 파일을 쓴다. 정산표 표가 없거나 해가 다르면 묻고, 보고서 시트 검사 결과를 알려 준다.
+   */
+  async function uploadFixed(file: File | undefined) {
+    if (!file) return;
+    setErr(null); setMsg(null);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let gaps: string[] = [];
+    try {
+      const book = readWorkbook(bytes);
+      const lays = book.map((sh) => readLayout(sh)).filter((x) => x != null);
+      if (!lays.length) { setErr(`「${file.name}」에서 정산표 표(WBS·WPL — 머리 「과목」, 「DR | CR」 묶음)를 찾지 못했습니다. 정산표 파일인지 보세요.`); return; }
+      const yr = lays.find((x) => x.kind === 'BS')?.curYear ?? lays[0]?.curYear ?? null;
+      if (yr != null && yr !== eng.fy && !confirm(`이 파일은 회사제시 열이 ${yr}년입니다 — 이 건은 FY${eng.fy} 입니다. 그래도 올릴까요?`)) return;
+      // 엑셀이 저장한 파일은 공유 수식이라 풀고 검사한다(파일 자체는 그대로 올린다).
+      const files = unzip(bytes);
+      for (const e of sheetEntries(files)) files[e.part] = new TextEncoder().encode(unshareFormulas(new TextDecoder().decode(files[e.part])));
+      gaps = reportKeyGaps(readWorkbook(zip(files)));
+    } catch { setErr('파일을 읽지 못했습니다(엑셀 .xlsx 인지 보세요).'); return; }
+    const tag = `_${mode}_`;
+    const name = file.name.includes(tag) ? file.name : wtbFileName(eng, mode).replace(/\.xlsx$/i, '_수정본.xlsx');
+    if (!confirm(`「${name}」을 이 건의 ${mode} 정산표로 올릴까요?\n\n올리면 📒 정산표 관리 목록${end ? '' : '·기말 갱신'}이 이 파일을 씁니다. 지금까지 만든 파일은 그대로 남습니다.`
+      + (gaps.length ? `\n\n⚠ 보고서 시트 검사:\n${gaps.map((g) => `· ${g.slice(0, 160)}${g.length > 160 ? '…' : ''}`).join('\n')}` : ''))) return;
+    setBusy('upload');
+    try {
+      const periodEnd = saved.find((f) => f.fileName.includes(tag))?.meta.periodEnd ?? closing;
+      await uploadFile(eng.id, '이월정산표', { name, bytes }, {
+        fy: eng.fy, periodEnd, inspected: true, uploaded: true, source: `고친 파일 올림 — ${file.name}`, notes: gaps,
+      });
+      setSaved((await listFiles(eng.id)).filter((f) => f.kind === '이월정산표' && !f.meta.void));
+      setMsg(`「${name}」을 올렸습니다 — 이제 정산표 관리에서 이 파일이 ${mode} 정산표로 나옵니다.` + (gaps.length ? ` 보고서 시트 검사에서 ${gaps.length}건이 걸렸습니다(위 확인 창 내용).` : ' 보고서 시트 검사도 깨끗합니다.'));
+    } catch (e) { setErr(`올리지 못했습니다: ${e instanceof Error ? e.message : ''}`); } finally { setBusy(''); }
+  }
+
   const rowsOf = (t: TbLine & { sheet: string }) => outline.rows.filter((r) => r.sheet === t.sheet && (r.kind !== 'BS' || r.section === t.section || t.section === '원가'));
   const fslis = (t: TbLine & { sheet: string }) => [...new Set(rowsOf(t).map((r) => r.fsli).filter(Boolean))];
   const unresolved = (preview?.unmatched ?? []).filter((t) => !choice[ckey(t)]).length;
@@ -541,11 +577,18 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
         </details>
       )}
 
-      {saved.length > 0 && (
+      {(saved.length > 0 || canWrite) && (
         <div style={{ marginTop: 10, fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>
-          만든 정산표: {saved.slice(0, 5).map((f) => (
+          {saved.length > 0 && <>만든 정산표: {saved.slice(0, 5).map((f) => (
             <button key={f.id} className="btn-sm" style={{ marginLeft: 6 }} onClick={() => void open(f)}>{f.fileName} · {new Date(f.createdAt).toLocaleString('sv-SE').slice(0, 16)}</button>
-          ))}
+          ))}</>}
+          {canWrite && (
+            <label className="btn-sm" style={{ marginLeft: 6, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1 }}
+              title="엑셀에서 손본 최종본(주석 시트·Dart 갱신 등)을 이 건의 정산표로 올립니다 — 정산표 관리 목록·기말 갱신이 이 파일을 씁니다">
+              {busy === 'upload' ? '올리는 중…' : '⬆ 고친 파일 올리기'}
+              <input type="file" accept=".xlsx" disabled={!!busy} style={{ display: 'none' }} onChange={(e) => { void uploadFixed(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          )}
         </div>
       )}
     </div>

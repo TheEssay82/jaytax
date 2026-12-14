@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.132.0',
+    date: '2026-12-14',
+    title: '📒 정산표 관리 — 고친 파일 올리기',
+    highlights: [
+      '엑셀에서 손본 최종본(주석 시트·Dart 갱신 등)을 「⬆ 고친 파일 올리기」로 이 건의 정산표로 올립니다 — 정산표 관리 목록과 기말 갱신이 그 파일을 씁니다.',
+      '올릴 때 정산표 표가 있는지, 회사제시 해가 맞는지, 보고서BS·PL(Dart) 시트에 빠진 줄이 없는지 검사해 알려 줍니다. 지금까지 만든 파일은 그대로 남습니다.',
+    ],
+  },
+  {
     version: '3.131.5',
     date: '2026-12-14',
     title: '📒 정산표 — Dart_BS·PL 오른쪽 공시 표에 빠진 과목 알림',
