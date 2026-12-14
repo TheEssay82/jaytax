@@ -162,6 +162,31 @@ test('표 머리 — 날짜가 위 줄, 「제 23 기 | DR | CR」가 아래 줄
   assert.deepEqual(L.accounts, [10]);
 });
 
+test('보고서 검사 — 왼쪽 SUMIF 줄에 금액이 있는데 오른쪽 공시 표가 안 가리키면 알림(세원특수금속 2026-12-14)', async () => {
+  const { reportKeyGaps } = await import('./wtbRoll');
+  const c = (text?: string, num?: number, formula?: string) => ({ text, num, formula });
+  const wbs: [string, ReturnType<typeof c>][] = [
+    ['N5', c(undefined, 45657)], ['O5', c(undefined, 46022)], ['P5', c('수정사항')], ['R5', c(undefined, 46022, 'O5')],
+    ['A6', c('과목')], ['C6', c('DART과목')], ['N6', c('제 22 기')], ['O6', c('제 23 기')], ['P6', c('DR')], ['Q6', c('CR')], ['R6', c('제 23 기', undefined, 'O6')],
+    ['A7', c('자산')],
+    ['A10', c('현금')], ['C10', c('현금및현금성자산')], ['N10', c(undefined, 5)], ['O10', c(undefined, 7)], ['R10', c(undefined, 7, 'O10+P10-Q10')],
+    ['A11', c('상품')], ['C11', c('상품')], ['N11', c(undefined, 0)], ['O11', c(undefined, 9)], ['R11', c(undefined, 9, 'O11+P11-Q11')],
+  ];
+  const sumif = (r: number, col: string) => c(undefined, undefined, `SUMIF(WBS!$C$1:$C$20,A${r},WBS!$${col}$1:$${col}$20)`);
+  const dart: [string, ReturnType<typeof c>][] = [
+    ['A3', c('현금및현금성자산')], ['C3', sumif(3, 'R')], ['E3', sumif(3, 'N')],
+    ['A4', c('상품')], ['B4', c('상품')], ['C4', sumif(4, 'R')], ['E4', sumif(4, 'N')],
+    ['D2', c(undefined, undefined, 'SUM(C3:C4)')],
+    ['I3', c('현금및현금성자산')], ['J3', c(undefined, undefined, 'C3')], ['L3', c(undefined, undefined, 'E3')], ['K2', c(undefined, undefined, 'SUM(J3:J3)')],
+  ];
+  const book = [{ name: 'WBS', cells: new Map(wbs) }, { name: 'Dart_BS', cells: new Map(dart) }] as unknown as SheetData[];
+  const out = reportKeyGaps(book);
+  assert.equal(out.length, 1);
+  assert.match(out[0], /^Dart_BS: 왼쪽 표에는 금액이 있는데 오른쪽 공시 표에 줄이 없습니다 — 상품\(C4\) 9\./);
+  dart.push(['I4', c('상품')], ['J4', c(undefined, undefined, 'C4')]);
+  assert.deepEqual(reportKeyGaps([book[0], { name: 'Dart_BS', cells: new Map(dart) }] as unknown as SheetData[]), []);
+});
+
 test('더존 재무상태표(더그림 2026-09) — 같은 이름 감가상각누계액은 위 자산 이름을 달고, 자산 쪽 퇴직연금운용자산은 차감이 아니며, 금액 있는 줄은 머리가 아니다', async () => {
   const { fsFromSheet, netIncomeOf } = await import('./wtbRoll');
   const bs = new Map<string, { text?: string; num?: number }>([

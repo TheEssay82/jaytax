@@ -946,6 +946,8 @@ export function refreshWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Ui
     const ed = sceDateEdits(x, sharedStrings(files), o.prevEnd, o.closing, 'cClose');
     if (ed.length) files[sce.part] = enc(setCells(x, ed));
   }
+  // 보고서 시트도 공유 수식을 푼다 — 안 풀면 오른쪽 표 식이 첫 칸만 읽혀 검사가 헛짚는다(값은 그대로)
+  for (const e of sheetEntries(files)) if (/^(보고서|Dart_?)(BS|PL)/i.test(e.name)) files[e.part] = enc(unshareFormulas(dec(files[e.part])));
   try { report.notes.push(...reportKeyGaps(readWorkbook(zipFn(files)))); } catch { /* 검사는 못 해도 파일은 낸다 */ }
   dropCalcChain(files);
   forceRecalc(files);
@@ -1227,8 +1229,57 @@ export function reportKeyGaps(book: SheetData[]): string[] {
       else if (!keys.has(norm(key))) miss.push(`${name.trim()}(${row}행, 과목 「${key.trim()}」) ${Math.round(v).toLocaleString('ko-KR')}`);
     }
     if (miss.length) out.push(`${L.sheet}: 회사제시 금액이 있는데 ${mine.map((r) => r.name).join('·')} 에 줄이 없습니다 — ${miss.join(' · ')}. 보고서 합계가 정산표와 어긋납니다(보고서에 줄을 넣거나 과목을 고르십시오).`);
+    for (const r of mine) { const m = rightBlockGaps(r, sh, L); if (m) out.push(m); }
   }
   return out;
+}
+
+/**
+ * 보고서 오른쪽 표(DART 공시 모양) 검사(세원특수금속 2026-12-14) — 왼쪽 SUMIF 줄에 금액이 있는데 오른쪽 표의 어느 식도
+ * 그 칸을 안 가리키면, 작년 공시에 없던 과목(상품·부가세대급금 …)이 오른쪽 표에서 빠져 대차가 어긋난다.
+ * 오른쪽 표 = 왼쪽 SUMIF 열 가운데 맨 오른쪽 열 + 1(합계 열) 보다 오른쪽 열의 식. 오른쪽 표가 없는 보고서는 보지 않는다.
+ * 금액은 캐시 값 대신 정산표에서 직접 더한다(엔진이 만든 파일은 다시 계산 전이라 캐시가 없다).
+ */
+function rightBlockGaps(rep: SheetData, sh: SheetData, L: TableLayout): string | null {
+  const sumifs: { col: number; row: number; key: string; neg: boolean }[] = [];
+  for (const [ref, c] of rep.cells) {
+    const m = c.formula && /^(-?)SUMIFS?\(\s*'?([^'!(),]+)'?!\$?[A-Z]{1,3}\$?\d*:\$?[A-Z]{1,3}\$?\d*\s*,\s*([^,]+?)\s*,/i.exec(c.formula.trim());
+    if (!m || m[2] !== L.sheet) continue;
+    const k = m[3].replace(/\$/g, '');
+    const key = /^".*"$/.test(k) ? k.slice(1, -1) : /^[A-Z]{1,3}\d+$/.test(k) ? rep.cells.get(k)?.text ?? '' : '';
+    const [, cl, rw] = /^([A-Z]+)(\d+)$/.exec(ref)!;
+    if (key.trim()) sumifs.push({ col: colNum(cl), row: Number(rw), key: norm(key), neg: m[1] === '-' });
+  }
+  if (!sumifs.length) return null;
+  const curCol = Math.min(...sumifs.map((s) => s.col));          // 당기 SUMIF 열(C) — 전기(E)는 보지 않는다
+  const edge = Math.max(...sumifs.map((s) => s.col)) + 1;         // 왼쪽 합계 열(F)까지가 왼쪽 표
+  const picked = new Set<string>();
+  let right = false;
+  for (const [ref, c] of rep.cells) {
+    if (!c.formula || colNum(/^[A-Z]+/.exec(ref)![0]) <= edge) continue;
+    for (const m of c.formula.matchAll(/(?<![!A-Z$])\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?(?![(!])/g)) {
+      const c1 = colNum(m[1]), r1 = Number(m[2]), c2 = m[3] ? colNum(m[3]) : c1, r2 = m[4] ? Number(m[4]) : r1;
+      if (c1 > curCol || c2 < curCol) continue;
+      right = true;
+      for (let r = r1; r <= r2; r++) picked.add(`${r}`);
+    }
+  }
+  if (!right) return null;
+  const amt = new Map<string, number>();
+  for (const row of L.accounts) {
+    const v = sh.cells.get(`${colName(L.cur)}${row}`)?.num;
+    const k = norm(sh.cells.get(`${colName(L.fsli!)}${row}`)?.text ?? '');
+    if (v && k) amt.set(k, (amt.get(k) ?? 0) + v);
+  }
+  const miss: string[] = [];
+  for (const s of sumifs) {
+    if (s.col !== curCol || picked.has(`${s.row}`)) continue;
+    const v = (amt.get(s.key) ?? 0) * (s.neg ? -1 : 1);
+    if (Math.round(v) === 0) continue;
+    const name = (rep.cells.get(`B${s.row}`)?.text ?? rep.cells.get(`A${s.row}`)?.text ?? s.key).trim();
+    miss.push(`${name}(${colName(s.col)}${s.row}) ${Math.round(v).toLocaleString('ko-KR')}`);
+  }
+  return miss.length ? `${rep.name}: 왼쪽 표에는 금액이 있는데 오른쪽 공시 표에 줄이 없습니다 — ${miss.join(' · ')}. 오른쪽 표 합계·대차가 어긋납니다(작년 공시에 없던 과목이면 줄을 넣으십시오).` : null;
 }
 
 /** 머리(1~8행) — 날짜 일련번호를 map 대로, 「10기」·「제 10 기」를 한 해 앞으로. */

@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.131.5',
+    date: '2026-12-14',
+    title: '📒 정산표 — Dart_BS·PL 오른쪽 공시 표에 빠진 과목 알림',
+    highlights: [
+      '보고서 시트 왼쪽 표에는 금액이 있는데 오른쪽 공시 표(작년 DART 모양)에 그 줄이 없으면 알림으로 보여 줍니다 — 작년에 없던 과목(상품·부가세대급금 등) 때문에 오른쪽 표 대차가 어긋나는 것을 미리 잡습니다.',
+    ],
+  },
+  {
     version: '3.131.4',
     date: '2026-12-14',
     title: '📒 정산표 — 보고서BS·PL(Dart_BS·PL)에 줄이 없는 계정 알림',
