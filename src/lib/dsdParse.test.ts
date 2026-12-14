@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   plain, notesSection, outerParagraphs, noteHeadings, parseNoteList,
-  documentName, documentPeriod,
+  documentName, documentPeriod, cutTitle, plainHead, auditeeName, companyName, bareName,
 } from './dsdParse.ts';
+import { parseNoteBlocks } from './dsdBlocks.ts';
 
 // 명진산업개발 FY25 감사보고서의 실제 모양을 줄여 옮긴 것.
 const XML = `<?xml version="1.0" encoding="utf-8"?>
@@ -90,4 +91,36 @@ test('문서 종류와 회계기간을 읽는다', () => {
   assert.equal(documentName(XML), '감사보고서');
   assert.deepEqual(documentPeriod(XML), { from: '2025-01-01', to: '2025-12-31' });
   assert.equal(documentPeriod('<DOCUMENT/>'), null);
+});
+
+// PEF·SPC 보고서 — 제목 뒤에 빈 줄 없이 홑 줄바꿈(&amp;cr; 하나)만 두고 본문이 붙는다(오큘러스제1호 FY25).
+const PEF = `<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><DOCUMENT-HEADER><DOCUMENT-NAME ACODE="00760">감사보고서</DOCUMENT-NAME>
+<COMPANY-NAME AREGCIK="00000000">알파인기술투자주식회사</COMPANY-NAME></DOCUMENT-HEADER>
+<SECTION-1><TITLE ATOC="Y">독립된 감사인의 감사보고서</TITLE>
+<P>우리는 오큘러스제1호사모투자 합자회사(이하 “회사”)의 재무제표를 감사하였습니다.</P></SECTION-1>
+<SECTION-2><TITLE ATOC="Y">주석</TITLE>
+<P>1. 일반사항&amp;cr;오큘러스제1호사모투자 합자회사(이하 &quot;당사&quot;)는 자본시장과 금융투자업에 관한법률(이하 &quot;자본시장법&quot;)에 따라 설립되었습니다.</P>
+<P>2. 중요한 회계처리방침</P>
+<P>3. 현금및현금성자산 등</P>
+</SECTION-2></DOCUMENT>`;
+
+test('PEF — 홑 줄바꿈 뒤 본문을 제목으로 끌어오지 않는다', () => {
+  assert.deepEqual(parseNoteList(PEF).map((n) => n.title), ['일반사항', '중요한 회계처리방침', '현금및현금성자산 등']);
+  const b = parseNoteBlocks(PEF);
+  assert.equal(b[0].title, '일반사항');
+  // 본문은 버리지 않는다 — 첫 문단으로 남는다
+  assert.match(JSON.stringify(b[0].blocks[0]), /자본시장과 금융투자업/);
+});
+
+test('두 줄로 감긴 짧은 제목은 끊지 않는다', () => {
+  assert.equal(plainHead('11. 금융부채의 유동성 위험관리 방법 및\n종류별 만기 분석'), '11. 금융부채의 유동성 위험관리 방법 및 종류별 만기 분석');
+  assert.equal(cutTitle(plainHead('1. 일반사항\n' + '가'.repeat(41)).replace(/^1\.\s*/, '')), '일반사항');
+});
+
+test('회사 이름은 감사의견 문장에서 — 문서 정보에 남은 옛 이름보다 앞선다', () => {
+  assert.equal(companyName(PEF), '알파인기술투자주식회사');
+  assert.equal(auditeeName(PEF), '오큘러스제1호사모투자 합자회사');
+  assert.ok(bareName(auditeeName(PEF)).includes(bareName('오큘러스제1호')));
+  assert.equal(auditeeName(XML), '');
 });

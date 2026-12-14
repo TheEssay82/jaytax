@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { readDsd, readContents } from '../../lib/dsdFile';
 import { parseNoteBlocks, type NoteBlocks } from '../../lib/dsdBlocks';
-import { companyName, bareName, documentPeriod } from '../../lib/dsdParse';
+import { companyName, auditeeName, bareName, documentPeriod } from '../../lib/dsdParse';
 import { parseStatements, type FsLine } from '../../lib/fsParse';
 import { isHalfReport } from '../../lib/dsdHalf';
 import { borrowSource, type BorrowOpts } from '../../lib/dsdBorrow';
@@ -73,7 +73,7 @@ export function useDsdFile() {
       const src = borrowSource(xml);
       setDsd({
         name: f.name, bytes, blocks, fs: parseStatements(xml),
-        docName: info.docName, company: companyName(xml), half: looksHalf, looksHalf,
+        docName: info.docName, company: auditeeName(xml) || companyName(xml), half: looksHalf, looksHalf,
         borrow: { on: false, fy: src.fy, term: src.term, names: src.names.join(', '), prior: null, priorName: '' },
         docFy: (() => { const t = documentPeriod(xml)?.to?.replace(/[^\d]/g, '') ?? ''; return t.length >= 4 ? Number(t.slice(0, 4)) : null; })(),
         keep: false,

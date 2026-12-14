@@ -4,7 +4,7 @@
 // 넣어야** 하기 때문이다. 원본 XML 을 틀로 두고 글자만 갈아끼우면 표 너비·정렬 같은 속성이
 // 하나도 상하지 않는다(2026-09-12 실측 — 읽고 그대로 다시 쓰면 원본과 바이트 단위로 같았다).
 import {
-  notesSection, noteHeadings, plain, INLINE, stripInline, hasInline,
+  notesSection, noteHeadings, plainHead, INLINE, stripInline, hasInline,
   unescapeXml, escapeXml, splitParts, joinParts,
 } from './dsdParse';
 
@@ -365,7 +365,7 @@ export function parseNoteBlocks(xml: string): NoteBlocks[] {
     if (sl.tag !== 'P') return;
     if (owner(sl.start, tables) !== -1) return;
     splitParts(unescapeXml(stripInline(sl.raw))).forEach((p, k) => {
-      paraSlots.push({ slot: i, part: k, text: plain(p) });
+      paraSlots.push({ slot: i, part: k, text: plainHead(p) });
     });
   });
   const heads = noteHeadings(paraSlots.map((p) => p.text));

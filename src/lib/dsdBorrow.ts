@@ -70,6 +70,8 @@ export function borrowSource(xml: string): { fy: number | null; term: number | n
   const t = /제\s*(\d{1,3})\s*(?:\(당\))?\s*기/.exec(s);
   const names = new Map<string, number>();
   for (const m of s.matchAll(/(?:주식회사|\(주\)|㈜)\s*([^\s(（<>&"“]{2,30})\s*\(\s*이하/g)) names.set(m[1], (names.get(m[1]) ?? 0) + 1);
+  // PEF·SPC — 「오큘러스제1호사모투자 합자회사(이하」·「이니어스인프라하유한회사(이하」. 법인격은 떼고 이름만.
+  for (const m of s.matchAll(/([^\s(（<>&"“;]{2,30}?)\s?(?:합자회사|유한책임회사|유한회사)\s*\(\s*이하/g)) names.set(m[1], (names.get(m[1]) ?? 0) + 1);
   return { fy, term: t ? Number(t[1]) : null, names: [...names.keys()] };
 }
 

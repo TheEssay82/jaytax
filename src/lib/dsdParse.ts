@@ -86,6 +86,26 @@ export function joinParts(parts: string[]): string {
  * 잃어서, 알티스트 1번이 「회사의 개요 주식회사 알티스트(이하 "당사")는 …」로 잘렸다.
  * 경계가 있으면 그것을 쓰고, 없을 때만 말머리로 자른다(cutTitle).
  */
+/**
+ * 머리글 판정용 글 — plain 과 같되, **제목 줄과 본문 줄을 가르는 홑 줄바꿈**을 표시(U+2029)로 남긴다.
+ *
+ * PEF·SPC 보고서는 「1. 일반사항&cr;오큘러스제1호사모투자 합자회사(이하 "당사")는 …」처럼 제목 뒤에
+ * 빈 줄 없이 홑 줄바꿈만 두고 본문을 붙인다. plain 은 줄바꿈을 공백으로 뭉개서 제목이
+ * 「일반사항 오큘러스제1호사모투자 합자회사(이하 "당사")는 자본시장과」로 잘렸다(2026-12-15, 7곳 전부).
+ * 두 줄로 감긴 긴 제목과 헷갈리지 않게, **줄바꿈 뒤가 40자를 넘는 문장일 때만** 표시한다.
+ * U+2029 는 정규식 `\s` 에 들어가므로 afterTitle 같은 공백 건너뛰기에는 영향이 없다.
+ */
+export const HEAD_BREAK = '\u2029';
+export function plainHead(s: string): string {
+  const t = (s ?? '').replace(/<[^>]+>/g, ' ');
+  const i = t.indexOf('\n');
+  if (i < 0) return plain(s);
+  const head = plain(t.slice(0, i));
+  const tail = plain(t.slice(i + 1));
+  if (!/^\d{1,2}\s*\.\s*\S/.test(head) || tail.length <= 40) return plain(s);
+  return `${head} ${HEAD_BREAK} ${tail}`;
+}
+
 export function headingCandidate(rawInner: string): string {
   return plain(splitParts(unescapeXml(rawInner))[0] ?? '');
 }
@@ -135,6 +155,7 @@ export function noteHeadings(paras: string[]): ParsedNote[] {
 export function cutTitle(rest: string): string {
   const s = (rest ?? '').trim();
   const marks = [
+    new RegExp(`\\s*${HEAD_BREAK}`),               // 제목 줄 뒤 홑 줄바꿈(plainHead 표시)
     /\s{2,}/,                                   // 공백 두 칸 이상
     /\s*[(（](?:\d+|\*|주)/,                     // (1) · (*) · (주)
     /\s*[①-⑳]/,
@@ -179,7 +200,7 @@ export function hasInline(raw: string): boolean {
  */
 export function parseNoteList(xml: string): ParsedNote[] {
   const paras = outerParagraphRaw(notesSection(xml))
-    .flatMap((raw) => splitParts(unescapeXml(stripInline(raw))).map(plain));
+    .flatMap((raw) => splitParts(unescapeXml(stripInline(raw))).map(plainHead));
   return noteHeadings(paras);
 }
 
@@ -224,9 +245,22 @@ export function companyName(xml: string): string {
   return unescapeXml(/<COMPANY-NAME[^>]*>([^<]*)<\/COMPANY-NAME>/.exec(xml ?? '')?.[1] ?? '').trim();
 }
 
+/**
+ * 감사받는 회사 이름 — 감사의견 첫 문장 「우리는 X(이하 "회사")의 재무제표를 감사하였습니다」에서.
+ *
+ * `<COMPANY-NAME>` 은 DART 편집기에서 다른 회사 파일을 복사해 만들면 **그 회사 이름이 그대로 남는다.**
+ * PEF·SPC 7곳이 전부 「알파인기술투자주식회사」, 에스티이차전지는 「에이치앤아비즈」로 남아 있었다
+ * (2026-12-15). 본문 문장이 진짜라 그것을 먼저 쓴다. 못 찾으면 빈 문자열.
+ */
+export function auditeeName(xml: string): string {
+  const t = plain(unescapeXml(xml ?? '').replace(/<[^>]+>/g, ' '));
+  const m = /우리는\s+(.{2,60}?)\s*[(（]\s*이하/.exec(t);
+  return m ? m[1].trim() : '';
+}
+
 /** 회사 이름을 견줄 수 있게 다듬는다 — 괄호·법인격·공백을 뗀다. */
 export function bareName(s: string): string {
   return (s ?? '')
-    .replace(/\(\s*주\s*\)|주식회사|㈜|\(유\)|유한회사/g, '')
+    .replace(/\(\s*주\s*\)|주식회사|㈜|\(유\)|유한책임회사|유한회사|합자회사/g, '')
     .replace(/[\s()·.,\-]/g, '');
 }

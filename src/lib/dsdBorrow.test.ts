@@ -86,3 +86,8 @@ test('올해 사전작성본을 틀로(keep) — 글자·기수 그대로, 빈 �
   assert.equal(p.cells.find((c) => c.row === row && c.col === 5)?.num, 4000000);    // 있는 값 그대로(전기로 밀지 않음)
   assert.deepEqual(p.cells.filter((c) => c.kind === 'head').map((c) => c.text), ['구 분', '제9(당)기', '제8(전)기']);
 });
+
+test('PEF·SPC 이름 — 합자회사·유한회사 앞 이름만 바꿀 것으로 잡는다', () => {
+  const x = '<P>오큘러스제1호사모투자 합자회사(이하 &quot;당사&quot;)는</P><P>이니어스인프라하유한회사(이하 "당사")는</P>';
+  assert.deepEqual(borrowSource(x).names, ['오큘러스제1호사모투자', '이니어스인프라하']);
+});
