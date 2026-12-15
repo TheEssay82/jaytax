@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.140.1',
+    date: '2026-12-15',
+    title: '📁 일반조서 관리 — 확인서 별첨 점검도 걸러진 회사만',
+    highlights: [
+      '「📋 확인서 별첨 점검」이 구분·담당·진행 색 거르기를 건 지금 목록의 회사만 점검합니다.',
+    ],
+  },
+  {
     version: '3.140.0',
     date: '2026-12-15',
     title: '📁 일반조서 관리 — 회사 목록을 구분·담당으로 거르기',

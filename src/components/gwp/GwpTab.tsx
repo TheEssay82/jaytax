@@ -258,6 +258,23 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const kindOf = (e: { fy: number; entityId: string }, m: Map<string, AuditKind> = kinds): AuditKind => m.get(`${e.fy}:${e.entityId}`) ?? '외감';
   const kind: AuditKind = picked ? kindOf(picked) : '외감';
   const lobby = usesLobby(kind);
+  // 구분·담당·진행 색 세 거르기를 함께 건다. 칩 숫자는 나머지 둘을 건 상태로 센다.
+  const fc = (e: Engagement) => { const f = facetOf?.(e.fy, e.entityId) ?? { kind: null, cpa: null }; return { kg: kindGroupOf(f.kind ?? kindOf(e)), cg: cpaGroupOf(f.cpa) }; };
+  const passKind = (e: Engagement) => !kindFilter || fc(e).kg === kindFilter;
+  const passCpa = (e: Engagement) => !cpaFilter || fc(e).cg === cpaFilter;
+  const passProg = (e: Engagement) => !progFilter || progOf(e.id).key === progFilter;
+  const progCounts = new Map<string, number>();
+  const kindCounts = new Map<KindGroup, number>();
+  const cpaCounts = new Map<string, number>();
+  for (const e of listBase) {
+    const f = fc(e);
+    if (passKind(e) && passCpa(e)) { const k = progOf(e.id).key; progCounts.set(k, (progCounts.get(k) ?? 0) + 1); }
+    if (passCpa(e) && passProg(e)) kindCounts.set(f.kg, (kindCounts.get(f.kg) ?? 0) + 1);
+    if (passKind(e) && passProg(e)) cpaCounts.set(f.cg, (cpaCounts.get(f.cg) ?? 0) + 1);
+  }
+  const baseN = listBase.filter((e) => passKind(e) && passCpa(e)).length;
+  /** 지금 걸러진 목록 — 회사 목록과 「확인서 별첨 점검」이 같이 쓴다 */
+  const filtered = listBase.filter((e) => passKind(e) && passCpa(e) && passProg(e));
   /** 이 단계의 마감(확정 뒤) — 외감·상장은 Lobby 올림, 임의·PAPER 는 1·2차는 확정으로 끝, 3차는 IBCENTER 첨부 */
   const closedAt = (n: StageNo, up: StageNo[] = lobbyUp, lob: boolean = lobby) => (lob || n === 3 ? up.includes(n) : true);
   // 표준양식은 **조서 양식 기준**으로 고른다(재무제표 회계기준이 아니다).
@@ -456,13 +473,13 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
    * 올해 양식 참고 파일 — 작년과 문구가 다른 조서만 올해 양식으로 모아, 다른 문구에 노란 바탕을 칠해 내려받는다.
    * 사용자 2026-09-27: 「올해 수정된 표준조서양식이 있다면 참고는 할 수 있어야 합니다」. 판으로 올리지 않는다(참고용).
    */
-  /** 경영자확인서 별첨 1·2·5 — 지금 목록의 회사들을 한 엑셀로(사용자 2026-12-07) */
+  /** 경영자확인서 별첨 1·2·5 — 지금 걸러진 목록의 회사들을 한 엑셀로(사용자 2026-12-07 · 거르기 반영 2026-12-15) */
   async function attachCheck() {
-    if (!listBase.length) return;
-    setBusy('attach'); setErr(null); setMsg(`경영자확인서 별첨 점검 — ${listBase.length}곳 DSD 읽는 중…`);
+    if (!filtered.length) return;
+    setBusy('attach'); setErr(null); setMsg(`경영자확인서 별첨 점검 — ${filtered.length}곳 DSD 읽는 중…`);
     try {
       const inputs = await attachCheckInputs(
-        listBase.map((e) => ({ id: e.id, fy: e.fy, entityId: e.entityId, company: e.entityName, kind: kindLabel(kindOf(e)), periodTo: e.periodTo ?? null })),
+        filtered.map((e) => ({ id: e.id, fy: e.fy, entityId: e.entityId, company: e.entityName, kind: kindLabel(kindOf(e)), periodTo: e.periodTo ?? null })),
         (d, t) => setMsg(`경영자확인서 별첨 점검 — DSD 읽는 중 ${d}/${t}`),
       );
       const rows = inputs.map(assess);
@@ -787,22 +804,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             </div>
             {engs.length === 0 && <Empty text="아직 작업 건이 없습니다. 「새 건 만들기」로 시작하세요." />}
             {inYear.length > 0 && (() => {
-              // 구분·담당·진행 색 세 거르기를 함께 건다. 칩 숫자는 나머지 둘을 건 상태로 센다.
-              const fc = (e: Engagement) => { const f = facetOf?.(e.fy, e.entityId) ?? { kind: null, cpa: null }; return { kg: kindGroupOf(f.kind ?? kindOf(e)), cg: cpaGroupOf(f.cpa) }; };
-              const passKind = (e: Engagement) => !kindFilter || fc(e).kg === kindFilter;
-              const passCpa = (e: Engagement) => !cpaFilter || fc(e).cg === cpaFilter;
-              const passProg = (e: Engagement) => !progFilter || progOf(e.id).key === progFilter;
-              const counts = new Map<string, number>();
-              const kindCounts = new Map<KindGroup, number>();
-              const cpaCounts = new Map<string, number>();
-              for (const e of listBase) {
-                const f = fc(e);
-                if (passKind(e) && passCpa(e)) { const k = progOf(e.id).key; counts.set(k, (counts.get(k) ?? 0) + 1); }
-                if (passCpa(e) && passProg(e)) kindCounts.set(f.kg, (kindCounts.get(f.kg) ?? 0) + 1);
-                if (passKind(e) && passProg(e)) cpaCounts.set(f.cg, (cpaCounts.get(f.cg) ?? 0) + 1);
-              }
-              const baseN = listBase.filter((e) => passKind(e) && passCpa(e)).length;
-              const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : listBase.filter((e) => passKind(e) && passCpa(e) && passProg(e));
+              const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : filtered;
               const chip = (on: boolean, n: number) => ({
                 display: 'inline-flex', alignItems: 'center', gap: 5, cursor: n ? 'pointer' : 'default', fontFamily: 'inherit', fontSize: 'var(--fs-1)',
                 border: `1px solid ${on ? 'var(--navy)' : 'var(--rule)'}`, background: on ? 'var(--navy-bg)' : '#fff', color: 'var(--ink-2)',
@@ -827,13 +829,13 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     )}
                     <button style={chip(!progFilter, baseN)} onClick={() => { setProgFilter(null); setListOpen(true); }}>전체 {baseN}</button>
                     {(Object.keys(PROGRESS) as (keyof typeof PROGRESS)[]).map((k) => (
-                      <button key={k} style={chip(progFilter === k, counts.get(k) ?? 0)} disabled={!counts.get(k)} title={`${PROGRESS[k].label}인 회사만 보기 — 다시 누르면 전체`}
+                      <button key={k} style={chip(progFilter === k, progCounts.get(k) ?? 0)} disabled={!progCounts.get(k)} title={`${PROGRESS[k].label}인 회사만 보기 — 다시 누르면 전체`}
                         onClick={() => { setProgFilter(progFilter === k ? null : k); setListOpen(true); }}>
-                        <span style={{ width: 10, height: 10, borderRadius: 3, background: PROGRESS[k].color }} />{PROGRESS[k].label} {counts.get(k) ?? 0}
+                        <span style={{ width: 10, height: 10, borderRadius: 3, background: PROGRESS[k].color }} />{PROGRESS[k].label} {progCounts.get(k) ?? 0}
                       </button>
                     ))}
-                    <button className="btn-sm" style={{ marginLeft: picked ? undefined : 'auto' }} disabled={!!busy || !listBase.length} onClick={() => void attachCheck()}
-                      title={`경영자확인서 별첨 1 담보 · 2 견질어음 · 5 의사록이 회사마다 무엇으로 채워질지 한 엑셀로 — 지금 목록 ${listBase.length}곳`}>
+                    <button className="btn-sm" style={{ marginLeft: picked ? undefined : 'auto' }} disabled={!!busy || !filtered.length} onClick={() => void attachCheck()}
+                      title={`경영자확인서 별첨 1 담보 · 2 견질어음 · 5 의사록이 회사마다 무엇으로 채워질지 한 엑셀로 — 지금 걸러진 목록 ${filtered.length}곳`}>
                       {busy === 'attach' ? '점검 중…' : '📋 확인서 별첨 점검'}
                     </button>
                     {picked && (
