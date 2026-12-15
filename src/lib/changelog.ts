@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.144.0',
+    date: '2026-12-16',
+    title: '🔍 JET — 회사 목록을 구분·담당으로 거르기',
+    highlights: [
+      '다른 감사 화면과 같은 거르기를 JET 회사 목록에도 두었습니다 — 구분(공시대상(상장+외감) · 임의감사 · PEF·SPC)과 담당(정우철 · 조현규 · 김준성 · 지정). 회사 줄에 구분·담당을 적었습니다.',
+    ],
+  },
+  {
     version: '3.143.1',
     date: '2026-12-16',
     title: '📒 정산표 관리 — 알엑스씨 결산명세서(BS · 월별PL) 읽기',
