@@ -2,6 +2,7 @@
 // 위: 신규 등록 폼(회계연도·거래처·기준일·담당회계사) + 전기 리스트 가져오기
 // 아래: 등록된 조회서 목록 — 수정·삭제, 조회처 명세 편집으로 진입
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useKindCpaFilter } from '../common/KindCpaChips';
 import { listDocClients, type DocClient } from '../../lib/docClientsApi';
 import { listProfiles, type UserProfile } from '../../lib/usersApi';
 import {
@@ -108,10 +109,13 @@ export default function ConfirmRegisterTab() {
       .map((c) => ({ ...c, already: taken.has(c.id) }));
   }, [clients, clientQ, rows, fy, priorClientIds]);
 
-  const view = useMemo(
+  const yearView = useMemo(
     () => (filterYear === 'all' ? rows : rows.filter((r) => r.fiscalYear === filterYear)),
     [rows, filterYear],
   );
+  // 구분·담당 거르기 — 아래 목록만(위 「등록」의 거래처 고르기는 그대로 전체). 사용자 2026-12-16
+  const kc = useKindCpaFilter(yearView, (r) => ({ fy: r.fiscalYear, entityId: r.entityId }));
+  const view = useMemo(() => yearView.filter(kc.pass), [yearView, kc.sig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 표는 Grid 한 부품으로 — 정렬·열 필터·열 숨김/순서·너비·복사가 함께 온다(2026-12-13).
   // 「✏️」을 누르면 그 줄이 통째로 고치는 폼으로 바뀌고, 그동안 정렬·필터는 잠긴다.
@@ -309,6 +313,7 @@ export default function ConfirmRegisterTab() {
           <button className="btn-sm" onClick={grid.clearFilters}>열 필터 지우기 ({grid.filterCount})</button>
         )}
       </div>
+      {kc.chips && <div style={{ padding: '2px 0 4px' }}>{kc.chips}</div>}
 
       <Grid grid={grid} rowKey={(r) => r.id} maxHeight={tblH}
         detail={{

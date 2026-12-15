@@ -4,6 +4,7 @@
 //  · 실물발송 — 등기번호를 넣으면 발송 처리 + 우체국 조회 링크
 // 모두 발송되면 그 거래처가 '발송완료'가 되고 발송일이 표시된다(집계는 조회처에서 계산).
 import { useEffect, useMemo, useState } from 'react';
+import { useKindCpaFilter } from '../common/KindCpaChips';
 import { todayYmd } from '../../lib/format';
 import {
   listConfirmations,
@@ -39,7 +40,10 @@ export const stageStyle = (s: string): React.CSSProperties => {
 };
 
 export default function ConfirmDispatchTab() {
-  const [rows, setRows] = useState<Confirmation[]>([]);
+  const [allRows, setRows] = useState<Confirmation[]>([]);
+  // 구분·담당 거르기 — 다른 감사 화면과 같은 묶음(사용자 2026-12-16). 아래 표·합계는 걸러진 거래처로 센다.
+  const kc = useKindCpaFilter(allRows, (r) => ({ fy: r.fiscalYear, entityId: r.entityId }));
+  const rows = useMemo(() => allRows.filter(kc.pass), [allRows, kc.sig]); // eslint-disable-line react-hooks/exhaustive-deps
   const [items, setItems] = useState<Record<string, ConfirmItem[]>>({});
   const [years, setYears] = useState<number[]>([]);
   const [year, setYear] = useState(defaultFiscalYear());
@@ -182,6 +186,7 @@ export default function ConfirmDispatchTab() {
           <button className="btn-sm" onClick={grid.clearFilters}>열 필터 지우기 ({grid.filterCount})</button>
         )}
       </div>
+      {kc.chips && <div style={{ padding: '2px 0 4px' }}>{kc.chips}</div>}
 
       <Grid grid={grid} rowKey={(x) => x.conf.id} maxHeight={tblH}
         rowStyle={(x) => (openId === x.conf.id ? { background: '#EEF6FF' } : {})}

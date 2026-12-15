@@ -2,6 +2,7 @@
 // 2025 control sheet 의 '총괄시트' 자리. 다만 숫자를 손으로 적지 않고 조회처에서 집계한다.
 // 전자/실물을 나눠 발송·회수를 보여주고, 반송 건은 펼쳐서 사유까지 확인한다.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useKindCpaFilter } from '../common/KindCpaChips';
 import { Grid, GridExport, useGrid, type GridCol } from '../billing/grid';
 import { ColumnSettings } from '../clients/tableKit';
 import Empty from '../common/Empty';
@@ -22,7 +23,10 @@ import ConfirmAuditModal from './ConfirmAuditModal';
 import { takeConfFocus, onConfFocus } from '../../lib/confFocus';
 
 export default function ConfirmStatusTab() {
-  const [rows, setRows] = useState<Confirmation[]>([]);
+  const [allRows, setRows] = useState<Confirmation[]>([]);
+  // 구분·담당 거르기 — 다른 감사 화면과 같은 묶음(사용자 2026-12-16). 아래 표·합계는 걸러진 거래처로 센다.
+  const kc = useKindCpaFilter(allRows, (r) => ({ fy: r.fiscalYear, entityId: r.entityId }));
+  const rows = useMemo(() => allRows.filter(kc.pass), [allRows, kc.sig]); // eslint-disable-line react-hooks/exhaustive-deps
   const [items, setItems] = useState<Record<string, ConfirmItem[]>>({});
   const [years, setYears] = useState<number[]>([]);
   const [year, setYear] = useState(defaultFiscalYear());
@@ -235,6 +239,7 @@ export default function ConfirmStatusTab() {
           <button className="btn-sm" onClick={grid.clearFilters}>열 필터 지우기 ({grid.filterCount})</button>
         )}
       </div>
+      {kc.chips && <div style={{ padding: '2px 0 4px' }}>{kc.chips}</div>}
 
       {/* 거래처별 현황 */}
       <Grid grid={grid} rowKey={(x) => x.conf.id} maxHeight={tblH}

@@ -12,6 +12,8 @@ export interface Confirmation {
   id: string;
   fiscalYear: number;
   clientId: string;
+  /** 거래처 마스터(biz_entity) — 구분·담당 거르기용. 기장팀 거래처 등 이어지지 않은 건은 null */
+  entityId: string | null;
   companyName: string;
   baseDate: string;
   accountantId: string | null;
@@ -84,12 +86,14 @@ interface Row {
   created_at: string;
   updated_at: string;
   confirmation_items?: { count: number }[];
+  doc_clients?: { entity_id: string | null } | null;
 }
 
 const toConfirmation = (r: Row): Confirmation => ({
   id: r.id,
   fiscalYear: r.fiscal_year,
   clientId: r.client_id,
+  entityId: r.doc_clients?.entity_id ?? null,
   companyName: r.company_name || '',
   baseDate: r.base_date,
   accountantId: r.accountant_id,
@@ -102,7 +106,7 @@ const toConfirmation = (r: Row): Confirmation => ({
 
 /** 조회서 세트 목록. year 를 주면 해당 회계연도만. */
 export async function listConfirmations(year?: number): Promise<Confirmation[]> {
-  let q = supabase.from('confirmations').select('*, confirmation_items(count)');
+  let q = supabase.from('confirmations').select('*, confirmation_items(count), doc_clients(entity_id)');
   if (year !== undefined) q = q.eq('fiscal_year', year);
   const { data, error } = await q
     .order('fiscal_year', { ascending: false })
@@ -183,7 +187,7 @@ export async function deleteConfirmation(id: string): Promise<void> {
 export async function findConfirmation(fiscalYear: number, clientId: string): Promise<Confirmation | null> {
   const { data, error } = await supabase
     .from('confirmations')
-    .select('*, confirmation_items(count)')
+    .select('*, confirmation_items(count), doc_clients(entity_id)')
     .eq('fiscal_year', fiscalYear)
     .eq('client_id', clientId)
     .maybeSingle();
