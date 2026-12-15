@@ -1,11 +1,11 @@
 {
   "name": "jaytax",
   "private": true,
-  "version": "3.137.0",
+  "version": "3.138.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --config vite.collect.config.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "test:types": "tsc -p tsconfig.test.json",
     "lint": "oxlint",

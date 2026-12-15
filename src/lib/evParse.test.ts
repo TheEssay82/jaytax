@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   evNum, evDate, evMaskCard, evMaskAccount, evHeaderFromRows, evLinesFromTables,
-  evApprovalFromRows, evApprovedAt, evAttachList, evDecodeFileName, type EvRows,
+  evApprovalFromRows, evApprovedAt, evAttachList, evDecodeFileName, evAddDays, evDaysBetween, evCollectRange, evListAll, evBookmarklet, type EvRows, type EvListItem,
 } from './evParse';
 
 const row = (...t: string[]): EvRows[number] => t.map((text) => ({ text, rowSpan: 1, colSpan: 1 }));
@@ -86,4 +86,46 @@ test('내려받기 파일명 — EUC-KR 바이트를 한글로', () => {
   const latin1 = String.fromCharCode(0xb9, 0xfd, 0xc0, 0xce) + '.pdf';
   assert.equal(evDecodeFileName(`attachment;filename="${latin1}";`), '법인.pdf');
   assert.equal(evDecodeFileName(null), '');
+});
+
+test('수집 기간 — 최근 3개월, 달 끝은 줄인다', () => {
+  assert.deepEqual(evCollectRange('2026-12-15'), { from: '2026-09-15', to: '2026-12-15' });
+  assert.deepEqual(evCollectRange('2026-05-31'), { from: '2026-02-28', to: '2026-05-31' });
+  assert.deepEqual(evCollectRange('2026-02-10'), { from: '2025-11-10', to: '2026-02-10' });
+  assert.equal(evAddDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(evDaysBetween('2026-09-15', '2026-12-15'), 91);
+});
+
+test('25건이 꽉 차면 기간을 쪼개 빠짐없이 모은다', async () => {
+  // 하루에 하나씩 60건(10/1~11/29), 한 번에 25건까지만 주는 가짜 목록
+  const all: EvListItem[] = Array.from({ length: 60 }, (_, i) => ({
+    wfNo: `26-0000-${String(i).padStart(4, '0')}`, objectDocNo: 'x', exjunpyoNo: 'y', docType: 'EXJUNPYO',
+    submittedOn: evAddDays('2026-10-01', i), title: '', status: '',
+  }));
+  const calls: string[] = [];
+  const list = async (a: string, b: string) => {
+    calls.push(`${a}~${b}`);
+    return all.filter((x) => x.submittedOn! >= a && x.submittedOn! <= b).slice(0, 25);
+  };
+  const r = await evListAll('2026-09-15', '2026-12-15', list);
+  assert.equal(r.items.length, 60);
+  assert.deepEqual(r.full, []);
+  assert.ok(calls.length > 1);
+});
+
+test('하루에 25건 이상이면 그 날을 알린다', async () => {
+  const day: EvListItem[] = Array.from({ length: 30 }, (_, i) => ({ wfNo: `w${i}`, objectDocNo: 'x', exjunpyoNo: 'y', docType: 'EXJUNPYO', submittedOn: '2026-10-05', title: '', status: '' }));
+  const r = await evListAll('2026-10-05', '2026-10-05', async () => day.slice(0, 25));
+  assert.equal(r.items.length, 25);
+  assert.deepEqual(r.full, ['2026-10-05']);
+});
+
+test('책갈피 단추 — 열쇠는 창에만, 주소 질의문엔 시각만', () => {
+  const b = evBookmarklet('ab'.repeat(24), 'https://www.jaytax.co.kr');
+  assert.ok(b.startsWith('javascript:'));
+  assert.ok(b.includes("k:'" + 'ab'.repeat(24) + "'"));
+  assert.ok(b.includes("s.src='https://www.jaytax.co.kr/inbang/collect.js?t='+Date.now()"));
+  assert.equal(b.includes('collect.js?k'), false);
+  assert.throws(() => evBookmarklet("x';alert(1);'", 'https://www.jaytax.co.kr'));
+  assert.throws(() => evBookmarklet('ab'.repeat(24), "https://a.kr'+x"));
 });

@@ -3,7 +3,7 @@
 // 누가 무엇을 보는지는 서버 ev_can_see_member 가 정한다(정우철·정남지 = 전부, 회계사 = 자기 바구니, 그 밖 = 본인).
 import { supabase } from './supabase';
 
-export interface EvMember { id: string; team: string; name: string; basket: string | null; active: boolean }
+export interface EvMember { id: string; team: string; name: string; basket: string | null; active: boolean; profile_id: string | null; key_issued_at: string | null }
 export interface EvDocRow {
   id: string; member_id: string; wf_no: string; exjunpyo_no: string; title: string | null; amount: number;
   submitted_on: string | null; approved_at: string | null; latest_version: number; last_seen_at: string;
@@ -21,7 +21,7 @@ export interface EvRunRow { id: string; member_id: string; source: string; start
 const num = (v: unknown) => Number(v) || 0;
 
 export async function listEvMembers(): Promise<EvMember[]> {
-  const { data, error } = await supabase.from('inbang_member').select('id, team, name, basket, active').order('team').order('name');
+  const { data, error } = await supabase.from('inbang_member').select('id, team, name, basket, active, profile_id, key_issued_at').order('team').order('name');
   if (error) throw new Error(error.message);
   return (data ?? []) as EvMember[];
 }
@@ -55,8 +55,10 @@ export async function loadEvDoc(docId: string): Promise<{ versions: EvVersion[];
   return { versions, attachments: (a.data ?? []) as EvAttachRow[] };
 }
 
-export async function listEvRuns(limit = 30): Promise<EvRunRow[]> {
-  const { data, error } = await supabase.from('ev_collect_run').select('*').order('started_at', { ascending: false }).limit(limit);
+export async function listEvRuns(memberId?: string, limit = 30): Promise<EvRunRow[]> {
+  let q = supabase.from('ev_collect_run').select('*').order('started_at', { ascending: false }).limit(limit);
+  if (memberId) q = q.eq('member_id', memberId);
+  const { data, error } = await q;
   if (error) throw new Error(error.message);
   return (data ?? []) as EvRunRow[];
 }
@@ -66,4 +68,11 @@ export async function evAttachUrl(path: string, download?: string): Promise<stri
   const { data, error } = await supabase.storage.from('expense-evidence').createSignedUrl(path, 600, download ? { download } : undefined);
   if (error || !data) throw new Error(error?.message ?? '주소를 만들지 못했습니다');
   return data.signedUrl;
+}
+
+/** 본인 올리기 열쇠를 새로 만든다(마이그 0238). 돌려받은 열쇠는 이 화면에서만 쓰고 어디에도 남기지 않는다. 예전 단추는 바로 못 쓴다. */
+export async function issueEvKey(): Promise<string> {
+  const { data, error } = await supabase.rpc('ev_issue_key');
+  if (error) throw new Error(error.message);
+  return String(data);
 }

@@ -234,3 +234,64 @@ export function evParseDoneList(doc: Document, html: string): EvListItem[] {
   }
   return Array.from(seen.values());
 }
+
+// ── 수집 범위(1-b) ─────────────────────────────────────────────
+// 결재완료 목록은 한 쪽에 25건까지만 주고 쪽 넘기기가 주소로 안 된다 → 기간을 반으로 쪼개 25건 밑이 될 때까지 다시 묻는다.
+export const EV_LIST_PAGE = 25;
+
+/** YYYY-MM-DD 에 날수를 더한다(달력 날짜만, 시간대 무관). */
+export function evAddDays(d: string, n: number): string {
+  const [y, m, dd] = d.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, dd + n));
+  return t.toISOString().slice(0, 10);
+}
+
+/** 두 날짜 사이 날수(to - from). */
+export function evDaysBetween(from: string, to: string): number {
+  const a = Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10));
+  const b = Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10));
+  return Math.round((b - a) / 86400000);
+}
+
+/** 수집 기간 — 오늘 기준 상신일자 최근 3개월(같은 날짜, 달 끝은 줄임) ~ 오늘(설계 4.5). */
+export function evCollectRange(today: string, months = 3): { from: string; to: string } {
+  const [y, m, d] = today.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1 - months, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d, last));
+  return { from: t.toISOString().slice(0, 10), to: today };
+}
+
+/**
+ * 기간 안의 결재완료 목록을 빠짐없이 모은다. list 는 한 기간을 묻는 함수(최대 25건).
+ * 25건이 꽉 차면 반으로 나눠 다시 묻는다. 하루에 25건 이상이면 더 못 나누므로 full 에 그 날을 적는다.
+ */
+export async function evListAll(
+  from: string, to: string, list: (from: string, to: string) => Promise<EvListItem[]>,
+): Promise<{ items: EvListItem[]; full: string[] }> {
+  const seen = new Map<string, EvListItem>();
+  const full: string[] = [];
+  const walk = async (a: string, b: string): Promise<void> => {
+    const got = await list(a, b);
+    if (got.length >= EV_LIST_PAGE && evDaysBetween(a, b) > 0) {
+      const mid = evAddDays(a, Math.floor(evDaysBetween(a, b) / 2));
+      await walk(a, mid);
+      await walk(evAddDays(mid, 1), b);
+      return;
+    }
+    if (got.length >= EV_LIST_PAGE) full.push(a);
+    for (const it of got) if (!seen.has(it.wfNo)) seen.set(it.wfNo, it);
+  };
+  await walk(from, to);
+  return { items: Array.from(seen.values()), full };
+}
+
+/**
+ * 책갈피 단추 내용(1-b). 열쇠와 JAYTAX 주소를 창에 넣고 /inbang/collect.js 를 불러온다.
+ * 열쇠는 주소(질의문)에 싣지 않는다 — ERP·JAYTAX 서버 기록에 남지 않게.
+ */
+export function evBookmarklet(key: string, origin: string): string {
+  if (!/^[0-9a-f]{32,128}$/.test(key)) throw new Error('열쇠 모양이 이상합니다');
+  if (!/^https?:\/\/[A-Za-z0-9.:-]+$/.test(origin)) throw new Error('주소 모양이 이상합니다');
+  return `javascript:(function(){window.__INBANG={k:'${key}',o:'${origin}'};var s=document.createElement('script');s.src='${origin}/inbang/collect.js?t='+Date.now();document.body.appendChild(s);})();void 0`;
+}

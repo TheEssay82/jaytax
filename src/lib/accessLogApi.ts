@@ -30,6 +30,7 @@ export const ACTIONS = {
   ssong_approve: '쏭비서 결재 승인',
   ssong_reject: '쏭비서 결재 반려',
   fss_sync_failed: '금감원 수집 실패',
+  ev_issue_key: '[인당] 올리기 열쇠 발급',
 } as const;
 export type ActionKey = keyof typeof ACTIONS;
 export const actionLabel = (a: string) => (ACTIONS as Record<string, string>)[a] ?? a;
