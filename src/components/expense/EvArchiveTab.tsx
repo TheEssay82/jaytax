@@ -11,6 +11,7 @@ import { teamLabel } from '../../lib/teams';
 import { logAccess } from '../../lib/accessLogApi';
 import { useAuth } from '../../context/AuthContext';
 import { evBookmarklet } from '../../lib/evParse';
+import { evDiffHeader, evDiffLines, evDiffSummary, type EvLineChange } from '../../lib/evDiff';
 import { listEvMembers, listEvDocs, loadEvDoc, evAttachUrl, listEvRuns, issueEvKey, type EvRunRow, type EvMember, type EvDocRow, type EvVersion, type EvAttachRow } from '../../lib/evApi';
 
 const won = (n: number) => Math.round(n).toLocaleString();
@@ -36,6 +37,7 @@ const chip = (on: boolean): React.CSSProperties => ({
 type TabKey = 'mine' | 'archive';
 const TAB_KEY = 'jaytax:evArchiveTab';
 const ERP_URL = 'https://induk.ibcenter.kr/';
+const GUIDE_KEY = 'jaytax:evGuide';
 
 export default function EvArchiveTab() {
   const { user } = useAuth();
@@ -76,6 +78,13 @@ function MinePane({ me, onArchive }: { me: EvMember | null | undefined; onArchiv
   const [err, setErr] = useState<string | null>(null);
   const [runs, setRuns] = useState<EvRunRow[]>([]);
   const linkRef = useRef<HTMLAnchorElement>(null);
+  const [copied, setCopied] = useState(false);
+  const [guideOpen, setGuideOpen] = useState<boolean>(() => { try { return localStorage.getItem(GUIDE_KEY) !== 'closed'; } catch { return true; } });
+  const toggleGuide = () => { const v = !guideOpen; setGuideOpen(v); try { localStorage.setItem(GUIDE_KEY, v ? 'open' : 'closed'); } catch { /* 저장소 없음 */ } };
+  async function copyBm() {
+    if (!bm) return;
+    try { await navigator.clipboard.writeText(bm); setCopied(true); setTimeout(() => setCopied(false), 3000); } catch { alert('복사하지 못했습니다. 단추를 끌어다 놓아 주세요.'); }
+  }
   const bm = useMemo(() => (key ? evBookmarklet(key, window.location.origin) : null), [key]);
 
   useEffect(() => { if (me) { setIssuedAt(me.key_issued_at); listEvRuns(me.id, 10).then(setRuns).catch(() => setRuns([])); } }, [me]);
@@ -106,14 +115,24 @@ function MinePane({ me, onArchive }: { me: EvMember | null | undefined; onArchiv
           <span style={num}>1</span>
           <div style={{ flex: 1 }}>
             <div><b>「[인당] 결의서 보내기」 단추를 북마크바로 끌어다 놓기</b> <span style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>(처음 한 번만)</span></div>
-            {key ? <div style={{ marginTop: 6, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <a ref={linkRef} draggable onClick={(e) => { e.preventDefault(); alert('누르지 말고 북마크바로 끌어다 놓아 주세요. IBCENTER 화면에서 누르면 동작합니다.'); }}
-                style={{ display: 'inline-block', padding: '6px 14px', borderRadius: 999, background: '#2563EB', color: '#fff', fontWeight: 700, textDecoration: 'none', cursor: 'grab' }}>[인당] 결의서 보내기</a>
-              <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>← 마우스로 잡아 브라우저 위쪽 북마크바에 놓으세요. 북마크바가 안 보이면 Ctrl+Shift+B(맥은 ⌘+Shift+B).</span>
-            </div> : <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {key ? <>
+              <div style={{ marginTop: 6, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <a ref={linkRef} draggable onClick={(e) => { e.preventDefault(); alert('누르지 말고 북마크바로 끌어다 놓아 주세요. IBCENTER 화면에서 누르면 동작합니다.'); }}
+                  style={{ display: 'inline-block', padding: '6px 14px', borderRadius: 999, background: '#2563EB', color: '#fff', fontWeight: 700, textDecoration: 'none', cursor: 'grab' }}>[인당] 결의서 보내기</a>
+                <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>← 누르지 말고 마우스로 잡아 위쪽 북마크바에 놓으세요(아래 그림 1·2).</span>
+              </div>
+              <div style={{ marginTop: 6, fontSize: 'var(--fs-1)', color: 'var(--ink-3)', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                끌기가 어려우면
+                <button className="btn-sm" onClick={copyBm}>{copied ? '복사했습니다 ✓' : '단추 주소 복사'}</button>
+                → 북마크바 빈 곳을 오른쪽 클릭 → 「페이지 추가」 → 이름 <b>[인당] 결의서 보내기</b>, URL 칸에 붙여넣기 → 저장.
+              </div>
+            </> : <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <button className="btn-sm" disabled={busy} onClick={issue}>{issuedAt ? '단추 다시 만들기' : '단추 만들기'}</button>
-              {issuedAt && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{kst(issuedAt).slice(0, 10)}에 받은 단추가 있습니다. 북마크바에 있으면 그대로 쓰시면 됩니다. 잃어버렸을 때만 다시 만드세요(예전 단추는 못 쓰게 됩니다).</span>}
+              {issuedAt && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>
+                {kst(issuedAt).slice(0, 10)}에 만든 단추가 있습니다. <b>북마크바에 「[인당] 결의서 보내기」가 있으면 그대로 쓰시고, 없으면 「단추 다시 만들기」를 누르세요.</b> 다시 만들면 예전 단추는 못 쓰게 됩니다.
+              </span>}
             </div>}
+            <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 4 }}>크롬에 구글 계정으로 로그인해 두면, 다른 PC 의 크롬 북마크바에도 이 단추가 저절로 생깁니다(크롬 동기화).</div>
             <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 4 }}>단추 안에는 본인 전용 올리기 열쇠가 들어 있습니다. 결의서를 <b>올리기만</b> 할 수 있고, 보관함은 읽지 못합니다. 다른 사람에게 주지 마세요.</div>
             {err && <div style={{ color: '#B91C1C', fontSize: 'var(--fs-1)', marginTop: 4 }}>{err}</div>}
           </div>
@@ -132,6 +151,13 @@ function MinePane({ me, onArchive }: { me: EvMember | null | undefined; onArchiv
             <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>오른쪽 아래 진행 상자가 뜨고, 상신일 최근 3개월의 결재완료 지출결의서를 읽어 보냅니다. 이미 보낸 것은 건너뛰고, 바뀐 것만 새 판으로 남깁니다. ERP 의 단추는 누르지 않고 읽기만 합니다.</div>
           </div>
         </div>
+      </div>
+
+      <div className="card" style={{ padding: '8px 14px' }}>
+        <button onClick={toggleGuide} style={{ fontFamily: 'inherit', fontSize: 'var(--fs-2)', fontWeight: 700, border: 'none', background: 'none', padding: 0, cursor: 'pointer' }}>
+          {guideOpen ? '▾' : '▸'} 그림으로 보기 <span style={{ fontWeight: 400, fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{guideOpen ? '(단추를 놓았으면 접어 두세요)' : ''}</span>
+        </button>
+        {guideOpen && <PictureGuide />}
       </div>
 
       <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
@@ -276,6 +302,13 @@ function DocDetail({ doc, who }: { doc: EvDocRow; who: string }) {
   if (!v) return <div style={{ padding: 12 }}>저장된 판이 없습니다</div>;
   const h = v.header;
   const sum = v.lines.reduce((s, l) => s + l.total, 0);
+  const prev = versions[vi + 1];   // 판은 최신이 앞(내림차순) — 바로 앞 판과 비교
+  const hd = prev ? evDiffHeader(prev.header, h) : [];
+  const ld: EvLineChange[] = prev ? evDiffLines(prev.lines, v.lines) : [];
+  const changedOf = new Map(ld.filter((x) => x.kind === 'changed').map((x) => [x.lineNo, x.kind === 'changed' ? new Set(x.changes.map((c) => c.field)) : new Set<string>()]));
+  const addedNos = new Set(ld.filter((x) => x.kind === 'added').map((x) => x.lineNo));
+  const removed = ld.flatMap((x) => (x.kind === 'removed' ? [x.before] : []));
+  const mark = (no: number, f: string): React.CSSProperties => (changedOf.get(no)?.has(f) ? { background: '#FEF3C7', fontWeight: 700 } : {});
   const box: React.CSSProperties = { border: '1px solid var(--rule)', borderRadius: 6, padding: '8px 10px', background: 'var(--paper, #fff)' };
 
   return (
@@ -290,7 +323,7 @@ function DocDetail({ doc, who }: { doc: EvDocRow; who: string }) {
             {h.memo && <>비고 {h.memo}</>}
           </div>
           {versions.length > 1 && <div style={{ marginTop: 6, display: 'flex', gap: 4 }}>
-            {versions.map((x, i) => <button key={x.id} style={chip(i === vi)} onClick={() => setVi(i)}>{x.version}판 · {kst(x.created_at).slice(0, 10)}</button>)}
+            {versions.map((x, i) => <button key={x.id} style={chip(i === vi)} onClick={() => setVi(i)}>{x.version}판{i === 0 ? '(최신)' : ''} · {kst(x.created_at).slice(0, 10)} 수집</button>)}
           </div>}
         </div>
         <div style={box}>
@@ -309,6 +342,15 @@ function DocDetail({ doc, who }: { doc: EvDocRow; who: string }) {
           </div>)}
         </div>
       </div>
+      {prev && <div style={{ ...box, borderColor: '#F59E0B', background: '#FFFBEB' }}>
+        <div style={{ fontWeight: 700 }}>{prev.version}판 → {v.version}판에서 바뀐 것: {evDiffSummary(hd, ld)}</div>
+        {hd.length > 0 && <div style={{ fontSize: 'var(--fs-1)', marginTop: 4 }}>{hd.map((c) => <div key={c.field}>머리 {c.label}: <s style={{ color: 'var(--ink-3)' }}>{c.before || '(없음)'}</s> → <b>{c.after || '(없음)'}</b></div>)}</div>}
+        {ld.filter((x) => x.kind === 'changed').map((x) => x.kind === 'changed' && <div key={x.lineNo} style={{ fontSize: 'var(--fs-1)' }}>
+          {x.lineNo}번 줄 — {x.changes.map((c) => <span key={c.field} style={{ marginRight: 8 }}>{c.label} <s style={{ color: 'var(--ink-3)' }}>{c.before || '(없음)'}</s> → <b>{c.after || '(없음)'}</b></span>)}
+        </div>)}
+        {removed.map((l) => <div key={`r${l.line_no}`} style={{ fontSize: 'var(--fs-1)', color: '#991B1B' }}>{l.line_no}번 줄 삭제 — {l.vendor} {l.description} {won(l.total)}원</div>)}
+        <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 4 }}>아래 표에서 노랗게 칠한 칸이 바뀐 곳, 「새 줄」은 이번 판에 생긴 줄입니다.</div>
+      </div>}
       <div style={{ ...box, padding: 0, overflowX: 'auto' }}>
         <table className="tbl" style={{ width: '100%', fontSize: 'var(--fs-1)' }}>
           <thead><tr>
@@ -316,10 +358,11 @@ function DocDetail({ doc, who }: { doc: EvDocRow; who: string }) {
             <th style={{ textAlign: 'right' }}>공급가액</th><th style={{ textAlign: 'right' }}>부가세</th><th style={{ textAlign: 'right' }}>합계</th><th>계좌정보</th>
           </tr></thead>
           <tbody>
-            {v.lines.map((l) => <tr key={l.line_no}>
-              <td>{l.line_no}</td><td style={{ whiteSpace: 'nowrap' }}>{l.spend_date}</td><td>{l.vendor}</td><td>{l.description}</td>
-              <td>{l.debit_account}</td><td>{l.credit_account}</td><td style={{ whiteSpace: 'nowrap' }}>{l.inv_slip}</td>
-              <td style={{ textAlign: 'right' }}>{won(l.supply)}</td><td style={{ textAlign: 'right' }}>{won(l.vat)}</td><td style={{ textAlign: 'right' }}>{won(l.total)}</td>
+            {v.lines.map((l) => <tr key={l.line_no} style={addedNos.has(l.line_no) ? { background: '#ECFDF5' } : undefined}>
+              <td>{l.line_no}{addedNos.has(l.line_no) && <span style={{ color: '#166534', fontWeight: 700, marginLeft: 4 }}>새 줄</span>}</td>
+              <td style={{ whiteSpace: 'nowrap', ...mark(l.line_no, 'spend_date') }}>{l.spend_date}</td><td style={mark(l.line_no, 'vendor')}>{l.vendor}</td><td style={mark(l.line_no, 'description')}>{l.description}</td>
+              <td style={mark(l.line_no, 'debit_account')}>{l.debit_account}</td><td style={mark(l.line_no, 'credit_account')}>{l.credit_account}</td><td style={{ whiteSpace: 'nowrap' }}>{l.inv_slip}</td>
+              <td style={{ textAlign: 'right', ...mark(l.line_no, 'supply') }}>{won(l.supply)}</td><td style={{ textAlign: 'right', ...mark(l.line_no, 'vat') }}>{won(l.vat)}</td><td style={{ textAlign: 'right', ...mark(l.line_no, 'total') }}>{won(l.total)}</td>
               <td style={{ color: 'var(--ink-3)' }}>{l.account_info === '빈계좌번호' ? '' : l.account_info}</td>
             </tr>)}
             <tr style={{ fontWeight: 700 }}><td colSpan={7}>합계 {v.lines.length}줄</td>
@@ -329,6 +372,49 @@ function DocDetail({ doc, who }: { doc: EvDocRow; who: string }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/** 그림 안내 세 칸(사용자 2026-12-15 확정 모양): ① 북마크바 켜기 ② 단추를 끌어 올려 놓기 ③ IBCENTER 에서 누르기. */
+function PictureGuide() {
+  const frame: React.CSSProperties = { background: '#fff', border: '1px solid var(--rule)', borderRadius: 8, overflow: 'hidden' };
+  const addr = (t: string) => <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--rule)' }}><div style={{ background: '#F3F4F6', borderRadius: 999, padding: '3px 8px', fontSize: 11, color: '#6B7280' }}>{t}</div></div>;
+  const cell = (title: string, body: React.ReactNode, note: React.ReactNode) => (
+    <div style={{ background: '#F8FAFC', borderRadius: 10, padding: 10 }}>
+      <div style={{ fontSize: 'var(--fs-2)', fontWeight: 700, marginBottom: 6 }}>{title}</div>
+      <div style={frame}>{body}</div>
+      <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.5 }}>{note}</div>
+    </div>
+  );
+  const blue = '#185FA5';
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginTop: 8 }}>
+      {cell('1 · 북마크바 켜기', <>
+        <div style={{ display: 'flex', gap: 4, padding: '6px 8px', borderBottom: '1px solid var(--rule)' }}>{[0, 1, 2].map((i) => <span key={i} style={{ width: 8, height: 8, borderRadius: 999, background: '#D1D5DB' }} />)}</div>
+        {addr('www.jaytax.co.kr')}
+        <div style={{ padding: '5px 8px', border: `2px solid ${blue}`, background: '#E6F1FB', fontSize: 11, color: blue, fontWeight: 700 }}>☆ 여기가 북마크바</div>
+        <div style={{ height: 70 }} />
+      </>, <>안 보이면 <b>Ctrl+Shift+B</b><br />(맥은 ⌘+Shift+B)</>)}
+      {cell('2 · 단추를 끌어 올려 놓기', <>
+        {addr('www.jaytax.co.kr')}
+        <div style={{ padding: '5px 8px', borderBottom: '1px solid var(--rule)', fontSize: 11 }}><span style={{ border: `1.5px dashed ${blue}`, borderRadius: 999, padding: '1px 8px', color: blue }}>여기에 놓기</span></div>
+        <div style={{ position: 'relative', height: 90 }}>
+          <div style={{ position: 'absolute', left: '46%', top: 4, color: blue, fontSize: 22, fontWeight: 700 }}>↑</div>
+          <div style={{ position: 'absolute', left: 12, bottom: 12, background: blue, color: '#fff', borderRadius: 999, padding: '4px 10px', fontSize: 11, fontWeight: 700 }}>[인당] 결의서 보내기 ✋</div>
+        </div>
+      </>, <>파란 단추를 <b>누른 채로</b> 위로 끌고 가서 손을 뗍니다. 처음 한 번만.</>)}
+      {cell('3 · IBCENTER 에서 누르기', <>
+        {addr('induk.ibcenter.kr')}
+        <div style={{ padding: '5px 8px', borderBottom: '1px solid var(--rule)', fontSize: 11 }}><span style={{ border: `2px solid ${blue}`, background: '#E6F1FB', borderRadius: 999, padding: '1px 8px', color: blue, fontWeight: 700 }}>👆 [인당] 결의서 보내기</span></div>
+        <div style={{ position: 'relative', height: 90 }}>
+          <div style={{ position: 'absolute', right: 6, bottom: 6, width: '62%', border: `1.5px solid ${blue}`, borderRadius: 6, background: '#fff', padding: '5px 6px', fontSize: 11, lineHeight: 1.4 }}>
+            <div style={{ fontWeight: 700 }}>[인당] 결의서 보내기</div>
+            <div style={{ height: 4, background: blue, borderRadius: 2, margin: '3px 0' }} />
+            <div style={{ color: '#6B7280' }}>그대로 9 · 끝</div>
+          </div>
+        </div>
+      </>, <>로그인한 뒤 누르면 <b>오른쪽 아래</b>에 진행 상자가 뜹니다.</>)}
     </div>
   );
 }
