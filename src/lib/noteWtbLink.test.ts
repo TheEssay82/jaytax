@@ -55,6 +55,32 @@ test('같은 금액 줄이 둘이면 비워 두고 센다 · 보고서 줄이 �
   assert.equal(r.plans[0].cells.find((x) => x.row === 11 && x.col === 4)!.formula, "-('WBS'!T11)");
 });
 
+test('기초 칸 — 짝 기말 칸의 작년 값으로 정산표 잔액 줄을 찾아 그 줄의 전기 열에 잇는다(열 머리 · 줄 이름 둘 다)', () => {
+  const bs = (v: number, f: string, fp: string, pl = false): WtbSource => ({ v, f, fp, what: f, rep: !pl, pl });
+  // 유형자산 변동표 — 열 머리 「기초 | 취득 | 기말」. 작년 기초(388,599)는 정산표에 없고, 작년 기말(217,772)이 정산표 전기 열에 있다.
+  const r1 = linkToWtb([plan('N04 유형자산', [
+    { row: 7, col: 3, text: '구분', kind: 'head' }, { row: 7, col: 4, text: '기초', kind: 'head' }, { row: 7, col: 5, text: '취득', kind: 'head' }, { row: 7, col: 6, text: '기말', kind: 'head' },
+    { row: 8, col: 3, text: '비품', kind: 'text' }, { row: 8, col: 4, text: '', kind: 'input' }, { row: 8, col: 5, text: '', kind: 'input' }, { row: 8, col: 6, text: '', kind: 'input' },
+  ])], [plan('N04 유형자산', [{ row: 8, col: 4, text: '', num: 388599000 }, { row: 8, col: 5, text: '', num: 7506000 }, { row: 8, col: 6, text: '', num: 217772000 }])],
+  [bs(217771668, "'보고서BS'!B21", "'보고서BS'!D21"), bs(217772000, "'WPL'!K9", "'WPL'!G9", true)]);
+  const at1 = (col: number) => r1.plans[0].cells.find((x) => x.row === 8 && x.col === col)!;
+  assert.equal(at1(4).formula, "'보고서BS'!D21", '기초 → 전기 열(손익 줄은 보지 않는다)');
+  assert.equal(at1(6).formula, "'보고서BS'!B21", '기말 → 당기 열');
+  assert.equal(at1(5).formula, undefined, '취득은 그대로');
+  // 퇴직급여 — 줄 이름 「기초 · 설정액 · 기말」, 열 머리 「당기」. 작년 기초가 0 이어도(새로 생긴 계정) 잇는다.
+  const r2 = linkToWtb([plan('N08 퇴직급여충당부채', [
+    { row: 7, col: 4, text: '당  기', kind: 'head' },
+    { row: 8, col: 3, text: '기   초', kind: 'text' }, { row: 8, col: 4, text: '', kind: 'input' },
+    { row: 9, col: 3, text: '설정액', kind: 'text' }, { row: 9, col: 4, text: '', kind: 'input' },
+    { row: 10, col: 3, text: '기   말', kind: 'text' }, { row: 10, col: 4, text: '', kind: 'input' },
+  ])], [plan('N08 퇴직급여충당부채', [{ row: 8, col: 4, text: '', num: 0 }, { row: 9, col: 4, text: '', num: 1144608000 }, { row: 10, col: 4, text: '', num: 1144608000 }])],
+  [bs(1144608289, "'보고서BS'!B42", "'보고서BS'!D42")]);
+  const at2 = (row: number) => r2.plans[0].cells.find((x) => x.row === row && x.col === 4)!;
+  assert.equal(at2(8).formula, "'보고서BS'!D42");
+  assert.equal(at2(10).formula, "'보고서BS'!B42");
+  assert.equal(at2(9).formula, undefined, '설정액은 흐름 — 잔액과 같아도 잇지 않는다');
+});
+
 test('약정·현금흐름 주석은 건너뛴다', () => {
   const r = linkToWtb([{ ...rolled[0], name: 'N19 약정사항', note: 'N19 약정사항' }], plain, [src(844000000, "'보고서BS'!B7")]);
   assert.equal(r.links.length, 0);

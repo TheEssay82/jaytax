@@ -8,7 +8,9 @@
 //          ② WBS·WPL·WMS — 계정 줄 하나, 자산 + 바로 아래 차감계정(순액), 과목 묶음 합(SUMIF).
 //   ①에서 하나로 정해지면 ①, 아니면 ②에서 하나일 때만. 둘 이상이면 넣지 않는다(헛연결보다 빈칸이 낫다).
 //
-// 넣지 않는 칸: 기초 칸(작년 기초는 올해 정산표에 없다), 증감(취득·처분·상각…) 칸과 현금흐름 주석 —
+// 기초 칸(2026-12-16 사용자 「모든 회사에 맞게」, 알엑스씨): 당기 기초 = 작년 기말이다. 같은 표의 짝 기말 칸(열 머리가 기초면 같은 줄의
+// 「기말」 열, 줄 이름이 기초면 같은 열의 「기말」 줄)의 작년 값으로 정산표 잔액 줄을 찾아 그 줄의 **전기 열**(작년 수정후)을 가리킨다.
+// 넣지 않는 칸: 증감(취득·처분·상각…) 칸과 현금흐름 주석 —
 // 흐름이 우연히 잔액과 같은 일이 많다(제이 매도가능증권 취득 = 기말 잔액). 단 손익(PL) 줄과는 흐름도 잇는다(상각비 ↔ 감가상각비).
 // 천원 주석은 원으로 적혀 있으므로 정산표 값을 천원에서 반올림해 맞춘다.
 import { colName, INDEX_SHEET, type SheetPlan, type SheetCell } from './noteSheet';
@@ -22,13 +24,14 @@ export interface WtbSource {
   /** 사람이 읽을 이름 「보고서BS 현금및현금성자산」 */ what: string;
   /** 보고서 시트(재무제표 줄)인가 */ rep: boolean;
   /** 손익 쪽인가 — 흐름 칸과도 이을 수 있다 */ pl: boolean;
+  /** 같은 줄의 전기 칸(작년 수정후)을 가리키는 수식 — 기초 칸용 */ fp?: string;
 }
 
 export interface WtbLink { sheet: string; at: string; note: string; label: string; value: number; to: string; what: string }
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
 const colNum = (s: string) => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
-const FLOW = /기초|취득|처분|증가|감소|대체|상각|전입|환입|사용|배당|발행|상환|유입|유출|변동|손상|평가|인수|매각|재분류|신규|회수|지급|납부/;
+const FLOW = /기초|취득|처분|설정|증가|감소|대체|상각|전입|환입|사용|배당|발행|상환|유입|유출|변동|손상|평가|인수|매각|재분류|신규|회수|지급|납부/;
 const OPENING = /기초|전기초|당기초|(^|\D)0?1[.\-/]0?1(\D|$)|1월1일/;
 /** 날짜·연도가 적힌 줄(자본변동 표의 「2024년 12월 31일」) — 어느 해 잔액인지 이월 뒤에 믿을 수 없다. */
 const DATED = /(19|20)\d\d(년|[.\-/])/;
@@ -74,7 +77,7 @@ export function wtbSources(book: SheetData[], prevYear: number | null, opts: { f
         const k = colNum(/^[A-Z]+/.exec(ref)![0]) - pc;
         if (k < 0 || k >= width || r <= hr || r >= end || !c.num) continue;
         const lab = labOf(r);
-        out.push({ v: c.num, f: `${q(sh.name)}!${colName(cc + k)}${r}`, what: `${sh.name} ${lab}`.trim(), rep: true, pl });
+        out.push({ v: c.num, f: `${q(sh.name)}!${colName(cc + k)}${r}`, fp: `${q(sh.name)}!${colName(pc + k)}${r}`, what: `${sh.name} ${lab}`.trim(), rep: true, pl });
       }
       continue;
     }
@@ -98,23 +101,25 @@ function tableSources(sh: SheetData, L: NonNullable<ReturnType<typeof readLayout
     const num = (r: number) => cell(pc, r)?.num ?? 0;
     const txt = (c: number | null, r: number) => (c == null ? '' : (cell(c, r)?.text ?? '').trim());
     const adj = (r: number) => `${q(sh.name)}!${colName(toCol)}${r}`;
+    const adjP = (r: number) => `${q(sh.name)}!${colName(pc)}${r}`;   // 작년 수정후 열(history)
     const groups = new Map<string, number[]>();
     L.accounts.forEach((r, i) => {
       const v = num(r);
-      if (v) out.push({ v, f: adj(r), what: `${sh.name} ${txt(L.acct, r)}`, rep: false, pl });
+      if (v) out.push({ v, f: adj(r), fp: adjP(r), what: `${sh.name} ${txt(L.acct, r)}`, rep: false, pl });
       const r2 = L.accounts[i + 1];                                   // 자산 + 바로 아래 차감계정
       if (r2 != null && /누계액|충당금|손상차손|현재가치할인|국고보조금/.test(txt(L.acct, r2)) && !/누계액|충당금/.test(txt(L.acct, r))) {
         const s = v + num(r2);
-        if (s) out.push({ v: s, f: `${adj(r)}+${adj(r2)}`, what: `${sh.name} ${txt(L.acct, r)} − ${txt(L.acct, r2)}`, rep: false, pl });
+        if (s) out.push({ v: s, f: `${adj(r)}+${adj(r2)}`, fp: `${adjP(r)}+${adjP(r2)}`, what: `${sh.name} ${txt(L.acct, r)} − ${txt(L.acct, r2)}`, rep: false, pl });
       }
       const g = txt(L.fsli, r); if (g) groups.set(g, [...(groups.get(g) ?? []), r]);
     });
     if (L.fsli != null) {
-      const fc = colName(L.fsli), ac = colName(toCol);
+      const fc = colName(L.fsli), ac = colName(toCol), pcl = colName(pc);
       for (const [g, rows] of groups) {
         if (rows.length < 2) continue;
         const v = rows.reduce((s, r) => s + num(r), 0);
-        if (v) out.push({ v, f: `SUMIF(${q(sh.name)}!${fc}:${fc},"${g.replace(/"/g, '""')}",${q(sh.name)}!${ac}:${ac})`, what: `${sh.name} 과목 「${g}」 합`, rep: false, pl });
+        const key = `${q(sh.name)}!${fc}:${fc},"${g.replace(/"/g, '""')}"`;
+        if (v) out.push({ v, f: `SUMIF(${key},${q(sh.name)}!${ac}:${ac})`, fp: `SUMIF(${key},${q(sh.name)}!${pcl}:${pcl})`, what: `${sh.name} 과목 「${g}」 합`, rep: false, pl });
       }
     }
   }
@@ -240,13 +245,47 @@ export function linkToWtb(rolled: SheetPlan[], plain: SheetPlan[], src: WtbSourc
     for (const c of p.cells) if (c.col === 3 && c.kind !== 'input' && c.text) label.set(c.row, c.text.trim());
     const heads = p.cells.filter((c) => c.kind === 'head');
     const headOf = (c: SheetCell) => heads.filter((h) => h.col === c.col && h.row < c.row).map((h) => h.text).join(' ');
+    // 머리 줄 — 이 칸 위에서 가장 가까운 머리(표 하나의 머리). 「<당기>」·「<전기>」 두 표가 한 시트에 있어도 제 표의 머리만 본다.
+    const nearHead = (c: SheetCell) => heads.filter((h) => h.col === c.col && h.row < c.row).sort((a, b) => b.row - a.row)[0];
+    const inputs = p.cells.filter((x) => x.kind === 'input');
+    /** 당기 기초 칸 — 짝 기말 칸의 작년 값으로 정산표 잔액 줄을 찾아 그 줄의 전기 열(작년 수정후)에 잇는다. */
+    const opening = (c: SheetCell, lab: string, head: string): SheetCell => {
+      let partner: SheetCell | undefined;
+      if (/기초/.test(sq(head))) {
+        // 열 머리가 기초 → 같은 줄, 같은 머리 줄의 「기말」 열(가장 가까운 것).
+        const hr = nearHead(c)?.row;
+        partner = inputs.filter((x) => x.row === c.row && x.col !== c.col && nearHead(x)?.row === hr && /기말/.test(sq(nearHead(x)?.text ?? '')) && !/기초/.test(sq(nearHead(x)?.text ?? '')))
+          .sort((a, b) => Math.abs(a.col - c.col) - Math.abs(b.col - c.col))[0];
+      } else {
+        // 줄 이름이 기초 → 같은 열, 아래로 가장 가까운 「기말」 줄(다음 기초 줄 전까지).
+        const rows = [...label.entries()].filter(([r]) => r > c.row).sort((a, b) => a[0] - b[0]);
+        const stop = rows.find(([, t]) => OPENING.test(sq(t)))?.[0] ?? Infinity;
+        const end = rows.find(([r, t]) => r < stop && /기말/.test(sq(t)) && !DATED.test(sq(t)))?.[0];
+        if (end != null) partner = inputs.find((x) => x.row === end && x.col === c.col);
+      }
+      if (!partner) return c;
+      const v = was.get(`${partner.row}:${partner.col}`)?.num;
+      if (v == null || Math.abs(v) < 10000) return c;
+      const k = v % 1000 === 0 ? 1000 : 1;
+      const hit = src.filter((s) => s.fp && !s.pl && Math.round(Math.abs(s.v) / k) * k === Math.abs(v));
+      const uniq = (xs: WtbSource[]) => [...new Map(xs.map((x) => [x.fp, x])).values()];
+      const rep = uniq(hit.filter((s) => s.rep));
+      const pick = rep.length ? rep : uniq(hit);
+      if (pick.length !== 1) { if (pick.length > 1) ambiguous++; return c; }
+      const s = pick[0];
+      const f = Math.sign(s.v) === Math.sign(v) ? s.fp! : `-(${s.fp})`;
+      links.push({ sheet: p.name, at: `${colName(c.col)}${c.row}`, note: p.note ?? p.name, label: [lab, head].filter(Boolean).join(' · ') + ' (작년 기말)', value: v, to: f, what: `${s.what} · 전기` });
+      return { ...c, formula: f, kind: 'linked' as const };
+    };
     const cells = p.cells.map((c) => {
       if (c.kind !== 'input' || c.formula != null) return c;
-      const v = was.get(`${c.row}:${c.col}`)?.num;
-      if (v == null || Math.abs(v) < 10000) return c;
       const lab = label.get(c.row) ?? '', head = headOf(c);
       const L = sq(lab), Hd = sq(head);
-      if (OPENING.test(L) || /기초/.test(Hd) || DATED.test(L) || DIFF.test(Hd)) return c;
+      if (DATED.test(L) || DIFF.test(Hd)) return c;
+      // 기초 칸은 제 작년 값(작년 기초)이 0 이어도 짝 기말로 잇는다 — 작년에 새로 생긴 계정.
+      if (OPENING.test(L) || /기초/.test(Hd)) return opening(c, lab, head);
+      const v = was.get(`${c.row}:${c.col}`)?.num;
+      if (v == null || Math.abs(v) < 10000) return c;
       const flow = FLOW.test(L) || FLOW.test(Hd);
       const k = v % 1000 === 0 ? 1000 : 1;
       const hit = src.filter((s) => (!flow || s.pl) && Math.round(Math.abs(s.v) / k) * k === Math.abs(v));
