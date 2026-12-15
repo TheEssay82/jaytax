@@ -123,17 +123,23 @@ export async function listAuditEntityIds(): Promise<Set<string>> {
 /**
  * 목록 거르기용 — 회사별 감사 구분(상장·외감·임의·PEF·SPC)과 책임회계사(계약 cpa).
  * 구분은 감사 진행 현황과 같은 순서(그 줄에 적은 것 → 기말감사일정·계약 비고 → 다음 해 → 앞 해),
- * 담당은 그해 계약 → 다음 해 계약. 못 읽는 계정(외부인·체험)은 빈 표 — 화면이 거르기 줄을 숨긴다.
+ * 담당은 그해 계약 → 다음 해 계약 → 그 회사의 감사팀 다른 계약(용역 등, 최근 것) — 감사계약이 없는 해(나래나노텍 FY2025)도 담당이 잡힌다. 못 읽는 계정(외부인·체험)은 빈 표 — 화면이 거르기 줄을 숨긴다.
  */
 export type DsdFacetOf = (fy: number, entityId: string) => { kind: AuditKind | null; cpa: string | null };
 export async function listDsdFacets(fys: number[]): Promise<DsdFacetOf> {
   if (!fys.length) return () => ({ kind: null, cpa: null });
   const all = [...new Set(fys.flatMap((y) => [y - 1, y, y + 1]))];
-  const [kinds, con, prog] = await Promise.all([
+  const [kinds, con, prog, other] = await Promise.all([
     listAuditKinds(all).catch(() => new Map<string, AuditKind>()),
     supabase.from('biz_sales_contract').select('entity_id, cpa, fiscal_year').eq('category_code', 'AUD.AUDIT').in('fiscal_year', all),
     supabase.from('audit_progress').select('entity_id, fiscal_year, kind').in('fiscal_year', fys),
+    supabase.from('biz_sales_contract').select('entity_id, cpa, fiscal_year').eq('team', '감사team').not('cpa', 'is', null)
+      .order('fiscal_year', { ascending: false, nullsFirst: false }),
   ]);
+  const anyCpa = new Map<string, string>();
+  for (const c of (other.error ? [] : other.data ?? []) as { entity_id: string; cpa: string | null }[]) {
+    if (c.cpa && !anyCpa.has(c.entity_id)) anyCpa.set(c.entity_id, c.cpa);
+  }
   const cpa = new Map<string, string>();
   for (const c of (con.error ? [] : con.data ?? []) as { entity_id: string; cpa: string | null; fiscal_year: number }[]) {
     const k = `${c.fiscal_year}:${c.entity_id}`;
@@ -147,7 +153,7 @@ export async function listDsdFacets(fys: number[]): Promise<DsdFacetOf> {
     const at = (n: number) => `${n}:${id}`;
     return {
       kind: own.get(at(y)) ?? kinds.get(at(y)) ?? kinds.get(at(y + 1)) ?? kinds.get(at(y - 1)) ?? null,
-      cpa: cpa.get(at(y)) ?? cpa.get(at(y + 1)) ?? null,
+      cpa: cpa.get(at(y)) ?? cpa.get(at(y + 1)) ?? anyCpa.get(id) ?? null,
     };
   };
 }
