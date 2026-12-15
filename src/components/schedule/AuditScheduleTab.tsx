@@ -17,6 +17,9 @@ import {
 import {
   addItem, auditContractsFor, deleteItem, getSetting, guessKind, listAgm, listSchedule, saveAgm, saveSetting, setDay, updateItem,
 } from '../../lib/auditScheduleApi';
+import KindCpaChips from '../common/KindCpaChips';
+import { kindGroupOf, cpaGroupOf, type KindGroup } from '../../lib/auditKind';
+import { listDsdFacets, type DsdFacetOf } from '../../lib/dsdApi';
 
 const TONE: Record<CellTone, { bg: string; fg: string } | null> = {
   none: null,
@@ -51,7 +54,11 @@ export default function AuditScheduleTab() {
   const [setting, setSetting] = useState<ScheduleSetting | null>(null);
   const [draftSet, setDraftSet] = useState<ScheduleSetting | null>(null);
   const [agm, setAgm] = useState<Map<string, string>>(new Map());
-  const [kinds, setKinds] = useState<Set<ScheduleKind>>(new Set(SCHEDULE_KINDS));
+  // 구분·담당 거르기 — 주석·DSD · 일반조서 · 감사 진행 현황과 같은 묶음(사용자 2026-12-16).
+  // 구분은 줄마다의 구분(it.kind). 「용역」 줄은 어느 묶음에도 안 들어가 구분을 고르면 빠진다. 담당 = 감사계약 책임회계사.
+  const [kf, setKf] = useState<KindGroup | null>(null);
+  const [cf, setCf] = useState<string | null>(null);
+  const [facetOf, setFacetOf] = useState<DsdFacetOf | null>(null);
   const [tasks, setTasks] = useState<Set<string>>(new Set());   // 비면 전체
   const [who, setWho] = useState<string>('');                    // 사람 거르기('' = 전체)
   const [q, setQ] = useState('');
@@ -72,6 +79,7 @@ export default function AuditScheduleTab() {
     try {
       const [it, s, a] = await Promise.all([listSchedule(fy), getSetting(fy), listAgm(fy)]);
       setItems(it); setSetting(s); setDraftSet(s); setAgm(a); setErr(null);
+      void listDsdFacets([fy]).then((f) => setFacetOf(() => f)).catch(() => setFacetOf(null));
     } catch (e) { setErr(e instanceof Error ? e.message : '불러오지 못했습니다.'); }
   };
   useEffect(() => { setItems(null); setTasks(new Set()); setManual(null); void reload(); }, [fy]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -97,14 +105,29 @@ export default function AuditScheduleTab() {
   }, [items, sortMode, manual]);
   // 끄는 동안엔 놓을 자리로 미리 옮겨 보여 준다(preview) — 놓으면 manual 로 굳는다.
   const viewOrder = preview ?? companyOrder;
+  const groupOf = (it: ScheduleItem): KindGroup | null => (it.kind === '용역' ? null : kindGroupOf(it.kind));
+  const cpaOfItem = (it: ScheduleItem) => cpaGroupOf(it.entityId && facetOf ? facetOf(fy, it.entityId).cpa : null);
+  const passK = (it: ScheduleItem) => !kf || groupOf(it) === kf;
+  const passC = (it: ScheduleItem) => !cf || cpaOfItem(it) === cf;
+  // 칩 숫자 = 회사 수(한 회사에 줄이 여럿이어도 하나). 나머지 거르기를 건 상태로 센다.
+  const { kindCounts, cpaCounts } = useMemo(() => {
+    const kc = new Map<KindGroup, Set<string>>(); const cc = new Map<string, Set<string>>();
+    for (const it of items ?? []) {
+      const key = nameKey(it.company); const g = groupOf(it);
+      if (g && passC(it)) kc.set(g, (kc.get(g) ?? new Set()).add(key));
+      if (passK(it)) { const c = cpaOfItem(it); cc.set(c, (cc.get(c) ?? new Set()).add(key)); }
+    }
+    const n = <K,>(m: Map<K, Set<string>>) => new Map([...m].map(([k, v]) => [k, v.size]));
+    return { kindCounts: n(kc), cpaCounts: n(cc) };
+  }, [items, kf, cf, facetOf, fy]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => {
     const xs = sortItems((items ?? []).filter((it) =>
-      kinds.has(it.kind) && (!tasks.size || tasks.has(it.task)) && (!q.trim() || nameKey(it.company).includes(nameKey(q)))
+      passK(it) && passC(it) && (!tasks.size || tasks.has(it.task)) && (!q.trim() || nameKey(it.company).includes(nameKey(q)))
       && (!who || it.staff.includes(who) || [...it.days.values()].some((m) => parseMark(m).includes(who)))), sortMode);
     if (!manual && !preview) return xs;
     const rank = new Map(viewOrder.map((k, i) => [k, i]));
     return xs.sort((a, b) => rank.get(nameKey(a.company))! - rank.get(nameKey(b.company))!);
-  }, [items, kinds, tasks, q, who, sortMode, manual, preview, viewOrder]);
+  }, [items, kf, cf, facetOf, tasks, q, who, sortMode, manual, preview, viewOrder]); // eslint-disable-line react-hooks/exhaustive-deps
   /** 왼쪽 버튼으로 회사 이름을 누른 채 움직이면 끌기 시작(4px 넘게 움직였을 때만 — 그냥 누르기와 구분).
    *  지나가는 회사 줄 묶음의 위쪽 절반이면 그 앞, 아래쪽 절반이면 그 뒤로 — 줄이 실제로 자리를 비켜 준다. */
   const startDrag = (key: string, e: React.PointerEvent) => {
@@ -282,6 +305,7 @@ export default function AuditScheduleTab() {
       )}
 
       {/* 거르기 · 정렬 — 한 줄 */}
+      {facetOf && <KindCpaChips kind={kf} cpa={cf} kindCounts={kindCounts} cpaCounts={cpaCounts} onKind={setKf} onCpa={setCf} />}
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--fs-1)', marginBottom: 6 }}>
         <select value={sortMode} onChange={(e) => { setSortMode(e.target.value as SortMode); setManual(null); }} style={{ width: 'auto', fontSize: 'var(--fs-1)', padding: '1px 4px' }}
           title="정렬 — 회사 이름 칸을 끌어 놓으면 이 화면에서만 임시로 순서를 바꿀 수 있습니다">
@@ -294,11 +318,6 @@ export default function AuditScheduleTab() {
         {taskList.map(([t, n]) => (
           <button key={t} className={tasks.has(t) ? 'btn-p' : 'btn-sm'} style={chip}
             onClick={() => setTasks((x0) => { const x = new Set(x0); if (x.has(t)) x.delete(t); else x.add(t); return x; })}>{t} {n}</button>
-        ))}
-        <span style={sep} />
-        {SCHEDULE_KINDS.map((k) => (
-          <button key={k} className={kinds.has(k) ? 'btn-p' : 'btn-sm'} style={chip}
-            onClick={() => setKinds((x0) => { const n = new Set(x0); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>{k}</button>
         ))}
         <span style={sep} />
         {PEOPLE.map((p) => <Badge key={p.k} k={p.k} size={18} off={!!who && who !== p.k} onClick={() => setWho((w) => (w === p.k ? '' : p.k))} />)}
