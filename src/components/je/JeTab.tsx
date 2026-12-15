@@ -8,7 +8,9 @@ import { useEffect, useMemo, useState } from 'react';
 import Empty from '../common/Empty';
 import MoneyInput from '../common/MoneyInput';
 import { useAuth } from '../../context/AuthContext';
-import { listEngagements, type Engagement } from '../../lib/dsdApi';
+import { listEngagements, listDsdFacets, type Engagement, type DsdFacetOf } from '../../lib/dsdApi';
+import KindCpaChips from '../common/KindCpaChips';
+import { kindGroupOf, cpaGroupOf, type KindGroup } from '../../lib/auditKind';
 import { takePickedEngagement } from '../gwp/WtbTab';
 import { parentCode, type JeLine } from '../../lib/jeParse';
 import {
@@ -37,6 +39,10 @@ export default function JeTab() {
   const [fyAt, setFyAt] = useState<number | null>(null);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(true);
+  // 구분·담당 거르기 — 다른 감사 화면(주석·DSD · 일반조서 · 진행 현황 · 기말감사일정)과 같은 묶음(사용자 2026-12-16)
+  const [kf, setKf] = useState<KindGroup | null>(null);
+  const [cf, setCf] = useState<string | null>(null);
+  const [facetOf, setFacetOf] = useState<DsdFacetOf | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
@@ -46,6 +52,7 @@ export default function JeTab() {
         const [list, s] = await Promise.all([listEngagements(), jobSummaries()]);
         const real = list.filter((e) => !e.isDemo || sandbox);
         setEngs(real); setSum(s);
+        void listDsdFacets([...new Set(real.map((e) => e.fy))]).then((f) => setFacetOf(() => f)).catch(() => setFacetOf(null));
         const want = takePickedEngagement();
         if (want && real.some((e) => e.id === want)) { setPickedId(want); setListOpen(false); }
       } catch (e) { setErr(e instanceof Error ? e.message : '불러오지 못했습니다.'); } finally { setLoading(false); }
@@ -57,7 +64,18 @@ export default function JeTab() {
   const inYear = useMemo(() => engs.filter((e) => e.fy === fy).sort((a, b) => a.entityName.localeCompare(b.entityName, 'ko')), [engs, fy]);
   const picked = engs.find((e) => e.id === pickedId) ?? null;
   if (loading) return <div className="card">불러오는 중…</div>;
-  const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : inYear;
+  const fc = (e: Engagement) => { const f = facetOf?.(e.fy, e.entityId) ?? { kind: null, cpa: null }; return { kg: kindGroupOf(f.kind), cg: cpaGroupOf(f.cpa), kind: f.kind, cpa: f.cpa }; };
+  const passK = (e: Engagement) => !kf || fc(e).kg === kf;
+  const passC = (e: Engagement) => !cf || fc(e).cg === cf;
+  const kindCounts = new Map<KindGroup, number>();
+  const cpaCounts = new Map<string, number>();
+  for (const e of inYear) {
+    const f = fc(e);
+    if (passC(e)) kindCounts.set(f.kg, (kindCounts.get(f.kg) ?? 0) + 1);
+    if (passK(e)) cpaCounts.set(f.cg, (cpaCounts.get(f.cg) ?? 0) + 1);
+  }
+  const listed = inYear.filter((e) => passK(e) && passC(e));
+  const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : listed;
 
   return (
     <div>
@@ -75,12 +93,16 @@ export default function JeTab() {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 9 }}>
           <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>사업연도</span>
           {years.map((y) => (
-            <button key={y} onClick={() => { setFyAt(y); setListOpen(true); }} style={{ cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)', border: `1px solid ${y === fy ? 'var(--navy)' : 'var(--rule)'}`, background: y === fy ? 'var(--navy)' : '#fff', color: y === fy ? '#fff' : 'var(--ink-2)', fontWeight: y === fy ? 700 : 400, borderRadius: 999, padding: '3px 11px' }}>
+            <button key={y} onClick={() => { setFyAt(y); setListOpen(true); setKf(null); setCf(null); }} style={{ cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)', border: `1px solid ${y === fy ? 'var(--navy)' : 'var(--rule)'}`, background: y === fy ? 'var(--navy)' : '#fff', color: y === fy ? '#fff' : 'var(--ink-2)', fontWeight: y === fy ? 700 : 400, borderRadius: 999, padding: '3px 11px' }}>
               FY{y}<span style={{ opacity: 0.7, marginLeft: 6, fontWeight: 400 }}>· {engs.filter((e) => e.fy === y).length}건</span>
             </button>
           ))}
-          {picked && <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setListOpen(!listOpen)}>{listOpen ? '목록 접기 ▲' : `다른 회사 고르기 ▼ (${inYear.length - 1})`}</button>}
+          {picked && <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setListOpen(!listOpen)}>{listOpen ? '목록 접기 ▲' : `다른 회사 고르기 ▼ (${listed.length - (listed.some((e) => e.id === picked.id) ? 1 : 0)})`}</button>}
         </div>
+        {facetOf && inYear.length > 0 && (
+          <KindCpaChips kind={kf} cpa={cf} kindCounts={kindCounts} cpaCounts={cpaCounts}
+            onKind={(k) => { setKf(k); setListOpen(true); }} onCpa={(c) => { setCf(c); setListOpen(true); }} />
+        )}
         {inYear.length === 0 ? <Empty text="작업 건이 없습니다" hint="일반조서 관리 또는 주석·DSD 관리의 「새 건 만들기」로 만듭니다." /> : (
           <div style={{ border: '1px solid var(--rule)', borderRadius: 'var(--r-sm)', overflow: 'hidden' }}>
             {shown.map((e, i) => {
@@ -88,7 +110,7 @@ export default function JeTab() {
               return (
                 <button key={e.id} onClick={() => { setPickedId(e.id); setListOpen(false); }} style={{ display: 'grid', gridTemplateColumns: '6px minmax(0, 1fr) auto auto', gap: 10, alignItems: 'center', width: '100%', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', border: 0, borderTop: i ? '1px solid var(--rule)' : 0, background: on ? 'var(--navy-bg)' : '#fff', padding: '7px 10px 7px 0' }}>
                   <span style={{ alignSelf: 'stretch', background: s?.journal && s?.tb ? '#12A38A' : s?.journal ? '#D97706' : '#D1D5DB' }} />
-                  <span style={{ minWidth: 0 }}><span style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--navy)' }}>{e.entityName}</span><span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>{e.scope}</span></span>
+                  <span style={{ minWidth: 0 }}><span style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--navy)' }}>{e.entityName}</span><span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>{e.scope}{facetOf && (() => { const f = fc(e); return ` · ${f.kind ?? '외감'} · ${f.cg === '기타' ? (f.cpa ?? '담당 없음') : f.cg}`; })()}</span></span>
                   <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>{s?.journal ? `분개장 ✓${s.tb ? ' · 잔액표 ✓' : ''}` : '자료 없음'}</span>
                   <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-1)' }}>{on ? '●' : '›'}</span>
                 </button>

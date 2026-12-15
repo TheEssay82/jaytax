@@ -232,7 +232,9 @@ export function readLayout(sh: SheetData): TableLayout | null {
   for (let r = dateRow + 1; r <= last; r++) {
     const b = text(headCol, r) + text(acct, r);
     const f = sh.cells.get(`${colName(cur + 3)}${r}`)?.formula ?? '';
-    if (/검증|차이|정합성/.test(b) || /^[^=]*[A-Z]+\d+=[A-Z]+\d+$/.test(f)) { end = r - 1; break; }
+    if (/검증|차이|정합성|중요성/.test(b) || /^[^=]*[A-Z]+\d+=[A-Z]+\d+$/.test(f)) { end = r - 1; break; }
+    // 손익 표는 당기순이익 줄에서 끝난다 — 그 아래 「중요성기준 · 비율 0.05 · PM · TE」를 계정으로 읽어 올해 비율을 0 으로 비웠다(알엑스씨 2026-12-16).
+    if (kind === 'PL' && /^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+|[IVX]+)?\.?당기순(이익|손실|손익)/.test(norm(b))) { end = r; break; }
   }
   const accounts: number[] = [];
   for (let r = dateRow + 1; r <= end; r++) {
@@ -1189,6 +1191,19 @@ export function rollDartSheet(xml0: string, sstr: string[] | null, prevEndIso: s
  * 그 줄의 과목(Dart과목) 열쇠를 하나도 안 집으면 보고서 합계가 정산표와 어긋난다(장기매출채권 65,350,735 ·
  * 과목이 빈 「전도금(포천제비용차감)」 −308,417,913 → Dart_BS 대차 차이 373,768,648). 만들 때 알림으로 알린다.
  */
+/**
+ * SUMIF 조건 칸의 글자 — 「"상품매출"」·「A4」, 시트 이름이 붙은 「보고서PL!A4」(알엑스씨 2026-12-16 — 이 꼴을 못 읽어
+ * 보고서PL 이 모든 줄을 「줄이 없다」고 알렸다)도.
+ */
+function sumifKey(arg: string, self: SheetData, book?: SheetData[]): string {
+  const k = arg.replace(/\$/g, '').trim();
+  if (/^".*"$/.test(k)) return k.slice(1, -1);
+  const m = /^(?:'?([^'!]+)'?!)?([A-Z]{1,3}\d+)$/.exec(k);
+  if (!m) return '';
+  const sh = !m[1] || m[1] === self.name ? self : book?.find((b) => b.name === m[1]);
+  return sh?.cells.get(m[2])?.text ?? '';
+}
+
 export function reportKeyGaps(book: SheetData[]): string[] {
   const out: string[] = [];
   const reports = book.filter((s) => /^(보고서|Dart_?)(BS|PL)/i.test(s.name));
@@ -1206,9 +1221,8 @@ export function reportKeyGaps(book: SheetData[]): string[] {
       for (const m of c.formula.matchAll(/SUMIFS?\(\s*'?([^'!(),]+)'?!\$?[A-Z]{1,3}\$?\d*:\$?[A-Z]{1,3}\$?\d*\s*,\s*([^,]+?)\s*,/gi)) {
         if (m[1] !== L.sheet) continue;
         uses = true;
-        const k = m[2].replace(/\$/g, '');
-        if (/^".*"$/.test(k)) keys.add(norm(k.slice(1, -1)));
-        else if (/^[A-Z]{1,3}\d+$/.test(k)) { const t = r.cells.get(k)?.text; if (t) keys.add(norm(t)); }
+        const t = sumifKey(m[2], r, book);
+        if (t) keys.add(norm(t));
       }
     }
     if (!uses) continue;
@@ -1245,8 +1259,7 @@ function rightBlockGaps(rep: SheetData, sh: SheetData, L: TableLayout): string |
   for (const [ref, c] of rep.cells) {
     const m = c.formula && /^(-?)SUMIFS?\(\s*'?([^'!(),]+)'?!\$?[A-Z]{1,3}\$?\d*:\$?[A-Z]{1,3}\$?\d*\s*,\s*([^,]+?)\s*,/i.exec(c.formula.trim());
     if (!m || m[2] !== L.sheet) continue;
-    const k = m[3].replace(/\$/g, '');
-    const key = /^".*"$/.test(k) ? k.slice(1, -1) : /^[A-Z]{1,3}\d+$/.test(k) ? rep.cells.get(k)?.text ?? '' : '';
+    const key = sumifKey(m[3], rep);
     const [, cl, rw] = /^([A-Z]+)(\d+)$/.exec(ref)!;
     if (key.trim()) sumifs.push({ col: colNum(cl), row: Number(rw), key: norm(key), neg: m[1] === '-' });
   }
@@ -1471,7 +1484,8 @@ export function wtbA500People(bytes: Uint8Array): { author: string | null; revie
  */
 // 더존 재무상태표는 차감 계정도 양수로 적는다 — 이름으로 차감임을 안다. 알티스트(사용자 2026-10-28):
 // 「제품 평가 충당금」·「매도가능증권손상차손누계액」·「유형자산손상차손누계액」·「국고보조금(기 계)」·「전환권조정」(부채 차감)·「미처리결손금」(자본 차감).
-const CONTRA = /^(감가상각누계액|대손충당금|정부보조금|국고보조금|현재가치할인차금|손상차손누계액|퇴직연금운용자산|국민연금전환금|사채할인발행차금|전환권조정|신주인수권조정)$|감가상각누계액$|대손충당금$|손상차손누계액$|평가충당금$|^(국고|정부)보조금\(|결손금$/;
+const CONTRA = /^(감가상각누계액|대손충당금|정부보조금|국고보조금|현재가치할인차금|손상차손누계액|퇴직연금운용자산|국민연금전환금|사채할인발행차금|전환권조정|신주인수권조정)$|감가상각누계액$|대손충당금$|손상차손누계액$|평가충당금$|^(국고|정부)보조금\(|결손금$|^(감가)?상각누계액_/;
+// ↑ 끝 「^(감가)?상각누계액_」 — 알엑스씨(2026-12-16) 더존 「감가상각누계액_비품」「상각누계액_특허권」처럼 자산 이름을 밑줄로 붙인 차감 계정.
 /**
  * 당기순이익 — 회사 손익계산서의 「당기순이익(손실)」 줄이 있으면 그 금액, 없으면(시산표) 손익 줄을 더한다.
  * 손익계산서 줄을 그냥 더하면 상품매출원가 안의 「타계정으로대체액 · 기말상품재고액」(양수로 적고 빼는 줄)을 더해 버린다
@@ -1505,7 +1519,12 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
     else if (curCol && !priorCol && /전\)?기|^전기/.test(htxt(c))) priorCol = c;
   }
   if (!curCol) curCol = labelCol + 1;
-  const curEnd = priorCol || curCol + 2, priorEnd = priorCol ? priorCol + (priorCol - curCol) : 0;
+  // 월별 손익계산서(알엑스씨 「월별PL」 2026-12-16 — 「과 목 | 합 계 | 1 월 … 12 월」) — 금액은 합계 칸 하나뿐이다(옆 1월 칸을 잡지 않게).
+  //   재고 줄(기초·기말 상품 재고액)의 합계 칸은 열두 달을 더한 값이 아니라 엉뚱한 수라 — 기초 = 첫 달, 기말 = 금액이 있는 마지막 달.
+  const monthCols: number[] = [];
+  for (let c = labelCol + 1; c <= labelCol + 16; c++) if (/^\d{1,2}월$/.test(htxt(c))) monthCols.push(c);
+  const monthly = monthCols.length >= 3;
+  const curEnd = monthly ? curCol + 1 : priorCol || curCol + 2, priorEnd = priorCol ? priorCol + (priorCol - curCol) : 0;
   // 금액이 글자로 들어온 ERP(아비즈 「1,177,028,251」·「(1,000)」·「-1,000」)도 숫자로.
   const numOf = (v: { num?: number; text?: string } | undefined) => {
     if (v?.num != null) return v.num;
@@ -1515,6 +1534,7 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
   };
   const firstNum = (r: number, from: number, to: number) => { for (let c = from; c < to; c++) { const n = numOf(sh.cells.get(`${colName(c)}${r}`)); if (n != null) return n; } return undefined; };
   const maxRow = Math.max(...[...sh.cells.keys()].map(rowOf));
+  const lastMonth = monthly ? [...monthCols].reverse().find((c) => { for (let r = headRow + 1; r <= maxRow; r++) if (numOf(sh.cells.get(`${colName(c)}${r}`))) return true; return false; }) ?? monthCols[monthCols.length - 1] : 0;
   // 줄 모으기 — 쪽 머리·빈 줄·「당기: 1,577…」 같은 덧글은 뺀다.
   type Line = { r: number; raw: string; depth: number; rank: number; name: string };
   const lines: Line[] = [];
@@ -1530,7 +1550,8 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
     lines.push({ r, raw, depth: lead, rank, name });
   }
   const out: TbLine[] = [];
-  let section: TbLine['section'] = kind === 'PL' ? '손익' : kind === 'MC' ? '원가' : '자산', current = true, credit = false;
+  const flat = lines.length > 3 && lines.every((x) => x.depth === lines[0].depth);
+  let section: TbLine['section'] = kind === 'PL' ? '손익' : kind === 'MC' ? '원가' : '자산', current = true, credit = false, salesAdds = false;
   const stack: Line[] = [];
   for (let i = 0; i < lines.length; i++) {
     const L = lines[i], nx = lines[i + 1];
@@ -1550,21 +1571,55 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
         if (Math.abs(sum - own) >= 1) deeper = false;
       }
     }
+    // 들여쓰기가 하나도 없는 재무상태표(알엑스씨 2026-12-16 — 모든 과목이 A열 맨 앞) — 번호 없는 줄이
+    //   바로 아래 몇 줄의 합과 당기·전기 모두 같으면 머리다(「현금및현금성자산」 아래 「현금성자산」).
+    if (kind === 'BS' && flat && !deeper && L.rank === 9 && nx && nx.rank === 9 && !CONTRA.test(norm(nx.name)) && !/^(자산|부채|자본|부채(및|와)자본|자본(및|과)부채)$/.test(b)) {
+      const own = firstNum(L.r, curCol, curEnd), ownP = priorCol ? firstNum(L.r, priorCol, priorEnd) : undefined;
+      if (own || ownP) {
+        let s1 = 0, s2 = 0;
+        for (let j = i + 1; j < lines.length && lines[j].rank === 9 && lines[j].depth === L.depth; j++) {
+          s1 += firstNum(lines[j].r, curCol, curEnd) ?? 0; s2 += priorCol ? firstNum(lines[j].r, priorCol, priorEnd) ?? 0 : 0;
+          if (Math.abs(s1 - (own ?? 0)) < 1 && (!priorCol || Math.abs(s2 - (ownP ?? 0)) < 1)) { deeper = true; break; }
+          if (Math.abs(s1) > Math.abs(own ?? 0) + 1 && Math.abs(s2) > Math.abs(ownP ?? 0) + 1) break;
+        }
+      }
+    }
     const prev = lines[i - 1];
     if (kind === 'BS') {
       if (/^자산$/.test(b)) section = '자산'; else if (/^부채$/.test(b)) { section = '부채'; current = true; } else if (/^자본$/.test(b)) section = '자본';
       if (deeper && /비유동/.test(b)) current = false; else if (deeper && /유동/.test(b)) current = true;
-    } else if (kind === 'PL' && L.rank === 1) credit = /(매출액|수익)$/.test(b) && !/원가|총이익/.test(b);
+    } else if (kind === 'PL' && L.rank === 1) {
+      credit = /(매출액|수익)$/.test(b) && !/원가|총이익/.test(b);
+      // 매출 차감 계정이 정말 빼는 줄인지 — 머리 금액이 아래 줄을 그냥 더한 값이면 더하는 줄이다
+      //   (알엑스씨 2026-12-16: 「매출에누리」 635,947 을 매출액 10,241,289,453 에 더해 적는다 — 빼면 매출이 1,271,894 모자란다).
+      salesAdds = false;
+      const head = firstNum(L.r, curCol, curEnd);
+      if (credit && head != null) {
+        let plain = 0, contra = 0;
+        for (let j = i + 1; j < lines.length && lines[j].rank !== 1; j++) {
+          const n = firstNum(lines[j].r, curCol, curEnd) ?? 0;
+          plain += n; if (CONTRA_SALES.test(norm(lines[j].name))) contra += Math.abs(n);
+        }
+        salesAdds = contra > 0 && Math.abs(plain - head) < 1;
+      }
+    }
     // 차감 계정은 재무상태표에서만 — 손익계산서 영업외수익의 「국고보조금」은 수익이다(더그림 2026-09 음수로 들어갔다).
     //   퇴직연금운용자산 · 국민연금전환금은 부채 쪽에서만 차감이다 — 자산 쪽에 있으면 충당부채를 넘는 순액(자산)이다(더그림 투자자산 120,898,049).
     const isContra = kind === 'BS' && (CONTRA.test(b) || (L.rank === 9 && !!prev && (prev.rank === 3 || prev.rank === 4) && L.depth > prev.depth))
       && !(section === '자산' && /^(퇴직연금운용자산|국민연금전환금)$/.test(b));
     if (deeper) { stack.push(L); continue; }
-    const amt0 = firstNum(L.r, curCol, curEnd);
+    // 평평한 재무상태표의 「자 산」「부 채」「자 본」「부채 및 자본」 줄 — 계정이 아니라 총계다(알엑스씨).
+    if (kind === 'BS' && /^(자산|부채|자본|부채(및|와)자본|자본(및|과)부채)$/.test(b)) {
+      const a = firstNum(L.r, curCol, curEnd);
+      if (a != null) out.push({ name: `${b}총계`, section, current: undefined, bal: section === '자산' ? a : -a, prior: priorCol ? firstNum(L.r, priorCol, priorEnd) : undefined, src: src ?? kind, subtotal: true });
+      continue;
+    }
+    const mAt = (c: number) => numOf(sh.cells.get(`${colName(c)}${L.r}`)) ?? 0;
+    const amt0 = monthly && kind !== 'BS' && /^기초/.test(b) ? mAt(monthCols[0]) : monthly && kind !== 'BS' && /^기말/.test(b) ? mAt(lastMonth) : firstNum(L.r, curCol, curEnd);
     const pr0 = priorCol ? firstNum(L.r, priorCol, priorEnd) : undefined;
     if (amt0 == null && pr0 == null) continue;
     // 매출 차감 계정은 이름을 그대로 둔다(정산표 줄 이름과 짝지어야 한다) — 부호만 차감으로.
-    const contraSales = kind === 'PL' && credit && CONTRA_SALES.test(b);
+    const contraSales = kind === 'PL' && credit && !salesAdds && CONTRA_SALES.test(b);
     const sgn = (x: number | undefined) => (x == null ? undefined : isContra || contraSales ? -Math.abs(x) : x);
     const amt = sgn(amt0) ?? 0, prior = sgn(pr0);
     const flip = kind === 'BS' ? section !== '자산' : kind === 'PL' ? credit : false;

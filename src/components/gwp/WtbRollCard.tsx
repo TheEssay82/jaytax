@@ -197,10 +197,20 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
     for (const f of [...list]) {
       if (/\.xls$/i.test(f.name)) { setErr(`「${f.name}」 — 옛 엑셀(.xls)은 읽지 못합니다. 엑셀에서 열어 .xlsx 로 저장한 뒤 올리세요.`); continue; }
       try {
+        const mine: SrcSheet[] = [];
         for (const sh of readWorkbook(new Uint8Array(await f.arrayBuffer()))) {
           if (!sh.cells.size) continue;
-          add.push({ key: `${f.name}::${sh.name}`, file: f.name, sheet: sh, kind: kindOf(sh, f.name) });
+          mine.push({ key: `${f.name}::${sh.name}`, file: f.name, sheet: sh, kind: kindOf(sh, f.name) });
         }
+        // 한 파일에 손익계산서가 여럿(알엑스씨 결산명세서 「PL」 요약 + 「월별PL」 세목, 2026-12-16) — 둘 다 넣으면 손익이 두 배가 된다.
+        //   계정 줄이 가장 많은(세목까지 나눈) 시트 하나만 쓰고 나머지는 「쓰지 않음」(고칠 수 있음). 정산표 WPL 이 세목으로 되어 있다.
+        const pls = mine.filter((x) => x.kind === 'PL');
+        if (pls.length > 1) {
+          const n = (x: SrcSheet) => { try { return fsFromSheet(x.sheet, 'PL').filter((t) => !t.subtotal).length; } catch { return -1; } };
+          const best = pls.reduce((a, b) => (n(b) > n(a) ? b : a));
+          for (const x of pls) if (x !== best) x.kind = 'skip';
+        }
+        add.push(...mine);
       } catch (e) { setErr(`「${f.name}」: ${e instanceof Error ? e.message : '읽지 못했습니다.'}`); }
     }
     setSrcs((old) => {

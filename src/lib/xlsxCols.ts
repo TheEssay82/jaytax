@@ -177,7 +177,8 @@ export function insertRowsBook(files: Record<string, Uint8Array>, sheets: SheetP
   dec: (b: Uint8Array) => string, enc: (s: string) => Uint8Array, insertRowsAfter: (xml: string, after: number, count: number) => string): void {
   for (const s of sheets) {
     let xml = dec(files[s.part]);
-    if (s.name === target) xml = insertRowsAfter(xml, after, count);
+    // 대상 시트 안의 「제 시트 이름을 붙인」 참조(알엑스씨 WPL PM 「=ROUND(G103*WPL!G110,-4)」)는 insertRowsAfter 가 밀지 않는다 — 따로 민다.
+    if (s.name === target) xml = mapFormulas(insertRowsAfter(xml, after, count), (f) => mapRefs(f, (sh, ref) => (sh === target && /\d/.test(ref) ? shiftRowsInRef(ref, after, count) : ref)));
     else xml = mapFormulas(xml, (f) => mapRefs(f, (sh, ref) => (sh === target && /\d/.test(ref) ? shiftRowsInRef(ref, after, count) : ref)));
     files[s.part] = enc(xml);
   }

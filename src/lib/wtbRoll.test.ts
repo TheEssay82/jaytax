@@ -248,3 +248,42 @@ test('Dart_BS — 머리 날짜·기수 올리기, 전기 칸 = 작년 당기 �
   assert.doesNotMatch(r.xml, /1,561,350/);                   // 당기가 빈 줄의 두 해 전 숫자는 지운다
   assert.match(r.xml, /<c r="E5"[^>]*><f>SUMIF\(WBS!\$B\$3:\$B\$113,A5,WBS!\$S\$3/); // 이미 식인 전기 칸은 그대로
 });
+
+// 알엑스씨(2026-12-16) — 들여쓰기 없는 재무상태표 · 밑줄 차감 계정 · 월별 손익계산서 · 더해 적는 매출에누리.
+const rows = (xs: (string | number | undefined)[][], from = 1) => {
+  const m = new Map<string, { text?: string; num?: number }>();
+  xs.forEach((r, i) => r.forEach((v, j) => { if (v !== undefined) m.set(`${String.fromCharCode(65 + j)}${from + i}`, typeof v === 'number' ? { num: v } : { text: v }); }));
+  return m;
+};
+test('평평한 재무상태표 — 「자 산」 줄은 총계, 합과 같은 번호 없는 줄은 머리, 「감가상각누계액_비품」은 차감', async () => {
+  const { fsFromSheet } = await import('./wtbRoll');
+  const bs = rows([
+    ['과목', '제6(당)기', '제5(전)기'],
+    ['자 산', 600, 700], ['I. 유동자산', 400, 500], ['(1) 당좌자산', 400, 500],
+    ['현금및현금성자산', 300, 350], ['현금성자산', 300, 350], ['정기예적금', 100, 150],
+    ['II. 비유동자산', 200, 200], ['(1) 유형자산', 200, 200], ['비품', 500, 450], ['감가상각누계액_비품', 300, 250],
+    ['부채 및 자본', 600, 700], ['부 채', 600, 700], ['I. 유동부채', 600, 700], ['미지급금', 600, 700],
+  ], 4);
+  const t = fsFromSheet({ name: 'BS', cells: bs } as unknown as SheetData, 'BS');
+  assert.deepEqual(t.filter((x) => !x.subtotal).map((x) => [x.name, x.bal]),
+    [['현금성자산', 300], ['정기예적금', 100], ['비품', 500], ['감가상각누계액_비품', -300], ['미지급금', -600]]);
+  assert.deepEqual(t.filter((x) => x.subtotal).map((x) => x.name), ['자산총계', '부채및자본총계', '부채총계']);
+});
+test('월별 손익계산서 — 합계 칸만, 재고는 첫 달·마지막 달 / 매출에누리를 더해 적은 매출액이면 더한다', async () => {
+  const { fsFromSheet } = await import('./wtbRoll');
+  const pl = rows([
+    [undefined, '과 목', '합 계', '1 월', '2 월', '3 월'],
+    [undefined, 'Ⅰ . 매 출 액', 110, 60, 50, 0],
+    [undefined, '      상품매출_일반', 100, 50, 50, 0],
+    [undefined, '      매출에누리_포인트', 10, 10, undefined, 0],
+    [undefined, 'Ⅱ . 매 출 원 가', 30, 10, 20, 0],
+    [undefined, '      상품매출원가', 30, 10, 20, 0],
+    [undefined, '        기초 상품 재고액', 999, 70, 60, 0],
+    [undefined, '        당기 상품 매 입 액', 20, 0, 20, 0],
+    [undefined, '        기말 상품 재고액', 888, 60, 60, 0],
+    [undefined, 'Ⅳ . 판 매 관 리 비', 5, undefined, 5, 0],
+    [undefined, '      급여', 5, undefined, 5, 0],
+  ], 3);
+  const t = fsFromSheet({ name: '월별PL', cells: pl } as unknown as SheetData, 'PL').filter((x) => !x.subtotal);
+  assert.deepEqual(t.map((x) => [x.name, x.bal]), [['상품매출_일반', -100], ['매출에누리_포인트', -10], ['기초 상품 재고액', 70], ['당기 상품 매 입 액', 20], ['기말 상품 재고액', 60], ['급여', 5]]);
+});
