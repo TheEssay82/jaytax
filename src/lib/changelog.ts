@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.146.0',
+    date: '2026-12-16',
+    title: '📝 감사이슈 LOG — 구분·담당 거르기',
+    highlights: [
+      '다른 감사 화면과 같은 거르기를 두었습니다 — 구분(공시대상(상장+외감) · 임의감사 · PEF·SPC)과 담당(정우철 · 조현규 · 김준성 · 지정).',
+      '「회사별」 목록과 「전체 진행중」 모두에 걸립니다. 회사별은 그해 회사, 전체 진행중은 진행중 이슈가 있는 회사로 셉니다. 회사 줄에 구분·담당을 적었습니다.',
+    ],
+  },
+  {
     version: '3.145.0',
     date: '2026-12-16',
     title: '📮 조회서 발송관리 — 구분·담당 거르기',

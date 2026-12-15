@@ -12,6 +12,7 @@ import { useAuth } from '../../context/AuthContext';
 import { listEngagements, type Engagement } from '../../lib/dsdApi';
 import { CPA_OPTIONS } from '../../lib/bizRegistryApi';
 import { takePickedEngagement } from '../gwp/WtbTab';
+import { useKindCpaFilter } from '../common/KindCpaChips';
 import {
   ISSUE_CATEGORIES, ISSUE_IMPORTANCE, ISSUE_STAGES, ISSUE_STATUSES,
   addIssueLog, carryOver, createIssue, deleteIssue, emptyIssueInput, issueCounts, issueToInput,
@@ -69,6 +70,10 @@ export default function AuditIssueTab() {
     const d = (counts.get(b.id)?.open ?? 0) - (counts.get(a.id)?.open ?? 0);
     return d || a.entityName.localeCompare(b.entityName, 'ko');
   }), [engs, fy, counts]);
+  // 구분·담당 거르기 — 다른 감사 화면과 같은 묶음(사용자 2026-12-16). 회사별은 그해 회사로, 전체 진행중은 진행중 이슈가 있는 회사로 센다.
+  const withOpen = useMemo(() => engs.filter((e) => (counts.get(e.id)?.open ?? 0) > 0), [engs, counts]);
+  const kc = useKindCpaFilter(view === 'company' ? inYear : withOpen, (e) => ({ fy: e.fy, entityId: e.entityId }));
+  const listed = inYear.filter(kc.pass);
   const picked = engs.find((e) => e.id === pickedId) ?? null;
   const canWrite = canWriteBase && (!sandbox || !!picked?.isDemo);
   const openTotal = [...counts.values()].reduce((s, c) => s + c.open, 0);
@@ -76,7 +81,7 @@ export default function AuditIssueTab() {
   function pick(id: string) { setPickedId(id); setListOpen(false); setView('company'); }
 
   if (loading) return <div className="card">불러오는 중…</div>;
-  const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : inYear;
+  const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : listed;
 
   return (
     <div>
@@ -92,10 +97,11 @@ export default function AuditIssueTab() {
           <button className={view === 'company' ? 'btn-sm btn-sm-navy' : 'btn-sm'} onClick={() => setView('company')}>회사별</button>
           <button className={view === 'open' ? 'btn-sm btn-sm-navy' : 'btn-sm'} onClick={() => setView('open')}>전체 진행중 {openTotal}</button>
         </div>
+        {kc.chips && <div style={{ marginTop: 10 }}>{kc.chips}</div>}
       </div>
       {err && <div className="card" style={{ color: 'var(--bad)', background: 'var(--bad-bg)' }}>{err}</div>}
 
-      {view === 'open' ? <OpenBoard engs={engs} onPick={pick} /> : (
+      {view === 'open' ? <OpenBoard engs={engs.filter(kc.pass)} onPick={pick} /> : (
         <>
           <div className="card" style={{ padding: '10px 12px 12px' }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 9 }}>
@@ -106,7 +112,7 @@ export default function AuditIssueTab() {
                   background: y === fy ? 'var(--navy)' : '#fff', color: y === fy ? '#fff' : 'var(--ink-2)', fontWeight: y === fy ? 700 : 400, borderRadius: 999, padding: '3px 11px',
                 }}>FY{y}<span style={{ opacity: 0.7, marginLeft: 6, fontWeight: 400 }}>· {engs.filter((e) => e.fy === y).length}건</span></button>
               ))}
-              {picked && <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setListOpen(!listOpen)}>{listOpen ? '목록 접기 ▲' : `다른 회사 고르기 ▼ (${inYear.length - 1})`}</button>}
+              {picked && <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setListOpen(!listOpen)}>{listOpen ? '목록 접기 ▲' : `다른 회사 고르기 ▼ (${listed.length - (listed.some((e) => e.id === picked.id) ? 1 : 0)})`}</button>}
             </div>
             {inYear.length === 0 ? <Empty text="작업 건이 없습니다" hint="주석·DSD 관리 또는 일반조서 관리의 「새 건 만들기」로 만듭니다." /> : (
               <div style={{ border: '1px solid var(--rule)', borderRadius: 'var(--r-sm)', overflow: 'hidden' }}>
@@ -121,7 +127,7 @@ export default function AuditIssueTab() {
                       <span style={{ alignSelf: 'stretch', background: c?.open ? '#D97706' : c?.all ? '#12A38A' : '#D1D5DB' }} />
                       <span style={{ minWidth: 0 }}>
                         <span style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--navy)' }}>{e.entityName}</span>
-                        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>{e.scope}</span>
+                        <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>{e.scope}{(() => { const f = kc.facet(e); return f.kind || f.cpa ? ` · ${f.kind ?? '외감'} · ${f.cg === '기타' ? (f.cpa ?? '담당 없음') : f.cg}` : ''; })()}</span>
                       </span>
                       <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>
                         {c ? <>진행중 <b style={{ color: c.open ? '#B45309' : 'inherit' }}>{c.open}</b> / 전체 {c.all}{c.decision ? <span style={{ color: '#DC2626' }}> · 회사결정 {c.decision}</span> : null}</> : <span style={{ color: 'var(--ink-4)' }}>이슈 없음</span>}
