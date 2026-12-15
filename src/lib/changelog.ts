@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.139.1',
+    date: '2026-12-15',
+    title: '🗂️ [인당] 지출결의서 — 기장팀 김민섭·김동주에게 열기',
+    highlights: [
+      '내부기장 대조를 위해 김민섭·김동주에게 메뉴를 열고, 정남지 과장과 같이 모든 대상자의 결의서·첨부를 볼 수 있게 했습니다(보기만).',
+      '경비귀속처리·기장배분은 그대로 네 회계사만 엽니다.',
+    ],
+  },
+  {
     version: '3.139.0',
     date: '2026-12-15',
     title: '🗂️ [인당] 지출결의서 — 1-c 바뀐 판 비교 · 단추 그림 안내',

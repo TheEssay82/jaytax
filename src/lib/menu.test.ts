@@ -154,11 +154,15 @@ test('경영 — 인당회계사 조현규는 팀결산을 계속 연다(일반�
   assert.equal(opens(인당, 'bk-settle'), true);
 });
 
-test('[인당] 지출결의서 — 정남지는 이 메뉴만 열고 경비귀속·기장배분은 그대로 닫힌다(2026-12-15)', () => {
+test('[인당] 지출결의서 — 정남지·김민섭·김동주는 이 메뉴만 열고 경비귀속·기장배분은 그대로 닫힌다(2026-12-15)', () => {
   assert.equal(tabAllowed('team_lead', '정남지', 'ev-archive'), true);
   assert.equal(tabAllowed('team_lead', '정남지', 'expense'), false);
   assert.equal(tabAllowed('team_lead', '정남지', 'bk-settle'), false);
-  assert.equal(tabAllowed('team_member', '김민섭', 'ev-archive'), false);
+  assert.equal(tabAllowed('team_member', '김민섭', 'ev-archive'), true);
+  assert.equal(tabAllowed('team_member', '김동주', 'ev-archive'), true);
+  assert.equal(tabAllowed('team_member', '김민섭', 'expense'), false);
+  assert.equal(tabAllowed('team_member', '김민섭', 'bk-settle'), false);
+  assert.equal(tabAllowed('team_member', '다른직원', 'ev-archive'), false);
 });
 
 // ── ⚙ 관리(2026-11-15) — 관리·설정 화면을 단추 하나에 묶었다 ──
