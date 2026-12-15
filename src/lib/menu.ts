@@ -156,8 +156,8 @@ export const MENU_GROUPS: MenuGroup[] = [
           { id: 'expense', label: '💳 경비귀속처리', onlyFor: ['정우철', '조현규', '김준성', '송현주'] },
           // 기장배분 — 기장팀 비용을 세 회계사에게(2026-10-19). 같은 네 사람.
           { id: 'bk-settle', label: '🧾 기장배분', onlyFor: ['정우철', '조현규', '김준성', '송현주'] },
-          // [인당] 지출결의서 — IBCENTER 결재완료 최종본 보관함(2026-12-15). 정남지 과장이 내부기장에 쓴다. 누가 누구 것을 보는지는 서버 ev_can_see_member.
-          { id: 'ev-archive', label: '🗂️ [인당] 지출결의서', onlyFor: ['정우철', '조현규', '김준성', '송현주', '정남지'] },
+          // [인당] 지출결의서 — IBCENTER 결재완료 최종본 보관함(2026-12-15). 정남지 과장이 내부기장에 쓴다. 범위를 정하기 전까지는 정우철·정남지만(사용자 2026-12-15). 누가 누구 것을 보는지는 서버 ev_can_see_member.
+          { id: 'ev-archive', label: '🗂️ [인당] 지출결의서', onlyFor: ['정우철', '정남지'] },
         ],
       },
       { id: 'ai-usage', label: '📊 AI 사용량', cap: 'viewAiUsage' },

@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.139.1',
+    date: '2026-12-15',
+    title: '🗂️ [인당] 지출결의서 — 메뉴는 정우철·정남지만',
+    highlights: [
+      '범위를 정하기 전까지 「🗂️ [인당] 지출결의서」 메뉴는 대표님과 정남지 과장에게만 보입니다. 경비귀속처리·기장배분은 그대로입니다.',
+    ],
+  },
+  {
     version: '3.139.0',
     date: '2026-12-15',
     title: '🗂️ [인당] 지출결의서 — 1-c 바뀐 판 비교 · 단추 그림 안내',

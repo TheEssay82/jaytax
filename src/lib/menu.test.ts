@@ -159,6 +159,9 @@ test('[인당] 지출결의서 — 정남지는 이 메뉴만 열고 경비귀�
   assert.equal(tabAllowed('team_lead', '정남지', 'expense'), false);
   assert.equal(tabAllowed('team_lead', '정남지', 'bk-settle'), false);
   assert.equal(tabAllowed('team_member', '김민섭', 'ev-archive'), false);
+  assert.equal(tabAllowed('per_head_accountant', '조현규', 'ev-archive'), false);
+  assert.equal(tabAllowed('accountant', '송현주', 'ev-archive'), false);
+  assert.equal(tabAllowed('per_head_accountant', '조현규', 'expense'), true);
 });
 
 // ── ⚙ 관리(2026-11-15) — 관리·설정 화면을 단추 하나에 묶었다 ──
