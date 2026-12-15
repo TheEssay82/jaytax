@@ -7,7 +7,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import Empty from '../common/Empty';
 import { useAuth } from '../../context/AuthContext';
-import { listEngagements, type Engagement } from '../../lib/dsdApi';
+import { listEngagements, listDsdFacets, type Engagement, type DsdFacetOf } from '../../lib/dsdApi';
+import { kindGroupOf, cpaGroupOf, type KindGroup } from '../../lib/auditKind';
+import KindCpaChips from '../common/KindCpaChips';
 import { listWtbOutputs, type EngFile } from '../../lib/gwpStageApi';
 import WtbRollCard from './WtbRollCard';
 
@@ -36,6 +38,10 @@ export default function WtbTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const [listOpen, setListOpen] = useState(true);
   const [filter, setFilter] = useState<Key | null>(null);
   const [fyAt, setFyAt] = useState<number | null>(null);
+  // 구분·담당 거르기 — 주석·DSD·일반조서·감사 진행 현황과 같은 묶음·같은 값(listDsdFacets, 사용자 2026-12-15)
+  const [facetOf, setFacetOf] = useState<DsdFacetOf | null>(null);
+  const [kindFilter, setKindFilter] = useState<KindGroup | null>(null);
+  const [cpaFilter, setCpaFilter] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
@@ -46,6 +52,7 @@ export default function WtbTab({ onNavigate }: { onNavigate?: (tab: string) => v
         const [list, o] = await Promise.all([listEngagements(), listWtbOutputs()]);
         const real = list.filter((e) => !e.isDemo || sandbox);
         setEngs(real); setOuts(o);
+        void listDsdFacets([...new Set(real.map((e) => e.fy))]).then((f) => setFacetOf(() => f)).catch(() => setFacetOf(null));
         const want = takePickedEngagement();
         if (want && real.some((e) => e.id === want)) {
           setPickedId(want); setListOpen(false);
@@ -70,9 +77,22 @@ export default function WtbTab({ onNavigate }: { onNavigate?: (tab: string) => v
   function go(tab: 'dsd' | 'gwp') { if (picked) pickEngagementFor(picked.id); onNavigate?.(tab); }
 
   if (loading) return <div className="card">불러오는 중…</div>;
+  const facet = (e: Engagement) => { const f = facetOf?.(e.fy, e.entityId) ?? { kind: null, cpa: null }; return { kg: kindGroupOf(f.kind), cg: cpaGroupOf(f.cpa), cpa: f.cpa }; };
+  const passKind = (e: Engagement) => !kindFilter || facet(e).kg === kindFilter;
+  const passCpa = (e: Engagement) => !cpaFilter || facet(e).cg === cpaFilter;
+  const passStage = (e: Engagement) => !filter || keyOf(e.id) === filter;
+  // 칩 숫자는 「나머지 거르기를 건 상태」로 센다(주석·DSD 관리와 같게)
   const counts = new Map<Key, number>();
-  for (const e of inYear) counts.set(keyOf(e.id), (counts.get(keyOf(e.id)) ?? 0) + 1);
-  const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : inYear.filter((e) => !filter || keyOf(e.id) === filter);
+  const kindCounts = new Map<KindGroup, number>();
+  const cpaCounts = new Map<string, number>();
+  for (const e of inYear) {
+    const f = facet(e);
+    if (passKind(e) && passCpa(e)) counts.set(keyOf(e.id), (counts.get(keyOf(e.id)) ?? 0) + 1);
+    if (passCpa(e) && passStage(e)) kindCounts.set(f.kg, (kindCounts.get(f.kg) ?? 0) + 1);
+    if (passKind(e) && passStage(e)) cpaCounts.set(f.cg, (cpaCounts.get(f.cg) ?? 0) + 1);
+  }
+  const baseN = inYear.filter((e) => passKind(e) && passCpa(e)).length;
+  const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : inYear.filter((e) => passKind(e) && passCpa(e) && passStage(e));
   const chip = (on: boolean, n: number) => ({
     display: 'inline-flex', alignItems: 'center', gap: 5, cursor: n ? 'pointer' : 'default', fontFamily: 'inherit', fontSize: 'var(--fs-1)',
     border: `1px solid ${on ? 'var(--navy)' : 'var(--rule)'}`, background: on ? 'var(--navy-bg)' : '#fff', color: 'var(--ink-2)',
@@ -96,7 +116,7 @@ export default function WtbTab({ onNavigate }: { onNavigate?: (tab: string) => v
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 9 }}>
           <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>사업연도</span>
           {years.map((y) => (
-            <button key={y} onClick={() => { setFyAt(y); setListOpen(true); setFilter(null); }} style={{
+            <button key={y} onClick={() => { setFyAt(y); setListOpen(true); setFilter(null); setKindFilter(null); setCpaFilter(null); }} style={{
               cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)', border: `1px solid ${y === fy ? 'var(--navy)' : 'var(--rule)'}`,
               background: y === fy ? 'var(--navy)' : '#fff', color: y === fy ? '#fff' : 'var(--ink-2)', fontWeight: y === fy ? 700 : 400, borderRadius: 999, padding: '3px 11px',
             }}>FY{y}<span style={{ opacity: 0.7, marginLeft: 6, fontWeight: 400 }}>· {engs.filter((e) => e.fy === y).length}건</span></button>
@@ -104,8 +124,12 @@ export default function WtbTab({ onNavigate }: { onNavigate?: (tab: string) => v
         </div>
         {inYear.length === 0 ? <Empty text="작업 건이 없습니다" hint="주석·DSD 관리 또는 일반조서 관리의 「새 건 만들기」로 만듭니다." /> : (
           <>
+            {facetOf && (
+              <KindCpaChips kind={kindFilter} cpa={cpaFilter} kindCounts={kindCounts} cpaCounts={cpaCounts}
+                onKind={(k) => { setKindFilter(k); setListOpen(true); }} onCpa={(c) => { setCpaFilter(c); setListOpen(true); }} />
+            )}
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-              <button style={chip(!filter, inYear.length)} onClick={() => { setFilter(null); setListOpen(true); }}>전체 {inYear.length}</button>
+              <button style={chip(!filter, baseN)} onClick={() => { setFilter(null); setListOpen(true); }}>전체 {baseN}</button>
               {(Object.keys(STAGE) as Key[]).map((k) => (
                 <button key={k} style={chip(filter === k, counts.get(k) ?? 0)} disabled={!counts.get(k)} onClick={() => { setFilter(filter === k ? null : k); setListOpen(true); }}>
                   <span style={{ width: 10, height: 10, borderRadius: 3, background: STAGE[k].color }} />{STAGE[k].label} {counts.get(k) ?? 0}
@@ -113,6 +137,7 @@ export default function WtbTab({ onNavigate }: { onNavigate?: (tab: string) => v
               ))}
               {picked && <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setListOpen(!listOpen)}>{listOpen ? '목록 접기 ▲' : `다른 회사 고르기 ▼ (${inYear.length - 1})`}</button>}
             </div>
+            {shown.length === 0 && <Empty text="이 조건에 맞는 회사가 없습니다" hint="구분·담당·진행 단추를 「전체」로 바꿔 보세요." />}
             <div style={{ border: '1px solid var(--rule)', borderRadius: 'var(--r-sm)', overflow: 'hidden' }}>
               {shown.map((e, i) => {
                 const k = keyOf(e.id), st = STAGE[k], x = outs.get(e.id), on = e.id === pickedId;
@@ -126,7 +151,7 @@ export default function WtbTab({ onNavigate }: { onNavigate?: (tab: string) => v
                     <span style={{ alignSelf: 'stretch', background: st.color }} />
                     <span style={{ minWidth: 0 }}>
                       <span style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--navy)' }}>{e.entityName}</span>
-                      <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>{e.scope}{latest ? ` · ${latest.fileName} · ${latest.createdAt.slice(0, 10)}` : ''}</span>
+                      <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>{e.scope}{facetOf && (() => { const f = facet(e); return ` · ${f.cg === '기타' ? (f.cpa ?? '담당 없음') : f.cg}`; })()}{latest ? ` · ${latest.fileName} · ${latest.createdAt.slice(0, 10)}` : ''}</span>
                     </span>
                     <span style={{ fontSize: 'var(--fs-1)', fontWeight: 700, color: '#fff', background: st.color, borderRadius: 999, padding: '1px 9px', whiteSpace: 'nowrap' }}>{st.label}</span>
                     <span style={{ color: 'var(--ink-4)', fontSize: 'var(--fs-1)' }}>{on ? '●' : '›'}</span>
