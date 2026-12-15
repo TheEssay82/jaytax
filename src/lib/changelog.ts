@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.140.0',
+    date: '2026-12-15',
+    title: '📁 일반조서 관리 — 회사 목록을 구분·담당으로 거르기',
+    highlights: [
+      '주석·DSD 관리와 같은 거르기를 일반조서 관리 회사 목록에도 두었습니다 — 구분(공시대상(상장+외감) · 임의감사 · PEF·SPC)과 담당(정우철 · 조현규 · 김준성 · 지정).',
+      '「👤 내 회사 / 모든 회사」·진행 색 거르기와 함께 걸리고, 회사 줄에 담당을 적었습니다.',
+    ],
+  },
+  {
     version: '3.139.1',
     date: '2026-12-15',
     title: '🗂️ [인당] 지출결의서 — 메뉴는 정우철·정남지·김동주만',

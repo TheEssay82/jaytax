@@ -29,6 +29,8 @@ import {
   defaultAuditFy, DEFAULT_STATUS, DSD_PROGRESS, dsdProgressOf, type DsdProgressKey,
 } from '../../lib/dsdNotes';
 import NewEngagementModal from './NewEngagementModal';
+import KindCpaChips from '../common/KindCpaChips';
+import { kindGroupOf, cpaGroupOf, type KindGroup } from '../../lib/auditKind';
 import NotePrepareTab from './NotePrepareTab';
 import NoteVerifyCard, { type Filled } from './NoteVerifyCard';
 import NoteDsdCard from './NoteDsdCard';
@@ -46,17 +48,6 @@ const TABS: TabDef[] = [
   { key: '3', no: '③', label: '검증', when: '기말감사', needsDsd: true },
   { key: '4', no: '④', label: 'DSD 완성', when: '보고서', needsDsd: true },
 ];
-
-// 목록 거르기 — 감사 구분 세 묶음 · 담당 네 사람(사용자 2026-12-14).
-//   구분: 공시대상(상장+외감) / 임의감사 / PEF·SPC. 모르는 건(계약·일정 없음)은 외감처럼 공시대상으로.
-//   담당: 계약 책임회계사. 「법인(지정)」은 지정, 넷 밖은 「기타」(있을 때만 보인다).
-type KindGroup = '공시' | '임의' | 'PAPER';
-const KIND_GROUPS: { key: KindGroup; label: string }[] = [
-  { key: '공시', label: '공시대상(상장+외감)' }, { key: '임의', label: '임의감사' }, { key: 'PAPER', label: 'PEF·SPC' },
-];
-const CPAS = ['정우철', '조현규', '김준성', '지정'] as const;
-const kindGroupOf = (k: string | null): KindGroup => (k === '임의' ? '임의' : k === 'PEF' || k === 'SPC' ? 'PAPER' : '공시');
-const cpaGroupOf = (c: string | null): string => (!c ? '기타' : c === '법인(지정)' || c.includes('지정') ? '지정' : (CPAS as readonly string[]).includes(c) ? c : '기타');
 
 const STATUS_TONE: Record<string, { bg: string; ink: string }> = {
   미할당: { bg: '#EEF0F3', ink: 'var(--ink-3)' },
@@ -242,7 +233,6 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
     if (passCpa(e) && passProg(e)) kindCounts.set(f.kg, (kindCounts.get(f.kg) ?? 0) + 1);
     if (passKind(e) && passProg(e)) cpaCounts.set(f.cg, (cpaCounts.get(f.cg) ?? 0) + 1);
   }
-  const cpaKeys = [...CPAS, ...(cpaCounts.get('기타') ? ['기타'] : [])];
   const baseN = inYear.filter((e) => passKind(e) && passCpa(e)).length;
   const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : inYear.filter((e) => passKind(e) && passCpa(e) && passProg(e));
   const chip = (on: boolean, n: number) => ({
@@ -297,32 +287,8 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
         {inYear.length > 0 && (
           <>
             {facetOf && (
-              <>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', width: 34 }}>구분</span>
-                  <button style={chip(!kindFilter, 1)} onClick={() => { setKindFilter(null); setListOpen(true); }}>전체</button>
-                  {KIND_GROUPS.map(({ key, label }) => {
-                    const n = kindCounts.get(key) ?? 0;
-                    return (
-                      <button key={key} style={chip(kindFilter === key, n)} disabled={!n && kindFilter !== key}
-                        title={`${label}만 보기 — 다시 누르면 전체`}
-                        onClick={() => { setKindFilter(kindFilter === key ? null : key); setListOpen(true); }}>{label} {n}</button>
-                    );
-                  })}
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', width: 34 }}>담당</span>
-                  <button style={chip(!cpaFilter, 1)} onClick={() => { setCpaFilter(null); setListOpen(true); }}>전체</button>
-                  {cpaKeys.map((c) => {
-                    const n = cpaCounts.get(c) ?? 0;
-                    return (
-                      <button key={c} style={chip(cpaFilter === c, n)} disabled={!n && cpaFilter !== c}
-                        title={c === '지정' ? '지정감사(담당 「법인(지정)」)만 보기' : c === '기타' ? '계약 담당이 없거나 넷 밖인 건' : `${c} 회계사 담당만 보기`}
-                        onClick={() => { setCpaFilter(cpaFilter === c ? null : c); setListOpen(true); }}>{c} {n}</button>
-                    );
-                  })}
-                </div>
-              </>
+              <KindCpaChips kind={kindFilter} cpa={cpaFilter} kindCounts={kindCounts} cpaCounts={cpaCounts}
+                onKind={(k) => { setKindFilter(k); setListOpen(true); }} onCpa={(c) => { setCpaFilter(c); setListOpen(true); }} />
             )}
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
               <button style={chip(!progFilter, baseN)} onClick={() => { setProgFilter(null); setListOpen(true); }}>전체 {baseN}</button>

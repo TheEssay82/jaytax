@@ -46,7 +46,9 @@ import { attachCheckInputs } from '../../lib/repLetterApi';
 import { assess, buildAttachCheckXlsx, localDay } from '../../lib/repAttachCheck';
 import GwpMarksCard from './GwpMarksCard';
 import { listLobby, listAuditKinds } from '../../lib/gwpQcApi';
-import { usesLobby, kindLabel, type AuditKind } from '../../lib/auditKind';
+import { usesLobby, kindLabel, kindGroupOf, cpaGroupOf, type AuditKind, type KindGroup } from '../../lib/auditKind';
+import KindCpaChips from '../common/KindCpaChips';
+import { listDsdFacets, type DsdFacetOf } from '../../lib/dsdApi';
 import { ruleFor, ruleLine, type PaperRule } from '../../lib/gwpRules';
 import GwpStageBoard from './GwpStageBoard';
 import { Term, TermTable } from './GwpTerm';
@@ -190,6 +192,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   const goView = (v: View) => { nav.mark(); restoreRef.current = null; setView(v); };
   /** 진행 정도로 거르기 — 범례 칩을 눌러(사용자 2026-10-01) */
   const [progFilter, setProgFilter] = useState<keyof typeof PROGRESS | null>(null);
+  // 구분·담당 거르기 — 주석·DSD 관리와 같은 묶음·같은 값(listDsdFacets, 사용자 2026-12-15)
+  const [kindFilter, setKindFilter] = useState<KindGroup | null>(null);
+  const [cpaFilter, setCpaFilter] = useState<string | null>(null);
+  const [facetOf, setFacetOf] = useState<DsdFacetOf | null>(null);
   const refreshProgress = () => listProgress().then(setProgressBy).catch(() => undefined);
   // 조서 규칙(0217) — ③ 엑셀 조서 현황에 단계·갱신유형·적용조건을 함께 보인다.
   const [rules, setRules] = useState<PaperRule[]>([]);
@@ -207,6 +213,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       // 감사 구분(상장·외감·임의·PEF·SPC) — 임의·PAPER 는 Audit Lobby 대신 IBCENTER 심리요청 첨부(사용자 2026-12-06).
       const kd = await listAuditKinds([...new Set(live.map((e) => e.fy))]).catch(() => new Map<string, AuditKind>());
       kindsRef.current = kd; setKinds(kd);
+      void listDsdFacets([...new Set(live.map((e) => e.fy))]).then((f) => setFacetOf(() => f)).catch(() => setFacetOf(null));
       // 📒 정산표 관리에서 「일반조서 관리로」를 누르고 오면 그 회사를 골라 둔다.
       const want = takePickedEngagement();
       const id = keep ?? (want && list.some((e) => e.id === want) ? want : null) ?? pickedIdRef.current ?? null;
@@ -771,7 +778,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 9 }}>
               <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', letterSpacing: '.04em' }}>사업연도</span>
               {years.map((y) => (
-                <button key={y} onClick={() => { setFyAt(y); setListOpen(true); setProgFilter(null); }} style={{
+                <button key={y} onClick={() => { setFyAt(y); setListOpen(true); setProgFilter(null); setKindFilter(null); setCpaFilter(null); }} style={{
                   cursor: 'pointer', fontFamily: 'inherit', fontSize: 'var(--fs-1)',
                   border: `1px solid ${y === fy ? 'var(--navy)' : 'var(--rule)'}`, background: y === fy ? 'var(--navy)' : '#fff',
                   color: y === fy ? '#fff' : 'var(--ink-2)', fontWeight: y === fy ? 700 : 400, borderRadius: 999, padding: '3px 11px',
@@ -780,9 +787,22 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
             </div>
             {engs.length === 0 && <Empty text="아직 작업 건이 없습니다. 「새 건 만들기」로 시작하세요." />}
             {inYear.length > 0 && (() => {
+              // 구분·담당·진행 색 세 거르기를 함께 건다. 칩 숫자는 나머지 둘을 건 상태로 센다.
+              const fc = (e: Engagement) => { const f = facetOf?.(e.fy, e.entityId) ?? { kind: null, cpa: null }; return { kg: kindGroupOf(f.kind ?? kindOf(e)), cg: cpaGroupOf(f.cpa) }; };
+              const passKind = (e: Engagement) => !kindFilter || fc(e).kg === kindFilter;
+              const passCpa = (e: Engagement) => !cpaFilter || fc(e).cg === cpaFilter;
+              const passProg = (e: Engagement) => !progFilter || progOf(e.id).key === progFilter;
               const counts = new Map<string, number>();
-              for (const e of listBase) { const k = progOf(e.id).key; counts.set(k, (counts.get(k) ?? 0) + 1); }
-              const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : listBase.filter((e) => !progFilter || progOf(e.id).key === progFilter);
+              const kindCounts = new Map<KindGroup, number>();
+              const cpaCounts = new Map<string, number>();
+              for (const e of listBase) {
+                const f = fc(e);
+                if (passKind(e) && passCpa(e)) { const k = progOf(e.id).key; counts.set(k, (counts.get(k) ?? 0) + 1); }
+                if (passCpa(e) && passProg(e)) kindCounts.set(f.kg, (kindCounts.get(f.kg) ?? 0) + 1);
+                if (passKind(e) && passProg(e)) cpaCounts.set(f.cg, (cpaCounts.get(f.cg) ?? 0) + 1);
+              }
+              const baseN = listBase.filter((e) => passKind(e) && passCpa(e)).length;
+              const shown = picked && !listOpen ? inYear.filter((e) => e.id === picked.id) : listBase.filter((e) => passKind(e) && passCpa(e) && passProg(e));
               const chip = (on: boolean, n: number) => ({
                 display: 'inline-flex', alignItems: 'center', gap: 5, cursor: n ? 'pointer' : 'default', fontFamily: 'inherit', fontSize: 'var(--fs-1)',
                 border: `1px solid ${on ? 'var(--navy)' : 'var(--rule)'}`, background: on ? 'var(--navy-bg)' : '#fff', color: 'var(--ink-2)',
@@ -790,6 +810,10 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
               } as const);
               return (
                 <>
+                  {facetOf && (
+                    <KindCpaChips kind={kindFilter} cpa={cpaFilter} kindCounts={kindCounts} cpaCounts={cpaCounts}
+                      onKind={(k) => { setKindFilter(k); setListOpen(true); }} onCpa={(c) => { setCpaFilter(c); setListOpen(true); }} />
+                  )}
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--fs-1)', color: 'var(--ink-2)', marginBottom: 6 }}>
                     {mineIn.length > 0 && (
                       <span style={{ display: 'inline-flex', border: '1px solid var(--navy)', borderRadius: 999, overflow: 'hidden' }} title="내 회사 = 감사 매출계약 담당회계사이거나 일반조서 세팅의 작성자가 나인 회사">
@@ -801,7 +825,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                         ))}
                       </span>
                     )}
-                    <button style={chip(!progFilter, listBase.length)} onClick={() => { setProgFilter(null); setListOpen(true); }}>전체 {listBase.length}</button>
+                    <button style={chip(!progFilter, baseN)} onClick={() => { setProgFilter(null); setListOpen(true); }}>전체 {baseN}</button>
                     {(Object.keys(PROGRESS) as (keyof typeof PROGRESS)[]).map((k) => (
                       <button key={k} style={chip(progFilter === k, counts.get(k) ?? 0)} disabled={!counts.get(k)} title={`${PROGRESS[k].label}인 회사만 보기 — 다시 누르면 전체`}
                         onClick={() => { setProgFilter(progFilter === k ? null : k); setListOpen(true); }}>
@@ -839,6 +863,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                             <span style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--navy)' }}>{e.entityName}</span>
                             <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', marginLeft: 8 }}>
                               {kindLabel(kindOf(e))} · {e.scope}{y ? ` · 조서 ${AUDIT_BASIS_LABEL[y.auditBasis]}` : ''}{books ? ` · 최신 판 v${books}` : ''}
+                              {facetOf && (() => { const c = facetOf(e.fy, e.entityId).cpa; const g = cpaGroupOf(c); return ` · ${g === '기타' ? (c ?? '담당 없음') : g}`; })()}
                             </span>
                           </span>
                           <span style={{ fontSize: 'var(--fs-1)', fontWeight: 700, color: '#fff', background: pg.color, borderRadius: 999, padding: '1px 9px', whiteSpace: 'nowrap' }}>{pg.label}</span>

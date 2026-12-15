@@ -35,3 +35,15 @@ export function pickKind(scheduleKinds: string[], contractNotes: (string | null)
   for (const n of contractNotes) { const k = kindFromNote(n); if (k) return k; }
   return '외감';
 }
+
+// ── 목록 거르기 묶음(사용자 2026-12-14) — 주석·DSD 관리 · 일반조서 관리가 같이 쓴다 ──
+//   구분: 공시대상(상장+외감) / 임의감사 / PEF·SPC. 모르는 건(계약·일정 없음)은 외감처럼 공시대상으로.
+//   담당: 계약 책임회계사. 「법인(지정)」은 지정, 넷 밖은 「기타」(있을 때만 보인다).
+export type KindGroup = '공시' | '임의' | 'PAPER';
+export const KIND_GROUPS: { key: KindGroup; label: string }[] = [
+  { key: '공시', label: '공시대상(상장+외감)' }, { key: '임의', label: '임의감사' }, { key: 'PAPER', label: 'PEF·SPC' },
+];
+export const AUDIT_CPAS = ['정우철', '조현규', '김준성', '지정'] as const;
+export const kindGroupOf = (k: string | null): KindGroup => (k === '임의' ? '임의' : k === 'PEF' || k === 'SPC' ? 'PAPER' : '공시');
+export const cpaGroupOf = (c: string | null): string =>
+  (!c ? '기타' : c === '법인(지정)' || c.includes('지정') ? '지정' : (AUDIT_CPAS as readonly string[]).includes(c) ? c : '기타');
