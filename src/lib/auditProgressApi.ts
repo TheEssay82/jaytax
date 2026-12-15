@@ -65,13 +65,18 @@ function firstRec(kind: AuditKind, prev: Rec | undefined): ProgressRec {
 }
 
 export async function loadProgress(fy: number): Promise<ProgressRow[]> {
-  const [con, prog, sch, kinds, engs] = await Promise.all([
+  const [con, prog, sch, kinds, engs, other] = await Promise.all([
     supabase.from('biz_sales_contract').select('entity_id, cpa, fiscal_year').eq('category_code', 'AUD.AUDIT').in('fiscal_year', [fy, fy + 1]),
     supabase.from('audit_progress').select('*').in('fiscal_year', [fy - 1, fy]),
     supabase.from('audit_schedule_item').select('id, entity_id, task').eq('fiscal_year', fy),
     listAuditKinds([fy - 1, fy, fy + 1]),
     supabase.from('dsd_engagement').select('id, entity_id, scope, is_demo').eq('fy', fy),
+    // 감사계약이 없는 해(나래나노텍 FY2025)는 그 회사의 감사팀 다른 계약(용역 등, 최근 것) 담당으로 — 주석·DSD 거르기와 같은 규칙
+    supabase.from('biz_sales_contract').select('entity_id, cpa, fiscal_year').eq('team', '감사team').not('cpa', 'is', null)
+      .order('fiscal_year', { ascending: false, nullsFirst: false }),
   ]);
+  const cpaAny = new Map<string, string>();
+  for (const c of (other.error ? [] : other.data ?? []) as { entity_id: string; cpa: string | null }[]) if (c.cpa && !cpaAny.has(c.entity_id)) cpaAny.set(c.entity_id, c.cpa);
   const cAll = must(con) as { entity_id: string; cpa: string | null; fiscal_year: number }[];
   const cRows = cAll.filter((c) => c.fiscal_year === fy);
   const pAll = must(prog) as Rec[];
@@ -126,7 +131,7 @@ export async function loadProgress(fy: number): Promise<ProgressRow[]> {
       entityId: id,
       company: name.get(id) ?? '(이름 없음)',
       kind,
-      cpa: cpaBy.get(id) ?? cpaNext.get(id) ?? null,
+      cpa: cpaBy.get(id) ?? cpaNext.get(id) ?? cpaAny.get(id) ?? null,
       hasContract: cpaBy.has(id),
       schedule: sRows.filter((s) => s.entity_id === id).map((s) => ({ task: s.task, days: dayBy.get(s.id) ?? [] })),
       bank: bankBy.get(id) ?? null,

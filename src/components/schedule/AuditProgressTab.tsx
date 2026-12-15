@@ -6,7 +6,8 @@ import Loading from '../common/Loading';
 import DateParts from '../common/DateParts';
 import { useAuth } from '../../context/AuthContext';
 import { defaultAuditFy } from '../../lib/dsdNotes';
-import { kindLabel, usesLobby, type AuditKind } from '../../lib/auditKind';
+import { kindLabel, usesLobby, kindGroupOf, cpaGroupOf, type AuditKind, type KindGroup } from '../../lib/auditKind';
+import KindCpaChips from '../common/KindCpaChips';
 import {
   AUDIT_PEOPLE, REVIEWERS, CONF_AR, STEPS, countBy, dartApplies, dartDue, fieldParts, reportDateOf, reviewDue, stepOf, warningsOf,
   type ProgressRec,
@@ -21,9 +22,6 @@ const md = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice
 const STEP_COLOR = ['#e3e1dc', '#84b9f3', '#519ced', '#257de0', '#1b64be', '#0f4a96'];
 const STEP_NAME = ['필드 전', ...STEPS];
 
-type KindFilter = 'all' | 'lobby' | '임의' | 'paper';
-const KIND_FILTERS: [KindFilter, string][] = [['all', '전체'], ['lobby', '외감·상장'], ['임의', '임의'], ['paper', 'PAPER']];
-const kindIn = (k: AuditKind, f: KindFilter) => f === 'all' || (f === 'lobby' ? usesLobby(k) : f === '임의' ? k === '임의' : k === 'PEF' || k === 'SPC');
 
 // 표 묶음 — 머리글을 누르거나 위 「보기」로 숨긴다.
 type GroupKey = 'own' | 'field' | 'conf' | 'report' | 'print';
@@ -42,7 +40,9 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
   const [fy, setFy] = useState(defaultAuditFy());
   const [rows, setRows] = useState<ProgressRow[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [kf, setKf] = useState<KindFilter>('all');
+  // 구분·담당 거르기 — 주석·DSD 관리 · 일반조서 관리와 같은 묶음(사용자 2026-12-16). 담당 = 책임회계사(계약).
+  const [kf, setKf] = useState<KindGroup | null>(null);
+  const [cf, setCf] = useState<string | null>(null);
   const [who, setWho] = useState<string>('');
   // 숨긴 묶음(사용자 2026-12-07 「분류를 숨길 수 있게」) — 이 브라우저에 기억
   const [hidden, setHidden] = useState<GroupKey[]>(() => {
@@ -67,8 +67,18 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
     const field = fieldParts(r.schedule, t);
     return { ...r, field, step: stepOf({ kind: r.kind, rec: r.rec, field, papersClosed: !!r.gwp?.closed3 }), warns: warningsOf(r.kind, r.rec, t) };
   }), [rows, t]);
-  const shown = view.filter((r) => kindIn(r.kind, kf) && (!who || r.rec.reportOwner === who || r.cpa === who));
-  const people = useMemo(() => [...new Set(view.flatMap((r) => [r.rec.reportOwner, r.cpa]).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'ko')), [view]);
+  // 세 거르기(구분·담당·보고서담당)를 함께 건다. 칩 숫자는 나머지를 건 상태로 센다.
+  const passK = (r: { kind: AuditKind }) => !kf || kindGroupOf(r.kind) === kf;
+  const passC = (r: { cpa: string | null }) => !cf || cpaGroupOf(r.cpa) === cf;
+  const passW = (r: { rec: ProgressRec }) => !who || r.rec.reportOwner === who;
+  const shown = view.filter((r) => passK(r) && passC(r) && passW(r));
+  const kindCounts = new Map<KindGroup, number>();
+  const cpaCounts = new Map<string, number>();
+  for (const r of view) {
+    if (passC(r) && passW(r)) { const g = kindGroupOf(r.kind); kindCounts.set(g, (kindCounts.get(g) ?? 0) + 1); }
+    if (passK(r) && passW(r)) { const g = cpaGroupOf(r.cpa); cpaCounts.set(g, (cpaCounts.get(g) ?? 0) + 1); }
+  }
+  const people = useMemo(() => [...new Set(view.map((r) => r.rec.reportOwner).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'ko')), [view]);
   // 고르기 후보 — 감사팀 회계사(늘 보임) + 이 해에 이미 적힌 이름. 「법인(지정)」은 책임회계사 표기라 뺀다.
   const pickPeople = useMemo(() => {
     const seen = view.flatMap((r) => [r.rec.reportOwner, r.rec.bankGuide, r.rec.arGuide, r.cpa]).filter((x): x is string => !!x && !x.startsWith('법인'));
@@ -107,9 +117,8 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
       {err && <div className="alert-w">{err}</div>}
       <div className="sbar" style={{ flexWrap: 'wrap' }}>
         <Pills value={fy} onChange={setFy} items={[defaultAuditFy() - 1, defaultAuditFy(), defaultAuditFy() + 1].map((y) => [y, `FY${y}`])} />
-        <Pills value={kf} onChange={setKf} items={KIND_FILTERS.map(([k, l]) => [k, `${l} ${view.filter((r) => kindIn(r.kind, k)).length}`])} />
-        <select value={who} onChange={(e) => setWho(e.target.value)} style={{ width: 'auto' }} title="보고서담당이나 책임회계사가 이 사람인 회사만">
-          <option value="">담당 전체</option>
+        <select value={who} onChange={(e) => setWho(e.target.value)} style={{ width: 'auto' }} title="보고서담당이 이 사람인 회사만 — 책임회계사는 아래 「담당」 칩으로">
+          <option value="">보고서담당 전체</option>
           {people.map((p) => <option key={p}>{p}</option>)}
         </select>
         <span style={{ fontSize: 'var(--fs-2)', color: 'var(--navy)', fontWeight: 700 }}>발행 완료 {done} / {shown.length}</span>
@@ -123,6 +132,10 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
             }}>{g.label}</button>;
           })}
         </span>
+      </div>
+
+      <div style={{ padding: '2px 4px 6px' }}>
+        <KindCpaChips kind={kf} cpa={cf} kindCounts={kindCounts} cpaCounts={cpaCounts} onKind={setKf} onCpa={setCf} />
       </div>
 
       {shown.length > 0 && (
