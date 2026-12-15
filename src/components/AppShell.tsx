@@ -54,6 +54,7 @@ import DsdEngagementTab from './dsd/DsdEngagementTab';
 import GwpTab from './gwp/GwpTab';
 import InternalHome from './home/InternalHome';
 import ExpenseTab from './expense/ExpenseTab';
+import EvArchiveTab from './expense/EvArchiveTab';
 import BkSettleTab from './expense/BkSettleTab';
 import AuditIssueTab from './issue/AuditIssueTab';
 import JeTab from './je/JeTab';
@@ -828,6 +829,8 @@ function TabContent({
       return <ExpenseTab />;
     case 'bk-settle':
       return <BkSettleTab />;
+    case 'ev-archive':
+      return <EvArchiveTab />;
     case 'vacation':
       return <PlaceholderTab title="🌴 휴가관리 (개발중)" desc="설계 예정" />;
     case 'estimate':
