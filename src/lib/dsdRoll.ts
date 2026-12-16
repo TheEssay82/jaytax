@@ -169,9 +169,20 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
 
   // ── ① 기수·연도 ────────────────────────────────────────────
   const period = documentPeriod(s);
+  // 자본변동표는 줄 묶음째 따로 민다(rollSceTables, 주석을 쓴 뒤) — 그 안의 날짜 칸(「2025.01.01(당기초)」)을 여기서 밀면 두 번 밀린다.
+  const sce: { start: number; end: number; raw: string; amounts: number }[] = [];
+  const sec0 = by === 1 ? statementsSection(s) : null;
+  if (sec0) {
+    for (const tm of sec0.text.matchAll(/<TABLE\b[\s\S]*?<\/TABLE>/g)) {
+      const r = rollSceRows(tm[0], mark);
+      if (r) sce.push({ ...r, start: sec0.at + tm.index! + r.start, end: sec0.at + tm.index! + r.end });
+    }
+  }
+  const inSce = (at: number) => sce.some((r) => at >= r.start && at < r.end);
   const all = slots(s);
   all.forEach((sl, i) => {
     if (skip?.has(i)) return;
+    if (inSce(sl.start)) return;
     const t = unescapeXml(sl.raw).trim();
     if (!HAS_TERM.test(t) && !HAS_YEAR.test(t)) return;
     if (!isTidyTerm(t)) {
@@ -195,8 +206,11 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
   if (sec) {
     for (const tm of sec.text.matchAll(/<TABLE\b[\s\S]*?<\/TABLE>/g)) {
       const tbl = tm[0];
-      if (!/<TE\b/.test(tbl)) continue;
       const base = sec.at + tm.index!;
+      // 자본변동표는 여기서 손대지 않는다 — 줄을 더하면 뒤 칸 번호가 밀려 ④ 의 주석 채우기가 엉뚱한 칸에 쓴다(블라인드 TD 표).
+      // 주석을 다 쓴 뒤 rollSceTables 로 민다.
+      if (sce.some((r) => r.start >= base && r.end <= base + tbl.length)) continue;
+      if (!/<TE\b/.test(tbl)) continue;
 
       // 머리행에서 당기·전기 열을 딴다
       const cur: number[] = [];
@@ -221,16 +235,6 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
       pri.sort((a, b) => a - b);
       if (cur.length === 0 || cur.length !== pri.length) {
         // 자본변동표 — 당기·전기가 열이 아니라 **줄 묶음**으로 갈린다. 「(당기초)…(당기말)」을 전기로 내리고 새 당기 묶음을 붙인다.
-        const sce = by === 1 ? rollSceRows(tbl, mark) : null;
-        if (sce) {
-          const lo = base + sce.start;
-          const hi = base + sce.end;
-          if (!edits.some((e) => e.start < hi && e.end > lo)) {
-            edits.push({ start: lo, end: hi, raw: sce.raw });
-            amounts += sce.amounts;
-            continue;
-          }
-        }
         // 자본변동표처럼 당기·전기가 열로 갈리지 않는 표는 손대지 않는다.
         leftovers.push({ text: (tbl.match(/<TE[^>]*>([^<]{1,20})/)?.[1] ?? '표').trim(), why: '당기·전기가 열로 나뉘지 않아 손대지 않았습니다' });
         continue;
@@ -280,9 +284,10 @@ function redOpen(open: string): string {
  * 「(당기초)」「(당기말)」 줄을 못 찾으면 null(손대지 않음).
  */
 export function rollSceRows(tbl: string, mark = false): { start: number; end: number; raw: string; amounts: number } | null {
-  const rows = [...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)].filter((m) => /<TE\b/.test(m[0]));
+  // 금액 칸은 보통 TE, 손으로 만든 표는 TD 다(블라인드 2026-12-16).
+  const rows = [...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)].filter((m) => /<T[ED]\b/.test(m[0]));
   if (rows.length < 2) return null;
-  const label = (r: string) => unescapeXml((/<TE\b[^>]*>([\s\S]*?)<\/TE>/.exec(r)?.[1] ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, '');
+  const label = (r: string) => unescapeXml((/<(T[ED])\b[^>]*>([\s\S]*?)<\/\1>/.exec(r)?.[2] ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, '');
   const at = (re: RegExp) => rows.findIndex((m) => re.test(label(m[0])));
   const pOpen = at(/전기초/);
   const cOpen = at(/당기초/);
@@ -290,7 +295,7 @@ export function rollSceRows(tbl: string, mark = false): { start: number; end: nu
   if (cOpen < 0 || cClose <= cOpen || (pOpen >= 0 && pOpen > cOpen)) return null;
   const first = pOpen >= 0 ? pOpen : cOpen;
 
-  const cellRe = /(<TE\b[^>]*>)([\s\S]*?)(<\/TE>)/g;
+  const cellRe = /(<T[ED]\b[^>]*>)([\s\S]*?)(<\/T[ED]>)/g;
   const cellsOf = (r: string) => [...r.matchAll(cellRe)].map((m) => m[2]);
   const closing = cellsOf(rows[cClose][0]);
 
@@ -394,6 +399,48 @@ export function fixMeetingDates(xml: string, mark = true): { xml: string; fixed:
       fixed += 1;
       return `${yy}${a}${mm}${b}${dd}${rest}`;
     });
+  // 처분·처리계산서 위 **기간표**(블라인드·오큘러스 주석 9) — 「제3(당)기 | 2025년 1월 1일 | 부터 | 제2(전)기 | … 」
+  // 「… 까지」 · 「처분예정일 | 2026년 3월 31일 | | 처분확정일 | 2025년 3월 31일 |」. ② 이월이 금액 칸처럼 비워 버려 통째로 다시 쓴다.
+  const term = Number(/제\s*(\d{1,3})\s*(?:\(당\))?\s*기/.exec(out.replace(/<[^>]+>/g, ''))?.[1] ?? 0);
+  if (term > 1) {
+    const ymd = (iso: string) => `${Number(iso.slice(0, 4))}년 ${Number(iso.slice(5, 7))}월 ${Number(iso.slice(8, 10))}일`;
+    const minus = (iso: string) => `${Number(iso.slice(0, 4)) - 1}${iso.slice(4)}`;
+    out = out.replace(/<TABLE\b[\s\S]*?<\/TABLE>/g, (tbl) => {
+      const rows = [...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)];
+      if (rows.length !== 3) return tbl;
+      const cellRe = /(<T[DE]\b[^>]*>)([\s\S]*?)(<\/T[DE]>)/g;
+      const cnt = rows.map((r) => [...r[0].matchAll(cellRe)].length);
+      if (cnt[0] !== 6 || cnt[1] !== 4 || cnt[2] !== 6) return tbl;
+      const first = plainOf([...rows[0][0].matchAll(cellRe)][0][2]).replace(/\s+/g, '');
+      const third = plainOf([...rows[2][0].matchAll(cellRe)][0][2]).replace(/\s+/g, '');
+      const w = /^(처분|처리)예정일$/.exec(third);
+      if (!/^제\d+\(당\)기$/.test(first) || !w) return tbl;
+      const md = DATE.exec(plainOf(tbl));
+      const m = md ? Number(md[2]) : 3; const d = md ? Number(md[3]) : 31;
+      const yCur = after(m, d);
+      const want = [
+        [`제${term}(당)기`, ymd(period.from), '부터', `제${term - 1}(전)기`, ymd(minus(period.from)), '부터'],
+        [ymd(period.to), '까지', ymd(minus(period.to)), '까지'],
+        [`${w[1]}예정일`, `${yCur}년 ${m}월 ${d}일`, '', `${w[1]}확정일`, `${yCur - 1}년 ${m}월 ${d}일`, ''],
+      ];
+      let changed = false;
+      let t2 = tbl;
+      for (let ri = 2; ri >= 0; ri -= 1) {
+        const r = rows[ri];
+        let k = -1;
+        const nr = r[0].replace(cellRe, (all, open: string, body: string, close: string) => {
+          k += 1;
+          const v = want[ri][k];
+          if (plainOf(body).replace(/\s+/g, '') === v.replace(/\s+/g, '')) return all;
+          changed = true; fixed += 1;
+          return (mark && v ? redOpen(open) : open) + escapeXml(v) + close;
+        });
+        t2 = t2.slice(0, r.index!) + nr + t2.slice(r.index! + r[0].length);
+      }
+      return changed ? t2 : tbl;
+    });
+  }
+
   // 「당사의 2025년 재무제표는 … 총회에서 … 승인될 예정」 — 재무제표 연도는 새 회계기간 끝 연도(오큘러스·블라인드 13. 확정일).
   const ye = Number(end.slice(0, 4));
   out = out.replace(/(당사의\s*)((?:19|20)\d{2})(\s*년\s*재무제표는)/g, (all, a: string, y: string, b: string) => {
@@ -402,4 +449,22 @@ export function fixMeetingDates(xml: string, mark = true): { xml: string; fixed:
     return `${a}${ye}${b}`;
   });
   return { xml: out, fixed };
+}
+
+/**
+ * 재무제표 절의 자본변동표를 한 해 민다 — **주석을 다 쓴 뒤에** 부른다(rollStatements 뒤 · writeNotes 뒤).
+ * TD 로 된 표는 줄이 늘면 칸 번호(slots)가 밀리므로 칸 번호로 쓰는 일을 모두 마친 다음이어야 한다.
+ */
+export function rollSceTables(xml: string, mark = false): { xml: string; amounts: number } {
+  const sec = statementsSection(xml);
+  if (!sec) return { xml, amounts: 0 };
+  const hits: { start: number; end: number; raw: string; amounts: number }[] = [];
+  for (const tm of sec.text.matchAll(/<TABLE\b[\s\S]*?<\/TABLE>/g)) {
+    const r = rollSceRows(tm[0], mark);
+    if (r) hits.push({ ...r, start: sec.at + tm.index! + r.start, end: sec.at + tm.index! + r.end });
+  }
+  let out = xml;
+  let amounts = 0;
+  for (const h of hits.sort((a, b) => b.start - a.start)) { out = out.slice(0, h.start) + h.raw + out.slice(h.end); amounts += h.amounts; }
+  return { xml: out, amounts };
 }

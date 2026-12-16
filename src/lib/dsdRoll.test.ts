@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTidyTerm, bumpTermText, restOf, rollStatements, fixOpenTag, RED, rollSceRows, shortStart, fixMeetingDates } from './dsdRoll.ts';
+import { isTidyTerm, bumpTermText, restOf, rollStatements, fixOpenTag, RED, rollSceRows, shortStart, fixMeetingDates, rollSceTables } from './dsdRoll.ts';
 
 test('정형인 칸만 민다 — 본문 서술은 건드리지 않는다', () => {
   assert.equal(isTidyTerm('제 18 기'), true);
@@ -160,4 +160,28 @@ test('fixMeetingDates — 「당사의 2025년 재무제표는 2026년 3월 31�
   const xml = '<TU AUNIT="PERIODFROM" AUNITVALUE="20260101">x</TU><TU AUNIT="PERIODTO" AUNITVALUE="20261231">x</TU>'
     + '<P>당사의 2025년 재무제표는 2026년 3월 31일자 정기사원총회에서 최종 승인될 예정입니다.</P>';
   assert.match(fixMeetingDates(xml, false).xml, /당사의 2026년 재무제표는 2027년 3월 31일자 정기사원총회/);
+});
+
+test('rollStatements — TD 로 된 자본변동표도 민다(날짜를 두 번 밀지 않는다, 블라인드)', () => {
+  const row = (l: string, a: string) => `<TR><TD>${l}</TD><TD>${a}</TD></TR>`;
+  const xml = '<SECTION-1><TITLE>재 무 제 표</TITLE><P>자 본 변 동 표</P><TABLE><THEAD><TR><TH>과목</TH><TH>총계</TH></TR></THEAD><TBODY>'
+    + row('2024.01.01(전기초)', '1') + row('2024.12.31(전기말)', '2') + row('2025.01.01(당기초)', '2') + row('당기순이익', '5') + row('2025.12.31(당기말)', '7')
+    + '</TBODY></TABLE></SECTION-1>';
+  const mid = rollStatements(xml).xml;
+  assert.ok(mid.includes(row('2024.01.01(전기초)', '1')), '① 에서는 자본변동표 날짜를 밀지 않는다');
+  const out = rollSceTables(mid).xml;
+  assert.ok(out.includes(row('2025.01.01(전기초)', '2') + '\n' + row('당기순이익', '5')), out);
+  assert.ok(out.includes(row('2026.01.01(당기초)', '7')));
+  assert.ok(out.includes(row('2026.12.31(당기말)', '')));
+});
+
+test('fixMeetingDates — 처분계산서 위 기간표(블라인드 주석 9)를 새 기수·날짜로 다시 쓴다', () => {
+  const td = (v: string) => `<TD>${v}</TD>`;
+  const xml = '<TU AUNIT="PERIODFROM" AUNITVALUE="20260101">x</TU><TU AUNIT="PERIODTO" AUNITVALUE="20261231">x</TU><P>제 4 기</P>'
+    + '<TABLE><TBODY><TR>' + ['제3(당)기', '', '', '', '', ''].map(td).join('') + '</TR><TR>' + ['', '', '', ''].map(td).join('')
+    + '</TR><TR>' + ['처분예정일', '', '', '', '', ''].map(td).join('') + '</TR></TBODY></TABLE>';
+  const out = fixMeetingDates(xml, false).xml;
+  assert.ok(out.includes(['제4(당)기', '2026년 1월 1일', '부터', '제3(전)기', '2025년 1월 1일', '부터'].map(td).join('')), out);
+  assert.ok(out.includes(['2026년 12월 31일', '까지', '2025년 12월 31일', '까지'].map(td).join('')));
+  assert.ok(out.includes(['처분예정일', '2027년 3월 31일', '', '처분확정일', '2026년 3월 31일', ''].map(td).join('')));
 });

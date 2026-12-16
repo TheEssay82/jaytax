@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { pickAll, pickNotes, planNotes, isNoteSheet, LAYOUT_LABEL, type SheetLayout } from '../../lib/notePick';
 import { readWorkbook } from '../../lib/xlsxRead';
 import { writeNotes, buildDsd, contentsOf } from '../../lib/dsdWrite';
-import { rollStatements, fixMeetingDates } from '../../lib/dsdRoll';
+import { rollStatements, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
 import { halfStatements } from '../../lib/dsdHalf';
 import { borrowStatements, markPlaceholders, type BorrowOpts } from '../../lib/dsdBorrow';
 import type { Engagement, NoteRow } from '../../lib/dsdApi';
@@ -98,7 +98,11 @@ export default function NoteDsdCard(
       }
 
       // 처분·처리계산서 머리(당기 예정 · 전기 확정)와 「…총회에서 확정될 예정」 날짜를 새 해로.
-      if (roll && !keepThis) r.xml = fixMeetingDates(r.xml, true).xml;
+      if (roll && !keepThis) {
+        // 자본변동표는 주석을 다 쓴 뒤에 민다(줄이 늘어 칸 번호가 밀리므로). 반기·다른 회사 틀은 그쪽 규칙대로.
+        if (!borrow && half == null) r.xml = rollSceTables(r.xml, false).xml;
+        r.xml = fixMeetingDates(r.xml, true).xml;
+      }
       download(buildDsd(dsd.bytes, borrow ? markPlaceholders(r.xml) : r.xml),
         `감사보고서_${safeName(eng.entityName)}_FY${eng.fy}.DSD`, 'application/octet-stream');
       // **행을 짓거나 없앴으면 반드시 말해 준다.** 사람이 첫 열을 잘못 지워 줄이 사라지는
