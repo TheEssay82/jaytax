@@ -327,3 +327,79 @@ export function rollSceRows(tbl: string, mark = false): { start: number; end: nu
   const end = rows[cClose].index! + rows[cClose][0].length;
   return { start, end, raw: [...prior, ...cur].join('\n'), amounts };
 }
+
+/**
+ * 처분·처리계산서 머리와 「…총회에서 확정될 예정」 날짜를 새 해에 맞춘다(사용자 2026-12-16 에스티·파라다이스).
+ *
+ * 한 해 밀면 작년 당기 「처리예정일: 2026년 3월 31일」이 전기 칸으로 그대로 가고, 당기 칸은 비거나 그대로 남았다.
+ * 그런데 새 보고서는 **당기 = 처리예정일(올해 결산 뒤 총회) · 전기 = 처리확정일(작년 결산 뒤 총회)** 이다.
+ * 날짜의 월·일은 표에 있던 것을 쓰고, 연도는 새 회계기간 끝일 **다음에 오는** 그 월·일로 정한다
+ * (12월 결산 3월 총회 → 당기 2027.3.31 · 전기 2026.3.31). 재무제표 확정일 문장(2.10 등)의 총회 날짜도 같은 규칙.
+ * 회계기간은 문서의 PERIODTO(이미 민 뒤)에서 읽는다. 못 읽으면 손대지 않는다.
+ */
+export function fixMeetingDates(xml: string, mark = true): { xml: string; fixed: number } {
+  const period = documentPeriod(xml);
+  if (!period) return { xml, fixed: 0 };
+  const end = period.to; // YYYY-MM-DD
+  const after = (m: number, d: number) => {
+    const mmdd = `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const y = Number(end.slice(0, 4));
+    return mmdd > end.slice(5) ? y : y + 1;
+  };
+  let fixed = 0;
+  const DATE = /((?:19|20)\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/;
+  const plainOf = (h: string) => unescapeXml(h.replace(/<[^>]+>/g, '')).replace(/&cr;/g, '');
+
+  let out = xml.replace(/<TABLE\b[\s\S]*?<\/TABLE>/g, (tbl) => {
+    if (!/(처리|처분)\s*(예\s*정|확\s*정)\s*일/.test(plainOf(tbl).replace(/\s+/g, ''))) return tbl;
+    const rows = [...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)];
+    const hi = rows.findIndex((r) => /(처리|처분)(예정|확정)일/.test(plainOf(r[0]).replace(/\s+/g, '')));
+    if (hi < 0) return tbl;
+    const head = rows[hi][0];
+    const cells = [...head.matchAll(/(<TH\b[^>]*>)([\s\S]*?)(<\/TH>)/g)];
+    if (cells.length < 2) return tbl;
+    const [c1, c2] = cells.slice(-2);
+    const txt = plainOf(head).replace(/\s+/g, '');
+    const word = /처분(예정|확정)일/.test(txt) ? '처분' : '처리';
+    const md = DATE.exec(plainOf(head));
+    if (!md) return tbl;
+    const m = Number(md[2]); const d = Number(md[3]);
+    // 머리 첫 줄에서 당기·전기 차례 — 「(전)」이 앞이면 바꾼다.
+    const top = hi > 0 ? plainOf(rows[hi - 1][0]) : '';
+    const priorFirst = /전\s*\)?\s*기[\s\S]*당\s*\)?\s*기/.test(top) && top.search(/\(전\)|전기/) < top.search(/\(당\)|당기/);
+    const yCur = after(m, d);
+    const curText = `${word}예정일: ${yCur}년 ${m}월 ${d}일`;
+    const priText = `${word}확정일: ${yCur - 1}년 ${m}월 ${d}일`;
+    const [cur, pri] = priorFirst ? [c2, c1] : [c1, c2];
+    const rew = new Map<number, string>();
+    for (const [c, t] of [[cur, curText], [pri, priText]] as const) {
+      if (plainOf(c[2]).replace(/\s+/g, '') === t.replace(/\s+/g, '')) continue;
+      rew.set(c.index!, (mark ? redOpen(c[1]) : c[1]) + t + c[3]);
+      fixed += 1;
+    }
+    if (!rew.size) return tbl;
+    let h2 = head;
+    for (const c of [c1, c2].sort((a, b) => b.index! - a.index!)) {
+      const r = rew.get(c.index!);
+      if (r) h2 = h2.slice(0, c.index!) + r + h2.slice(c.index! + c[0].length);
+    }
+    return tbl.slice(0, rows[hi].index!) + h2 + tbl.slice(rows[hi].index! + head.length);
+  });
+
+  // 「2026년 3월 31일의 주주총회에서 … 확정될 예정」 — 서술 속이지만 이 자리만은 새 해 총회 날짜다.
+  out = out.replace(/((?:19|20)\d{2})(\s*년\s*)(\d{1,2})(\s*월\s*)(\d{1,2})(\s*일\s*(?:자|에\s*개최(?:될|예정인)\s*)?\s*의?\s*(?:정기\s*)?(?:주주|사원|조합원)?\s*총회)/g,
+    (all, y: string, a: string, mm: string, b: string, dd: string, rest: string) => {
+      const yy = after(Number(mm), Number(dd));
+      if (Number(y) >= yy) return all;
+      fixed += 1;
+      return `${yy}${a}${mm}${b}${dd}${rest}`;
+    });
+  // 「당사의 2025년 재무제표는 … 총회에서 … 승인될 예정」 — 재무제표 연도는 새 회계기간 끝 연도(오큘러스·블라인드 13. 확정일).
+  const ye = Number(end.slice(0, 4));
+  out = out.replace(/(당사의\s*)((?:19|20)\d{2})(\s*년\s*재무제표는)/g, (all, a: string, y: string, b: string) => {
+    if (Number(y) >= ye) return all;
+    fixed += 1;
+    return `${a}${ye}${b}`;
+  });
+  return { xml: out, fixed };
+}

@@ -29,7 +29,7 @@ import { borrowStatements, markPlaceholders, type BorrowOpts } from '../../lib/d
 import { useCoach, CoachSpot, CoachBubble } from '../common/CoachBubble';
 import { readLayout } from '../../lib/wtbRoll';
 import { writeNotes, buildDsd, sheetsFromPlans, contentsOf } from '../../lib/dsdWrite';
-import { rollStatements } from '../../lib/dsdRoll';
+import { rollStatements, fixMeetingDates } from '../../lib/dsdRoll';
 import { findEngagement, updateEngagement, type Engagement, type NoteRow } from '../../lib/dsdApi';
 import { getNoteBook, noteBookBytes, type NoteBook } from '../../lib/dsdBookApi';
 import { StepHead, Opt, Note, type LoadedDsd, type NoteFrom } from './DsdShell';
@@ -245,6 +245,8 @@ export default function NotePrepareTab(
         : half != null ? halfStatements(xml, half, skip, true) : rollStatements(xml, 1, skip, true);
       xml = rolled.xml;
       const r = writeNotes(xml, plans, sheetsFromPlans(plans));
+      // 처분·처리계산서 머리(당기 예정 · 전기 확정)와 「…총회에서 확정될 예정」 날짜를 새 해로.
+      r.xml = fixMeetingDates(r.xml, true).xml;
       download(buildDsd(dsd.bytes, borrow ? markPlaceholders(r.xml) : r.xml),
         `감사보고서_${safeName(eng.entityName)}_FY${eng.fy}_사전작성.DSD`, 'application/octet-stream');
 

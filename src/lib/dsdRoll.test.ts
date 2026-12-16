@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTidyTerm, bumpTermText, restOf, rollStatements, fixOpenTag, RED, rollSceRows, shortStart } from './dsdRoll.ts';
+import { isTidyTerm, bumpTermText, restOf, rollStatements, fixOpenTag, RED, rollSceRows, shortStart, fixMeetingDates } from './dsdRoll.ts';
 
 test('정형인 칸만 민다 — 본문 서술은 건드리지 않는다', () => {
   assert.equal(isTidyTerm('제 18 기'), true);
@@ -143,4 +143,21 @@ test('rollSceRows — 당기 묶음을 전기로, 새 당기 묶음(당기초 = 
   assert.ok(out.includes(row('2026.01.01(당기초)', '5,000', '5,068')));
   assert.ok(out.includes(row('2026.12.31(당기말)', '', '')));
   assert.ok(!out.includes('출자금의 납입'));
+});
+
+test('fixMeetingDates — 처리계산서 머리(당기 예정 · 전기 확정)와 총회 날짜를 새 해로', () => {
+  const xml = '<TU AUNIT="PERIODFROM" AUNITVALUE="20260101">x</TU><TU AUNIT="PERIODTO" AUNITVALUE="20261231">x</TU>'
+    + '<TABLE><THEAD><TR><TH ROWSPAN="2">과목</TH><TH>제 4(당) 기</TH><TH>제 3(전) 기</TH></TR>'
+    + '<TR><TH>처리예\n<SPAN>정일: </SPAN>\n<SPAN>2026년 3월 31일</SPAN>\n</TH><TH>처리예&amp;cr;정일: &amp;cr;2026년 3월 31일</TH></TR></THEAD><TBODY></TBODY></TABLE>'
+    + '<P>당사의 재무제표는 2026년 3월 31일의 주주총회에서 사실상 확정될 예정입니다.</P>';
+  const r = fixMeetingDates(xml, false);
+  assert.match(r.xml, /<TH>처리예정일: 2027년 3월 31일<\/TH><TH>처리확정일: 2026년 3월 31일<\/TH>/);
+  assert.match(r.xml, /2027년 3월 31일의 주주총회/);
+  assert.equal(fixMeetingDates(r.xml, false).fixed, 0); // 두 번 해도 그대로
+});
+
+test('fixMeetingDates — 「당사의 2025년 재무제표는 2026년 3월 31일자 정기사원총회」(오큘러스)', () => {
+  const xml = '<TU AUNIT="PERIODFROM" AUNITVALUE="20260101">x</TU><TU AUNIT="PERIODTO" AUNITVALUE="20261231">x</TU>'
+    + '<P>당사의 2025년 재무제표는 2026년 3월 31일자 정기사원총회에서 최종 승인될 예정입니다.</P>';
+  assert.match(fixMeetingDates(xml, false).xml, /당사의 2026년 재무제표는 2027년 3월 31일자 정기사원총회/);
 });
