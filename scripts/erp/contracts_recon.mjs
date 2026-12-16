@@ -17,7 +17,13 @@
  *  · 해지된 ERP 계약은 따로 적는다.
  *  · 이름 바꿔 읽기·묶음·알고 있는 차이는 <확정계약>/contracts_recon.notes.json 에서 고친다(코드 말고 그 파일을).
  *
- * 이 스크립트는 **아무것도 고치지 않는다.** 대사표(엑셀)와 「확인할 것」 목록만 만든다.
+ *   node scripts/erp/contracts_recon.mjs --month 2026-12 --submit   + JAYTAX 미등록 ERP 계약을 쏭비서 결재함에 올린다
+ *
+ * 이 스크립트는 **아무것도 직접 고치지 않는다.** 대사표(엑셀)와 「확인할 것」 목록을 만들고,
+ * --submit 이면 「JAYTAX 미등록」 가운데 거래처가 JAYTAX 에 있는 것만 결재로 올린다(대표님이 결재함에서 승인해야 등록).
+ *   · 매출유형은 ERP 용역수행·방법론·보고서 이름으로 추정한다 — 결재함에서 보고 틀리면 반려.
+ *   · 같은 ERP 계약서번호로 올린 결재가 있으면(대기·승인·반려 무엇이든) 다시 올리지 않는다.
+ *   · .env.local 의 SSONG_KEY(쏭비서 열쇠, 라벨 macmini-recon)가 있어야 한다. 없으면 건너뛴다.
  * 결과 = <2본부5팀>/확정계약/{YYYYMM}_계약대사.xlsx
  */
 import fs from 'node:fs';
@@ -85,13 +91,14 @@ function readErp(kind) {
   const a = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
   const hr = a.findIndex((r) => r.some((v) => String(v).includes('계약서번호')));
   const h = a[hr].map((v) => String(v).replace(/\s+/g, ''));
-  const col = (k) => h.findIndex((x) => x.includes(k));
-  const c = { no: col('계약서번호'), code: col('거래처코드'), name: col('거래처명'), partner: col('담당이사'), cpa: col('책임회계사'), amt: col('계약금액'), cancel: col('해지일자'), desc: col('내역') };
+  const col = (k) => { const e = h.findIndex((x) => x === k); return e >= 0 ? e : h.findIndex((x) => x.includes(k)); };
+  const c = { method: col('용역수행'), how: col('용역수행방법론'), report: col('보고서의명칭'), date: col('실제계약일자'), no: col('계약서번호'), code: col('거래처코드'), name: col('거래처명'), partner: col('담당이사'), cpa: col('책임회계사'), amt: col('계약금액'), cancel: col('해지일자'), desc: col('내역') };
   const rows = [];
   for (const r of a.slice(hr + 1)) {
     const no = String(r[c.no] ?? '').trim();
     if (!/^\d{2}-\d{4}-\d{4}$/.test(no)) continue;
-    rows.push({ kind, no, code: String(r[c.code] ?? '').trim(), name: String(r[c.name] ?? '').trim(), partner: c.partner >= 0 ? String(r[c.partner]).trim() : '', cpa: c.cpa >= 0 ? String(r[c.cpa]).trim() : '', amount: num(r[c.amt]), cancel: c.cancel >= 0 ? String(r[c.cancel]).trim() : '', desc: c.desc >= 0 ? String(r[c.desc]).trim() : '' });
+    rows.push({ kind, no, code: String(r[c.code] ?? '').trim(), name: String(r[c.name] ?? '').trim(), partner: c.partner >= 0 ? String(r[c.partner]).trim() : '', cpa: c.cpa >= 0 ? String(r[c.cpa]).trim() : '', amount: num(r[c.amt]), cancel: c.cancel >= 0 ? String(r[c.cancel]).trim() : '', desc: c.desc >= 0 ? String(r[c.desc]).trim() : '',
+      method: c.method >= 0 && c.method !== c.how ? String(r[c.method]).trim() : '', how: c.how >= 0 ? String(r[c.how]).trim() : '', report: c.report >= 0 ? String(r[c.report]).trim() : '' });
   }
   return { file: path.basename(f), rows };
 }
@@ -117,10 +124,10 @@ async function rest(method, pathq, body) {
   return method === 'GET' ? r.json() : null;
 }
 async function readJaytax() {
-  const sel = 'id,contract_code,amount,cpa,note,category_etc_name,fiscal_year,start_date,end_date,entity:biz_entity(name,biz_place(erp_client_code))';
+  const sel = 'id,entity_id,contract_code,amount,cpa,note,category_etc_name,fiscal_year,start_date,end_date,entity:biz_entity(name,biz_place(erp_client_code))';
   const rows = await rest('GET', `biz_sales_contract?team=neq.taxteam&or=(fiscal_year.eq.${FY},and(fiscal_year.is.null,end_date.gte.${FY_START},start_date.lte.${FY_END}))&select=${sel}`);
   return rows.map((r) => ({
-    code: r.contract_code, amount: num(r.amount), cpa: r.cpa ?? '', note: r.note ?? '', name: r.entity?.name ?? '',
+    entityId: r.entity_id, code: r.contract_code, amount: num(r.amount), cpa: r.cpa ?? '', note: r.note ?? '', name: r.entity?.name ?? '',
     erpCodes: (r.entity?.biz_place ?? []).map((p) => p.erp_client_code).filter(Boolean),
     desc: r.category_etc_name || r.contract_code.split('-')[3],
   }));
@@ -161,6 +168,66 @@ function readForecast() {
 // ── 대사 ──
 const known = (key) => (NOTES.known ?? []).find((k) => norm(k.name) === key);
 const isIgnored = (name) => (NOTES.ignore ?? []).some((k) => norm(k.name) === norm(name));
+
+
+// ── 쏭비서 결재 올리기(--submit) ──
+const CPAS = new Set(['정우철', '김준성', '조현규']);
+/** ERP 계약 한 줄 → 매출유형 추정 */
+function guessCategory(r) {
+  const t = `${r.desc} ${r.method} ${r.how} ${r.report}`;
+  if (r.kind === 'audit' || r.kind === 'otheraudit') return { code: 'AUD.AUDIT' };
+  if (r.kind === 'tax') return { code: /소득세/.test(t) ? 'AUD.SVC.FILING.INCOME' : 'AUD.SVC.FILING.CORP' };
+  if (/세무조정/.test(r.desc) || /^7\./.test(r.method)) return { code: 'AUD.SVC.FILING.CORP' };
+  if (/^5\./.test(r.method)) return { code: 'AUD.SVC.CON.ICFR_BUILD' };
+  if (/^6\./.test(r.method)) return { code: 'AUD.SVC.CON.CLOSE' };
+  if (/^1\./.test(r.method)) return { code: 'AUD.SVC.DUE.FDD' };
+  if (/AUP|합의된|업무감사|비용검토/.test(t)) return { code: 'AUD.SVC.DUE.AUP' };
+  if (/1118|IFRS|ifrs/.test(t)) return { code: 'AUD.SVC.CON.STD' };
+  if (/^[34]\./.test(r.method) || /평가/.test(t)) {
+    if (/상증/.test(t)) return { code: 'AUD.SVC.VAL.INHERIT' };
+    if (/옵션|BW|PSU|파생/.test(t)) return { code: 'AUD.SVC.VAL.DERIVATIVE' };
+    if (/기업가치|DCF|미래현금/.test(t)) return { code: 'AUD.SVC.VAL.ENTERPRISE' };
+    return { code: 'AUD.SVC.VAL.ETC', etc: r.how || r.report || '가치평가' };
+  }
+  if (/^8\./.test(r.method) || /경영자문/.test(r.desc)) return { code: 'AUD.SVC.CON.ADVISORY' };
+  return { code: 'AUD.SVC.CON.ETC', etc: r.report || r.how || '기타용역' };
+}
+async function submitMissing(missing, jay) {
+  const e = env();
+  if (!e.SSONG_KEY) { console.log('  · 결재 올리기 건너뜀 — .env.local 에 SSONG_KEY 가 없습니다.'); return []; }
+  const prior = await rest('GET', 'ssong_requests?kind=eq.sales_contract&select=payload,reason&order=created_at.desc&limit=500');
+  const seen = (no) => prior.some((q) => JSON.stringify(q.payload ?? {}).includes(no) || String(q.reason ?? '').includes(no));
+  const done = [];
+  for (const r of missing) {
+    if (seen(r.no)) { console.log(`  · 이미 결재 올린 적 있음 — ${r.name} (ERP ${r.no})`); continue; }
+    const j = jay.find((x) => x.erpCodes.includes(r.code) || normOne(x.name) === normOne(r.name));
+    if (!j) { console.log(`  · JAYTAX 거래처 없음 — 거래처부터 등록: ${r.name} (ERP 거래처 ${r.code})`); continue; }
+    const cat = guessCategory(r);
+    const md = /^(\d{2})-(\d{2})(\d{2})-/.exec(r.no);
+    const signed = md ? `20${md[1]}-${md[2]}-${md[3]}` : null;
+    const start = signed && signed > FY_START ? signed : FY_START;
+    const cpa = r.partner && !r.cpa ? null : (CPAS.has(r.cpa) ? r.cpa : (/지정/.test(r.desc) ? '법인(지정)' : '정우철'));
+    const payload = {
+      entityId: j.entityId, placeId: null, team: '감사team', categoryCode: cat.code, categoryEtcName: cat.etc ?? null,
+      occurrenceUnit: '법인', billingUnit: '법인', billingCycle: cat.code === 'AUD.AUDIT' ? '연' : '건', amount: r.amount,
+      includesVat: false, includesWht: false, advisoryType: null, fiscalYear: FY, cpa: cpa ?? undefined,
+      staffNames: r.cpa && !CPAS.has(r.cpa) ? [r.cpa] : undefined, contractDate: signed, startDate: start, endDate: FY_END,
+      billingMonth: null, confirmed: true,
+      note: `ERP ${r.no} ${[r.desc, r.how, r.report].filter(Boolean).join(' · ')} — 월 마감 계약 대사(${ym})에서 올림. 청구 일정은 등록 뒤 정할 것`.slice(0, 500),
+    };
+    const title = `${j.name} · ${cat.code.replace('AUD.', '')} · ${won(r.amount)}원`;
+    const reason = `ERP 확정계약 ${r.no}(${r.kind}) ${r.name} ${won(r.amount)}원, 책임 ${r.cpa || '-'} — JAYTAX 에 없음. 매출유형은 ERP 「${r.method || r.desc}」로 추정했으니 틀리면 반려해 주세요.`;
+    const res = await fetch(`${e.VITE_SUPABASE_URL}/rest/v1/rpc/ssong_submit`, {
+      method: 'POST',
+      headers: { apikey: e.VITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${e.VITE_SUPABASE_ANON_KEY}`, 'x-ssong-key': e.SSONG_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_kind: 'sales_contract', p_title: title, p_payload: payload, p_reason: reason }),
+    });
+    if (!res.ok) { console.log(`  ✗ 결재 실패 — ${r.name}: ${res.status} ${(await res.text()).slice(0, 200)}`); continue; }
+    console.log(`  ✓ 결재 올림 — ${title}`);
+    done.push(title);
+  }
+  return done;
+}
 
 async function main() {
   const erpAll = ['audit', 'otheraudit', 'tax', 'consulting'].map(readErp);
@@ -263,9 +330,12 @@ async function main() {
   for (const t of todo) console.log(`   · ${t}`);
   console.log('');
 
+  let submitted = [];
+  if (has('submit')) submitted = await submitMissing(pairs.filter((p) => p.status === 'JAYTAX 미등록').map((p) => p.r), jay);
+
   if (has('report')) {
     const title = todo.length ? `확정계약 대사 — ${ym} · 확인할 것 ${todo.length}건` : `확정계약 대사 — ${ym} · 모두 일치`;
-    const body = (todo.slice(0, 12).join('\n') || 'ERP·JAYTAX·청구관리·소득예측이 맞습니다.') + (todo.length > 12 ? `\n… 외 ${todo.length - 12}건` : '') + `\n대사표: 2본부5팀/확정계약/${path.basename(out)}`;
+    const body = (todo.slice(0, 12).join('\n') || 'ERP·JAYTAX·청구관리·소득예측이 맞습니다.') + (todo.length > 12 ? `\n… 외 ${todo.length - 12}건` : '') + (submitted.length ? `\n쏭비서 결재 ${submitted.length}건 올림 — ⚙ 관리 › 쏭비서 결재함에서 승인` : '') + `\n대사표: 2본부5팀/확정계약/${path.basename(out)}`;
     const bosses = await rest('GET', 'profiles?role=eq.superuser&select=id');
     for (const b of bosses) await rest('POST', 'notifications', { user_id: b.id, kind: 'erp_month_close', title, body, tab: 'receivable' });
     console.log('  JAYTAX 알림을 남겼습니다.');

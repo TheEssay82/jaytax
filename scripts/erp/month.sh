@@ -36,5 +36,5 @@ echo "===== 확정계약 대사 (ERP · JAYTAX · 청구관리 · 소득예측) 
 if [ -n "$NO_UPLOAD" ]; then
   node scripts/erp/contracts_recon.mjs "${MONTHARG[@]}"
 else
-  node scripts/erp/contracts_recon.mjs "${MONTHARG[@]}" --report
+  node scripts/erp/contracts_recon.mjs "${MONTHARG[@]}" --submit --report
 fi
