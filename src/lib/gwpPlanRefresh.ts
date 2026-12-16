@@ -46,6 +46,12 @@ const cand = (s: SheetData, ref: string, to: string, what: string, extra: Partia
   if (extra.num != null ? s.cells.get(ref)?.num === extra.num : from === to) return null;
   return { sheet: s.name, ref, from, to, what: [what], source: '계획단계 맞추기', ...extra };
 };
+/** 일정 글에 일수가 없고 작년 글에 「(1일 동안)」이 있으면 그 꼴을 이어 붙인다 */
+const withDays = (sched: string, cur: string) => {
+  if (/일\s*(동안|간)/.test(sched)) return sched;
+  const tail = /\(\s*\d+\s*일\s*동안\s*\)\s*$/.exec(cur)?.[0];
+  return tail ? `${sched}${tail}` : sched;
+};
 const planLabel = (s: Record<string, string>, re: RegExp) => Object.entries(s).find(([k]) => re.test(norm(k)))?.[1];
 
 // ── ① 2110-1 TPE ──────────────────────────────────────
@@ -83,6 +89,7 @@ export function refreshKickoff(sheet: SheetData, ctx: PlanContext): MarkCandidat
   const plan = ymdOf(planIso);
   const mid = planLabel(ctx.schedule, /중간감사/);
   const inv = planLabel(ctx.schedule, /재고/);
+  const fin = planLabel(ctx.schedule, /기말감사/);
   const out: (MarkCandidate | null)[] = [];
   for (const [ref, v] of sheet.cells) {
     if (v.formula != null) continue;
@@ -96,15 +103,17 @@ export function refreshKickoff(sheet: SheetData, ctx: PlanContext): MarkCandidat
       const tail = /까지\s*$/.test(cur) ? '까지' : '';
       out.push(cand(sheet, vRef, `${plan.y}년 ${plan.m}월 ${plan.d}일${tail}`, '감사계획 수립일'));
     } else if (/^-?중간감사/.test(label)) {
-      if (cur.trim() && /20\d{2}/.test(cur)) out.push(cand(sheet, vRef, setYear(cur, ctx.fy), '중간감사 연도'));
-      else if (mid && !isNA(mid)) out.push(cand(sheet, vRef, mid, '중간감사(2110 감사일정)'));
+      // 2110 감사일정이 있으면 그 날짜가 먼저 — 작년 글의 연도만 바꾸면 날·일수가 작년 그대로 남는다(사용자 2026-12-16 알엑스씨)
+      if (mid && !isNA(mid)) out.push(cand(sheet, vRef, withDays(mid, cur), '중간감사(2110 감사일정)'));
+      else if (cur.trim() && /20\d{2}/.test(cur)) out.push(cand(sheet, vRef, setYear(cur, ctx.fy), '중간감사 연도'));
     } else if (/^-?(재고실사|현금실사)/.test(label)) {
       const isInv = /재고/.test(label);
-      if (/20\d{2}/.test(cur)) out.push(cand(sheet, vRef, setYear(cur, ctx.fy + 1), `${isInv ? '재고' : '현금'}실사 다음해`));
-      else if (isInv && inv && !isNA(inv)) out.push(cand(sheet, vRef, inv, '재고실사(2110 감사일정)'));
+      if (isInv && inv && !isNA(inv)) out.push(cand(sheet, vRef, withDays(inv, cur), '재고실사(2110 감사일정)'));
+      else if (/20\d{2}/.test(cur)) out.push(cand(sheet, vRef, setYear(cur, ctx.fy + 1), `${isInv ? '재고' : '현금'}실사 다음해`));
       else if (!cur.trim()) out.push(cand(sheet, vRef, 'n/a', `${isInv ? '재고' : '현금'}실사 해당 없음`));
     } else if (/^-?기말감사/.test(label)) {
-      if (/20\d{2}/.test(cur)) out.push(cand(sheet, vRef, setYear(cur, ctx.fy + 1), '기말감사 다음해'));
+      if (fin && !isNA(fin)) out.push(cand(sheet, vRef, withDays(fin, cur), '기말감사(2110 감사일정)'));
+      else if (/20\d{2}/.test(cur)) out.push(cand(sheet, vRef, setYear(cur, ctx.fy + 1), '기말감사 다음해'));
     }
   }
   return out.filter((x): x is MarkCandidate => !!x);

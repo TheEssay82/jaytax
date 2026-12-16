@@ -227,7 +227,9 @@ export function amountsFromFs(lines: FsLine[], unit: '원' | '천원'): Partial<
   const out: Partial<Record<BenchKey, number>> = {};
   const pick = (re: RegExp, st?: RegExp) => lines.find((l) => (!st || st.test(l.statement)) && re.test(clean(l.label)) && l.cur != null);
   const set = (k: BenchKey, l: FsLine | undefined) => { if (l?.cur != null) out[k] = Math.round(l.cur / div); };
-  set('세전계속사업이익', pick(/^법인세(비용)?차감전(계속사업)?(순)?(이익|손실|손익)/, /손익/));
+  // 「…순손실」 줄은 손실을 양수로 적는다(알엑스씨 FY2025 92.7억 → +9267 로 들어가던 것, 2026-12-16) — 손실이면 음수로
+  const pre = pick(/^법인세(비용)?차감전(계속사업)?(순)?(이익|손실|손익)/, /손익/);
+  if (pre?.cur != null) out.세전계속사업이익 = Math.round((/손실$/.test(clean(pre.label)) && pre.cur > 0 ? -pre.cur : pre.cur) / div);
   set('매출액', pick(/^(매출액|영업수익|수익)$/, /손익/));
   set('총자산', pick(/^자산총계$/, /재무상태|대차대조/));
   set('순자산', pick(/^자본총계$/, /재무상태|대차대조/));

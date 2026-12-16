@@ -36,9 +36,21 @@ test('kick-off — 일시·계획·중간(당해)·재고·기말(다음해)·�
   assert.equal(m.get('B3')!.date, true);
   assert.equal(m.get('C29')!.to, '2026년 4월 23일까지');
   assert.equal(m.get('C30')!.to, '2026년 11월(2일 동안)');
-  assert.equal(m.get('C31')!.to, '2027년 1월 (1일 동안)');
+  assert.equal(m.get('C31')!.to, '2027년 1월초(1일 동안)');
   assert.equal(m.get('C32')!.to, 'n/a');
-  assert.equal(m.get('C33')!.to, '2027년 3월 (2일 동안)');
+  assert.equal(m.get('C33')!.to, '2027년 3월 2일간(예정)');
+});
+
+test('kick-off — 2110 일정이 작년 글보다 먼저(알엑스씨: 작년 12/24 → 올해 12/23)', () => {
+  const s = sheet('kick-off meeting 회의록', { B30: '- 중간감사:', C30: '2025년 12월 24(1일 동안)', B33: '- 기말감사:', C33: '2026년 1월 22~23(2일 동안)' });
+  const sch = { 감사계획: '2026년 12월 23일', 중간감사: '2026년 12월 23일', 기말감사: '2027년 1월 25일부터 26일 2일간(예정)' };
+  const m = new Map(planRefresh([s], { ...ctx, schedule: sch }).map((c) => [c.ref, c.to]));
+  assert.equal(m.get('C30'), '2026년 12월 23일(1일 동안)');
+  assert.equal(m.get('C33'), '2027년 1월 25일부터 26일 2일간(예정)');
+  // 일정이 없으면 예전처럼 연도만
+  const m2 = new Map(planRefresh([s], { ...ctx, schedule: {} }).map((c) => [c.ref, c.to]));
+  assert.equal(m2.get('C30'), '2026년 12월 24(1일 동안)');
+  assert.equal(m2.get('C33'), '2027년 1월 22~23(2일 동안)');
 });
 
 test('2110-2 — 감사유형·전기 보고서일·뉴스 확인 시점', () => {
