@@ -25,5 +25,9 @@ echo ===== 감사팀 (2본부5팀) =====
 node scripts\erp\fetch.mjs --profile audit --bu 0205 --dept 감사팀 %MONTHARG%
 
 echo.
+echo ===== 확정계약 대사 (ERP · JAYTAX · 청구관리 · 소득예측) =====
+node scripts\erp\contracts_recon.mjs %MONTHARG%
+
+echo.
 echo 끝났습니다. jaytax 기장등청구관리 ^> ERP 발행내역 대사에서 올리세요.
 pause

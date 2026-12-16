@@ -31,6 +31,28 @@ scripts/erp/month.sh 2026-08
 npx tsx scripts/erp/upload.ts --month 2026-08
 ```
 
+### 확정계약 대사 (`contracts_recon.mjs`)
+
+감사팀(`--profile audit`) 수집 때 **같은 로그인으로** IBCENTER 확정계약 4종(회계감사·임의감사·세무조정·용역, 그 정산연도 기수)을
+`2본부5팀/확정계약/{YYYYMM}_{기수}기_{종류}.xls` 로 받습니다(`fetch.mjs` 의 `ct_*` — 기장24팀 계정은 받지 않음).
+`month.sh` 끝에서 네 곳을 맞춘 대사표를 만들고 「확인할 것」을 JAYTAX 🔔 알림으로 남깁니다.
+
+| 원천 | 무엇 |
+|---|---|
+| ERP 확정계약 | 정본. 담당이사 조현규 건만(세무조정 목록은 JAYTAX 거래처인 것만), 해지는 따로 |
+| JAYTAX 매출계약 | 감사팀, 그 정산연도 + 정산연도 없는 일회성 중 기간이 겹치는 것 |
+| 청구관리_FY{yy} | `1_공유폴더/거래처관리등_FY{yy}.xlsx` — 추진 중인 계약도 있어 ERP 와 다를 수 있음 |
+| 업무정산서 [소득예측] | `5600.경비관리/업무정산서_총괄_V…` |
+
+결과 `2본부5팀/확정계약/{YYYYMM}_계약대사.xlsx`(요약 · ERP↔JAYTAX · 거래처별 · 엑셀 원문). **아무것도 고치지 않습니다.**
+이름 바꿔 읽기·거래처 묶음·알고 있는 차이·늘 빼는 것은 같은 폴더의 `contracts_recon.notes.json`(거래처 이름이 있어 저장소 밖)에서 고칩니다.
+
+```bash
+node scripts/erp/contracts_recon.mjs --month 2026-12            # 대사표만
+node scripts/erp/contracts_recon.mjs --month 2026-12 --report   # + JAYTAX 알림
+node scripts/erp/fetch.mjs --profile audit --bu 0205 --dept 감사팀 --only ct_audit,ct_otheraudit,ct_tax,ct_consulting
+```
+
 ### 월 마감 반자동 (`month-remind.mjs`, 맥미니)
 
 맥미니가 **매일 10:00·15:00** 에 확인해, 매달 **12일부터** 지난달 미수금대장이 두 팀 다 JAYTAX 에 없으면

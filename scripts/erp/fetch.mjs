@@ -460,18 +460,51 @@ async function listDepts(page) {
   console.log('');
 }
 
+/**
+ * 확정계약 목록 4종(회계감사·임의감사·세무조정·용역) — 감사팀(audit 프로필) 월 수집 때 같은 로그인으로 받는다.
+ * 기수는 대상 달이 속한 정산연도(7월~다음 해 6월)로: 2026-07~2027-06 = 31기. 조회·내려받기만.
+ * 저장 = <저장폴더>/확정계약/{YYYYMM}_{기수}기_{종류}.xls → scripts/erp/contracts_recon.ts 가 대사표로 만든다.
+ * 회계감사·임의감사·세무조정(menu=BCC)은 전사 화면이라 부서 이름(--bu-name, 기본 2본부5팀)으로,
+ * 용역(menu=ACCQC)은 부서코드(--bu)로 거른다.
+ */
+const CT_LISTS = {
+  ct_audit: ['회계감사', '/apps/sales/accfirm/sojunpyono_audit_list.jsp?menu=BCC', 'name'],
+  ct_otheraudit: ['임의감사', '/apps/sales/accfirm/sojunpyono_otheraudit_list.jsp?menu=BCC', 'name'],
+  ct_tax: ['세무조정', '/apps/sales/accfirm/sojunpyono_tax_list.jsp?menu=BCC', 'name'],
+  ct_consulting: ['용역', '/apps/sales/accfirm/sojunpyono_consulting_list.jsp?menu=ACCQC', 'code'],
+};
+const buName = arg('bu-name', '2본부5팀');
+const gisuOf = (ym) => { const [y, m] = ym.split('-').map(Number); return (m >= 7 ? y : y - 1) - 1995; };
+const contractFetcher = (key) => async (page, r) => {
+  const [, url, by] = CT_LISTS[key];
+  const gisu = gisuOf(`${r.y}-${String(r.m).padStart(2, '0')}`);
+  await open(page, `${ERP}${url}`);
+  await page.waitForFunction(() => !!document.forms['myform'] && typeof window.search === 'function', undefined, { timeout: NAV_MS });
+  await page.evaluate(({ gisu, bu }) => {
+    const f = document.forms['myform'];
+    f.elements['SearchGisu'].value = String(gisu);
+    if (f.elements['Search_BuName']) f.elements['Search_BuName'].value = bu;
+  }, { gisu, bu: by === 'code' ? buCode : buName });
+  await submitAndWait(page, () => window.search('search'));
+  fs.mkdirSync(path.join(OUT_DIR, '확정계약'), { recursive: true });
+  return grab(page, [() => window.xls_click()], path.join('확정계약', `${tag}_${gisu}기_${key.slice(3)}.xls`));
+};
+
 const REPORTS = {
   slip: ['거래전표 리스트', fetchSlip],
   unpaid: ['기준일자 미수금현황', fetchUnpaid],
   flow: ['기간 미수금대장', fetchFlow],
   ledger: ['부서별원장', fetchLedger],
   clients: ['거래처 마스터', fetchClients],
+  ...Object.fromEntries(Object.entries(CT_LISTS).map(([k, [label]]) => [k, [`확정계약 ${label}`, contractFetcher(k)]])),
 };
 
 // 매달 받을 필요가 없는 것 — `--only clients` 로 부를 때만 받는다.
 // 거래처 마스터는 전사 7만 건·90MB 라서 월마다 쌓으면 드롭박스만 무거워진다.
 // 새 거래처의 ERP 코드를 붙일 때만 한 번씩 받으면 된다.
 const OPT_IN = new Set(['clients']);
+// 확정계약 4종은 감사팀(audit 프로필)만 기본으로 받는다 — 기장24팀 계정엔 화면 권한이 없다.
+const AUDIT_ONLY = new Set(Object.keys(CT_LISTS));
 
 const URLS = {
   slip: `${ERP}/apps/invjunpyo/invjunpyonolist.jsp?PageAction=OrderByNo`,
@@ -574,7 +607,7 @@ async function main() {
     await s.open();
     console.log('');
     for (const [key, [label, fn]] of Object.entries(REPORTS)) {
-      if (only.length ? !only.includes(key) : OPT_IN.has(key)) continue;
+      if (only.length ? !only.includes(key) : (OPT_IN.has(key) || (AUDIT_ONLY.has(key) && profile !== 'audit'))) continue;
       console.log(`  ${label} …`);
       if (!s.alive()) await s.reopen();
       try {
