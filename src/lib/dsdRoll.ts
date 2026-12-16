@@ -9,6 +9,7 @@
 import { slots, unescapeXml, escapeXml, assignGrid, type TableCell } from './dsdBlocks';
 import { statementsSection } from './fsParse';
 import { periodOfHead, bumpTerm, TERM_RE } from './noteSheet';
+import { documentPeriod } from './dsdParse';
 
 /** 기수·연도·날짜 토큰 — 이것만 밀고 나머지 글자는 손대지 않는다. */
 const TERM = TERM_RE;
@@ -70,6 +71,35 @@ function numAttr(attrs: string, name: string): number | null {
  * 그래서 **여는 태그에 이미 붙어 있는 USERMARK 에 색을 더하는** 쪽으로 바꿨다 —
  * `<P USERMARK="B">` · `<TD … USERMARK="F-BT14 ">` 가 실물에 있으니 구조가 그대로다.
  */
+/** 작년 보고서의 당기 — 「당기 시작일 · 끝일」(YYYY-MM-DD). */
+type Period = { from: string; to: string };
+
+/**
+ * 짧은 첫 사업연도를 한 해 밀면 **전기 시작일이 틀린다.**
+ * 파라다이스 제2기 보고서의 전기(제1기)는 2024.12.03 부터였다. 한 해 밀면 「제2기 2025.12.03 부터」가
+ * 되는데, 제3기 보고서의 전기(제2기)는 2025.01.01 부터다(사용자 2026-12-16).
+ * 밀기 전 날짜가 작년 당기 시작일보다 앞이고, 민 날짜가 작년 당기 **안쪽**(시작일과 끝일 사이)에 떨어지면
+ * 그것은 작년 당기 시작일이어야 한다. 끝일(12.31)은 끝일과 같아 걸리지 않는다.
+ */
+export function shortStart(old: string, bumped: string, period?: Period | null): string | null {
+  if (!period) return null;
+  return old < period.from && bumped > period.from && bumped < period.to ? period.from : null;
+}
+
+/** 글자 속 날짜를 하나씩 밀어 놓은 뒤 — 짧은 첫 사업연도의 시작일만 작년 당기 시작일로 고친다(자릿수는 원래대로). */
+const YMD3 = /((?:19|20)\d{2})(\s*[년.\-/]\s*)(\d{1,2})(\s*[월.\-/]\s*)(\d{1,2})/g;
+function fixShortStartText(bumpedText: string, by: number, period?: Period | null): string {
+  if (!period) return bumpedText;
+  const pad = (n: string, w: number) => n.padStart(w, '0');
+  return bumpedText.replace(YMD3, (all, y: string, a: string, m: string, b: string, d: string) => {
+    const iso = (yy: number) => `${yy}-${pad(m, 2)}-${pad(d, 2)}`;
+    const fix = shortStart(iso(Number(y) - by), iso(Number(y)), period);
+    if (!fix) return all;
+    const [fy, fm, fd] = fix.split('-');
+    return `${fy}${a}${m.length === 1 ? String(Number(fm)) : fm}${b}${d.length === 1 ? String(Number(fd)) : fd}`;
+  });
+}
+
 export const RED = '0X0000FF';
 
 /**
@@ -85,7 +115,7 @@ export const RED = '0X0000FF';
  * 한 칸에 대해 **고침은 하나만** 만든다 — 여는 태그 범위가 겹치면 깨진다.
  */
 export function fixOpenTag(
-  xml: string, contentStart: number, opts: { mark?: boolean; by?: number } = {},
+  xml: string, contentStart: number, opts: { mark?: boolean; by?: number; period?: Period | null } = {},
 ): { start: number; end: number; raw: string } | null {
   if (contentStart <= 0 || xml[contentStart - 1] !== '>') return null;
   const lt = xml.lastIndexOf('<', contentStart - 1);
@@ -96,8 +126,12 @@ export function fixOpenTag(
   let next = open;
   const by = opts.by ?? 1;
   // 짝인 날짜 속성 — YYYYMMDD 일 때만
-  next = next.replace(/AUNITVALUE="(\d{8})"/g, (_m, v: string) =>
-    `AUNITVALUE="${Number(v.slice(0, 4)) + by}${v.slice(4)}"`);
+  next = next.replace(/AUNITVALUE="(\d{8})"/g, (_m, v: string) => {
+    const old = `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`;
+    const bumped = `${Number(v.slice(0, 4)) + by}-${v.slice(4, 6)}-${v.slice(6, 8)}`;
+    const fix = shortStart(old, bumped, opts.period);
+    return `AUNITVALUE="${(fix ?? bumped).replace(/-/g, '')}"`;
+  });
 
   if (opts.mark) {
     const has = /USERMARK="([^"]*)"/.exec(next);
@@ -134,6 +168,7 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
   let terms = 0;
 
   // ── ① 기수·연도 ────────────────────────────────────────────
+  const period = documentPeriod(s);
   const all = slots(s);
   all.forEach((sl, i) => {
     if (skip?.has(i)) return;
@@ -143,13 +178,13 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
       if (leftovers.length < 40) leftovers.push({ text: t.slice(0, 60), why: '서술이라 손대지 않았습니다' });
       return;
     }
-    const next = bumpTermText(t, by);
+    const next = fixShortStartText(bumpTermText(t, by), by, period);
     if (next === t) return;
     const head = /^\s*/.exec(sl.raw)![0];
     const tail = /\s*$/.exec(sl.raw)![0];
     edits.push({ start: sl.start, end: sl.end, raw: head + escapeXml(next) + tail });
     // **짝인 날짜 속성도 함께 민다.** 그리고 민 자리를 붉게 — 무엇이 바뀌었는지 보이게.
-    const tag = fixOpenTag(s, sl.start, { mark, by });
+    const tag = fixOpenTag(s, sl.start, { mark, by, period });
     if (tag) edits.push(tag);
     terms += 1;
   });
@@ -185,6 +220,17 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
       cur.sort((a, b) => a - b);
       pri.sort((a, b) => a - b);
       if (cur.length === 0 || cur.length !== pri.length) {
+        // 자본변동표 — 당기·전기가 열이 아니라 **줄 묶음**으로 갈린다. 「(당기초)…(당기말)」을 전기로 내리고 새 당기 묶음을 붙인다.
+        const sce = by === 1 ? rollSceRows(tbl, mark) : null;
+        if (sce) {
+          const lo = base + sce.start;
+          const hi = base + sce.end;
+          if (!edits.some((e) => e.start < hi && e.end > lo)) {
+            edits.push({ start: lo, end: hi, raw: sce.raw });
+            amounts += sce.amounts;
+            continue;
+          }
+        }
         // 자본변동표처럼 당기·전기가 열로 갈리지 않는 표는 손대지 않는다.
         leftovers.push({ text: (tbl.match(/<TE[^>]*>([^<]{1,20})/)?.[1] ?? '표').trim(), why: '당기·전기가 열로 나뉘지 않아 손대지 않았습니다' });
         continue;
@@ -214,4 +260,70 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
   let out = s;
   for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
   return { xml: out, terms, amounts, leftovers };
+}
+
+/** 여는 태그에 붉은 글자를 더한다(새 요소를 만들지 않는다 — RED 설명 참고). */
+function redOpen(open: string): string {
+  const has = /USERMARK="([^"]*)"/.exec(open);
+  if (has) return has[1].split(/\s+/).includes(RED) ? open : open.replace(/USERMARK="([^"]*)"/, (_m, v: string) => `USERMARK="${v.trim()} ${RED}"`);
+  return open.replace(/^<([A-Z][A-Z0-9-]*)/, (_m, t: string) => `<${t} USERMARK="${RED}"`);
+}
+
+/**
+ * 자본변동표를 한 해 민다(사용자 2026-12-16 파라다이스 — 「자본변동표가 업데이트되지 않았습니다」).
+ *
+ * 자본변동표는 당기·전기가 열이 아니라 줄 묶음이다 — 「2024.01.01(전기초) … 2024.12.31(전기말)」
+ * 「2025.01.01(당기초) … 2025.12.31(당기말)」.
+ *   · 작년 당기 묶음을 그대로 **전기 묶음**으로(말만 당기초→전기초 · 당기말→전기말, 날짜·금액 그대로).
+ *   · 같은 줄로 **새 당기 묶음**을 붙인다 — 날짜는 한 해 밀고, 금액은 비우되 **당기초 = 전기말 금액**.
+ *   · 작년 전기 묶음은 버린다.
+ * 「(당기초)」「(당기말)」 줄을 못 찾으면 null(손대지 않음).
+ */
+export function rollSceRows(tbl: string, mark = false): { start: number; end: number; raw: string; amounts: number } | null {
+  const rows = [...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)].filter((m) => /<TE\b/.test(m[0]));
+  if (rows.length < 2) return null;
+  const label = (r: string) => unescapeXml((/<TE\b[^>]*>([\s\S]*?)<\/TE>/.exec(r)?.[1] ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, '');
+  const at = (re: RegExp) => rows.findIndex((m) => re.test(label(m[0])));
+  const pOpen = at(/전기초/);
+  const cOpen = at(/당기초/);
+  const cClose = at(/당기말/);
+  if (cOpen < 0 || cClose <= cOpen || (pOpen >= 0 && pOpen > cOpen)) return null;
+  const first = pOpen >= 0 ? pOpen : cOpen;
+
+  const cellRe = /(<TE\b[^>]*>)([\s\S]*?)(<\/TE>)/g;
+  const cellsOf = (r: string) => [...r.matchAll(cellRe)].map((m) => m[2]);
+  const closing = cellsOf(rows[cClose][0]);
+
+  // 한 줄 다시 쓰기 — k 번째 칸(0 = 과목)에 무엇을 넣을지.
+  const rewrite = (r: string, put: (k: number, body: string, open: string) => { body: string; red: boolean }) => {
+    let k = -1;
+    return r.replace(cellRe, (_m, open: string, body: string, close: string) => {
+      k += 1;
+      const v = put(k, body, open);
+      return (v.red && mark ? redOpen(open) : open) + v.body + close;
+    });
+  };
+  const relabel = (body: string, f: (t: string) => string) => {
+    // 과목 칸 글자만 — 안쪽 서식 태그는 그대로 두고 글자 부분만 바꾼다.
+    return body.replace(/(^|>)([^<]+)/g, (_m, g: string, t: string) => g + escapeXml(f(unescapeXml(t))));
+  };
+
+  let amounts = 0;
+  const prior: string[] = [];
+  const cur: string[] = [];
+  for (let i = cOpen; i <= cClose; i += 1) {
+    const r = rows[i][0];
+    prior.push(rewrite(r, (k, body) => (k === 0
+      ? { body: relabel(body, (t) => t.replace(/당기초/g, '전기초').replace(/당기말/g, '전기말')), red: false }
+      : { body, red: false })));
+    cur.push(rewrite(r, (k, body) => {
+      if (k === 0) return { body: relabel(body, (t) => bumpTermText(t, 1)), red: true };
+      if (i === cOpen) { const v = closing[k] ?? ''; if (v !== body) amounts += 1; return { body: v, red: true }; }
+      if (body.trim()) amounts += 1;
+      return { body: '', red: false };
+    }));
+  }
+  const start = rows[first].index!;
+  const end = rows[cClose].index! + rows[cClose][0].length;
+  return { start, end, raw: [...prior, ...cur].join('\n'), amounts };
 }

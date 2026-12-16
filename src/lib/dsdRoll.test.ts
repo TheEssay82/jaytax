@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTidyTerm, bumpTermText, restOf, rollStatements, fixOpenTag, RED } from './dsdRoll.ts';
+import { isTidyTerm, bumpTermText, restOf, rollStatements, fixOpenTag, RED, rollSceRows, shortStart } from './dsdRoll.ts';
 
 test('정형인 칸만 민다 — 본문 서술은 건드리지 않는다', () => {
   assert.equal(isTidyTerm('제 18 기'), true);
@@ -112,4 +112,35 @@ test('짝인 날짜 속성도 함께 민다 — 안 밀면 편집기가 문서�
   // 날짜가 아닌 값은 손대지 않는다
   const b = '<TD AUNIT="WON" AUNITVALUE="1">(단위 : 원)</TD>';
   assert.equal(fixOpenTag(b, b.indexOf('('), { by: 1 }), null);
+});
+
+// 사용자 2026-12-16 파라다이스 — 짧은 첫 사업연도의 전기 시작일 · 자본변동표.
+test('shortStart — 제1기(12.03 시작)를 밀면 전기 시작일은 작년 당기 시작일', () => {
+  const p = { from: '2025-01-01', to: '2025-12-31' };
+  assert.equal(shortStart('2024-12-03', '2025-12-03', p), '2025-01-01');
+  assert.equal(shortStart('2024-12-31', '2025-12-31', p), null); // 끝일은 그대로
+  assert.equal(shortStart('2025-01-01', '2026-01-01', p), null); // 당기 시작일도 그대로
+});
+
+test('rollStatements — 표지 전기 시작일 「2024년 12월 03일」 → 「2025년 01월 01일」(속성도)', () => {
+  const xml = '<TD AUNIT="PERIODFROM" AUNITVALUE="20250101">2025년 01월 01일</TD><TD AUNIT="PERIODTO" AUNITVALUE="20251231">2025년 12월 31일</TD>'
+    + '<TD AUNIT="PERIODFROM" AUNITVALUE="20241203">2024년 12월 03일</TD>';
+  const r = rollStatements(xml);
+  assert.match(r.xml, /AUNITVALUE="20250101">2025년 01월 01일<\/TD>$/);
+  assert.match(r.xml, /AUNITVALUE="20260101">2026년 01월 01일/);
+});
+
+test('rollSceRows — 당기 묶음을 전기로, 새 당기 묶음(당기초 = 전기말 금액, 나머지 빈칸)', () => {
+  const row = (l: string, a: string, b: string) => `<TR><TE ADELIM="0">${l}</TE><TE ADELIM="1">${a}</TE><TE ADELIM="6">${b}</TE></TR>`;
+  const tbl = '<TABLE><THEAD><TR><TH>과목</TH><TH>자본금</TH><TH>총계</TH></TR></THEAD><TBODY>'
+    + row('2024.12.03(전기초)', '-', '-') + row('출자금의 납입', '5,000', '5,000') + row('2024.12.31(전기말)', '5,000', '5,000')
+    + row('2025.01.01(당기초)', '5,000', '5,000') + row('당기순이익', '-', '68') + row('2025.12.31(당기말)', '5,000', '5,068')
+    + '</TBODY></TABLE>';
+  const r = rollSceRows(tbl)!;
+  const out = tbl.slice(0, r.start) + r.raw + tbl.slice(r.end);
+  const labels = [...out.matchAll(/ADELIM="0">([^<]*)</g)].map((m) => m[1]);
+  assert.deepEqual(labels, ['2025.01.01(전기초)', '당기순이익', '2025.12.31(전기말)', '2026.01.01(당기초)', '당기순이익', '2026.12.31(당기말)']);
+  assert.ok(out.includes(row('2026.01.01(당기초)', '5,000', '5,068')));
+  assert.ok(out.includes(row('2026.12.31(당기말)', '', '')));
+  assert.ok(!out.includes('출자금의 납입'));
 });

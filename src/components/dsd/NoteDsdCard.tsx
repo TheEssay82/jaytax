@@ -142,7 +142,7 @@ export default function NoteDsdCard(
         more={<>
           틀은 언제나 ① 에 올린 <b>작년 감사보고서</b>입니다 — ② 의 사전작성 DSD 는 넣지 않습니다(나갈 때 들고 가는 껍데기).
           시트 구성은 <b>{LAYOUT_LABEL[layout]}</b>으로 읽습니다. 안 채운 노란 칸이 남아 있으면 만들지 않습니다 — 작년 숫자가 올해 보고서로 나가는 것을 막으려고.
-          감사보고서 본문(의견·기간)과 자본변동표는 손대지 않으니 DART 편집기에서 고치십시오.
+          감사보고서 본문(의견·기간)은 손대지 않으니 DART 편집기에서 고치십시오.
         </>}
       />
 
@@ -157,7 +157,7 @@ export default function NoteDsdCard(
         {!roll && <div style={{ color: 'var(--warn)', fontSize: 'var(--fs-1)', marginTop: 4 }}>「다음 해로 이월」이 꺼져 있습니다 — ② 와 같게 두어야 자리가 맞습니다(위 작업 설정).</div>}
       </Opt>
 
-      <Opt label="재무제표·표지" hint="「제 18(당) 기 2025년 12월 31일」 → 「제 19(당) 기 2026년 12월 31일」. 본문 서술 속의 연도는 건드리지 않습니다. 감사보고서 본문과 자본변동표는 손대지 않고 몇 곳인지 알려 드립니다.">
+      <Opt label="재무제표·표지" hint="「제 18(당) 기 2025년 12월 31일」 → 「제 19(당) 기 2026년 12월 31일」. 본문 서술 속의 연도는 건드리지 않습니다. 자본변동표는 작년 당기 묶음을 전기로 내리고 새 당기 묶음(당기초 = 전기말)을 붙입니다. 감사보고서 본문은 손대지 않고 몇 곳인지 알려 드립니다.">
         <label style={{ opacity: roll ? 1 : 0.5 }}>
           <input type="checkbox" checked={rollFs} disabled={!roll} onChange={(e) => setRollFs(e.target.checked)} />{' '}
           {borrow ? '다른 회사 틀 → 이 회사(이름·기수·연도 바꿈, 금액 비움, 전기는 회사 제시 전기 재무제표가 있으면 채움)' : half != null ? '같은 해 반기 → 기말로 바꿉니다(기수 그대로 · 6월 30일 → 12월 31일 · 당기·전반기 금액 비움, 전기말 그대로)' : '기수·연도를 올리고 재무제표 금액을 전기로 내립니다'}
@@ -178,7 +178,7 @@ export default function NoteDsdCard(
           {done}
           <div style={{ marginTop: 7, paddingTop: 7, borderTop: '1px solid currentColor', opacity: 0.85 }}>
             <b>다음에 할 일</b> — 내려받은 .dsd 를 <b>DART 편집기에서 열어</b> 확인하십시오.
-            감사보고서 본문(의견·기간)과 자본변동표는 손대지 않았으니 거기서 고치시면 됩니다.
+            감사보고서 본문(의견·기간)은 손대지 않았으니 거기서 고치시면 됩니다.
           </div>
           {madeWith && !readOnly && (
             <div style={{ marginTop: 7, paddingTop: 7, borderTop: '1px solid currentColor', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
