@@ -9,7 +9,7 @@
 import { slots, unescapeXml, escapeXml, assignGrid, type TableCell } from './dsdBlocks';
 import { statementsSection } from './fsParse';
 import { periodOfHead, bumpTerm, TERM_RE } from './noteSheet';
-import { documentPeriod } from './dsdParse';
+import { documentPeriod, auditeeName } from './dsdParse';
 
 /** 기수·연도·날짜 토큰 — 이것만 밀고 나머지 글자는 손대지 않는다. */
 const TERM = TERM_RE;
@@ -439,6 +439,27 @@ export function fixMeetingDates(xml: string, mark = true): { xml: string; fixed:
       }
       return changed ? t2 : tbl;
     });
+  }
+
+  // 「외부감사 실시내용」 표의 회사명·감사대상 사업연도 — PEF·SPC 8곳이 모두 옛 틀의 「알파인기술투자 / 2014년」을 달고 있었다
+  // (사용자 2026-12-16 「앱에서 자동으로 고치게」). 회사명은 감사의견 첫 문장의 이름, 기간은 문서의 회계기간으로.
+  const who = auditeeName(out);
+  if (who) {
+    out = out.replace(/(<T[DEU]\b[^>]*ACODE="SUB_COMPY"[^>]*>)([^<]*)(<)/g, (all, a: string, v: string, b: string) => {
+      if (unescapeXml(v).replace(/\s+/g, '') === who.replace(/\s+/g, '')) return all;
+      fixed += 1;
+      return (mark ? redOpen(a) : a) + escapeXml(who) + b;
+    });
+  }
+  const kor = (iso: string) => `${iso.slice(0, 4)}년 ${iso.slice(5, 7)}월 ${iso.slice(8, 10)}일`;
+  for (const [unit, iso] of [['SUB_PERIODFROM', period.from], ['SUB_PERIODTO', period.to]] as const) {
+    out = out.replace(new RegExp(`(<T[DEU]\\b[^>]*AUNIT="${unit}"\\s+AUNITVALUE=")(\\d{8})("[^>]*>)([^<]*)(<)`, 'g'),
+      (all, a: string, v: string, b: string, _t: string, c: string) => {
+        const want = iso.replace(/-/g, '');
+        if (v === want) return all;
+        fixed += 1;
+        return a + want + b + kor(iso) + c;
+      });
   }
 
   // 「당사의 2025년 재무제표는 … 총회에서 … 승인될 예정」 — 재무제표 연도는 새 회계기간 끝 연도(오큘러스·블라인드 13. 확정일).

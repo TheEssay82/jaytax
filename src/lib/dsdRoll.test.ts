@@ -185,3 +185,15 @@ test('fixMeetingDates — 처분계산서 위 기간표(블라인드 주석 9)�
   assert.ok(out.includes(['2026년 12월 31일', '까지', '2025년 12월 31일', '까지'].map(td).join('')));
   assert.ok(out.includes(['처분예정일', '2027년 3월 31일', '', '처분확정일', '2026년 3월 31일', ''].map(td).join('')));
 });
+
+test('fixMeetingDates — 외부감사 실시내용 표(알파인기술투자 / 2015년)를 이 회사 · 이 회계기간으로', () => {
+  const xml = '<TU AUNIT="PERIODFROM" AUNITVALUE="20260101">x</TU><TU AUNIT="PERIODTO" AUNITVALUE="20261231">x</TU>'
+    + '<P>우리는 오큘러스제1호사모투자 합자회사(이하 "회사")의 재무제표를 감사하였습니다.</P>'
+    + '<TE WIDTH="427" ACODE="SUB_COMPY" COLSPAN="4">알파인기술투자</TE>'
+    + '<TU WIDTH="152" AUNIT="SUB_PERIODFROM" AUNITVALUE="20150101">2015년 01월 01일</TU>'
+    + '<TU WIDTH="154" AUNIT="SUB_PERIODTO" AUNITVALUE="20151231">2015년 12월 31일</TU>';
+  const out = fixMeetingDates(xml, false).xml;
+  assert.match(out, /ACODE="SUB_COMPY" COLSPAN="4">오큘러스제1호사모투자 합자회사</);
+  assert.match(out, /AUNIT="SUB_PERIODFROM" AUNITVALUE="20260101">2026년 01월 01일/);
+  assert.match(out, /AUNIT="SUB_PERIODTO" AUNITVALUE="20261231">2026년 12월 31일/);
+});

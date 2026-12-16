@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.151.0',
+    date: '2026-12-16',
+    title: '📄 사전작성 DSD — 외부감사 실시내용 표를 이 회사·이 회계기간으로',
+    highlights: [
+      '「외부감사 실시내용」 표의 회사명은 감사의견 첫 문장의 회사 이름으로, 감사대상 사업연도는 문서의 회계기간으로 맞춥니다 — PEF·SPC 보고서마다 옛 틀의 「알파인기술투자 / 2015년」이 남던 것을 바로잡았습니다.',
+    ],
+  },
+  {
     version: '3.150.0',
     date: '2026-12-16',
     title: '📄 사전작성 DSD — TD 자본변동표·처분계산서 기간표',
