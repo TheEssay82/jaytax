@@ -195,7 +195,7 @@ function guessCategory(r) {
 async function submitMissing(missing, jay) {
   const e = env();
   if (!e.SSONG_KEY) { console.log('  · 결재 올리기 건너뜀 — .env.local 에 SSONG_KEY 가 없습니다.'); return []; }
-  const prior = await rest('GET', 'ssong_requests?kind=eq.sales_contract&select=payload,reason&order=created_at.desc&limit=500');
+  const prior = await rest('GET', 'ssong_requests?kind=eq.sales_contract&select=payload,reason&order=submitted_at.desc&limit=500');
   const seen = (no) => prior.some((q) => JSON.stringify(q.payload ?? {}).includes(no) || String(q.reason ?? '').includes(no));
   const done = [];
   for (const r of missing) {
