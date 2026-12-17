@@ -34,6 +34,41 @@ const GROUPS: { key: GroupKey; label: string; cols: string[] }[] = [
 ];
 const HIDE_KEY = 'jaytax.auditprog.hide';
 
+/**
+ * 진행단계 색(사용자 2026-12-17 「진행단계에 따라 색깔을 다르게」) — 조회서 진행 칸들이 같이 쓴다.
+ * 회색 해당없음 · 주황 미정 · 노랑 회사에 요청(기다림) · 파랑 옅음→진함(리스트 → 일부 발송 → 모두 발송) · 초록 수령완료.
+ */
+const TONE: Record<string, { bg: string; fg: string }> = {
+  해당없음: { bg: '#f1f0ec', fg: '#8a877f' },
+  미정: { bg: '#fdebd3', fg: '#9a5a00' },
+  요청: { bg: '#fdf4c4', fg: '#7a5d00' }, 요청완료: { bg: '#fdf4c4', fg: '#7a5d00' },
+  리스트수령: { bg: '#e2edfc', fg: '#1b4f8f' },
+  발송요청: { bg: '#bcd6f7', fg: '#123f75' }, 전자만발송완료: { bg: '#bcd6f7', fg: '#123f75' }, 실물만발송완료: { bg: '#bcd6f7', fg: '#123f75' },
+  모두발송완료: { bg: '#7fb0ec', fg: '#0b2d57' }, 해당: { bg: '#bcd6f7', fg: '#123f75' },
+  수령완료: { bg: '#cdeedd', fg: '#14613a' },
+};
+const tone = (v: string | null | undefined): CSSProperties => {
+  const t = v ? TONE[v] : undefined;
+  return t ? { background: t.bg, color: t.fg, borderColor: t.bg, fontWeight: 600 } : {};
+};
+
+/** 칸 거르기(사용자 2026-12-17 「금융안내의 정우철만」) — 표 머리 셋째 줄. 값 순서가 정해진 칸은 그 순서로 */
+type FRow = ProgressRow & { step: number };
+const SR = (na: boolean | null) => (na == null ? '미정' : na ? '해당없음' : '해당');
+const FILTERS: Record<string, { get: (r: FRow) => string | null; order?: string[] }> = {
+  단계: { get: (r) => STEP_NAME[r.step], order: STEP_NAME },
+  보고서: { get: (r) => r.rec.reportOwner },
+  심리: { get: (r) => r.rec.reviewOwner },
+  책임: { get: (r) => r.cpa },
+  '금융 안내': { get: (r) => r.rec.bankGuide },
+  '금융 진행': { get: (r) => bankStatusOf(r.rec.confBank, r.bank).value, order: CONF_BANK },
+  '채권 안내': { get: (r) => r.rec.arGuide },
+  채권채무: { get: (r) => r.rec.confAr, order: CONF_AR },
+  타처재고: { get: (r) => SR(r.rec.invNa), order: ['미정', '해당없음', '해당'] },
+  변호사: { get: (r) => SR(r.rec.lawNa), order: ['미정', '해당없음', '해당'] },
+};
+const BLANK = '∅';
+
 export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: string) => void }) {
   const { role, readonly } = useAuth();
   const canWrite = !readonly && (role === 'superuser' || role === 'accountant' || role === 'per_head_accountant');
@@ -43,7 +78,9 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
   // 구분·담당 거르기 — 주석·DSD 관리 · 일반조서 관리와 같은 묶음(사용자 2026-12-16). 담당 = 책임회계사(계약).
   const [kf, setKf] = useState<KindGroup | null>(null);
   const [cf, setCf] = useState<string | null>(null);
-  const [who, setWho] = useState<string>('');
+  const [flt, setFlt] = useState<Record<string, string>>({});
+  const setF = (col: string, v: string) => setFlt((p) => { const n = { ...p }; if (v) n[col] = v; else delete n[col]; return n; });
+  const nFlt = Object.keys(flt).length;
   // 숨긴 묶음(사용자 2026-12-07 「분류를 숨길 수 있게」) — 이 브라우저에 기억
   const [hidden, setHidden] = useState<GroupKey[]>(() => {
     try { const v: unknown = JSON.parse(localStorage.getItem(HIDE_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is GroupKey => GROUPS.some((g) => g.key === x)) : []; } catch { return []; }
@@ -67,10 +104,25 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
     const field = fieldParts(r.schedule, t);
     return { ...r, field, step: stepOf({ kind: r.kind, rec: r.rec, field, papersClosed: !!r.gwp?.closed3 }), warns: warningsOf(r.kind, r.rec, t) };
   }), [rows, t]);
-  // 세 거르기(구분·담당·보고서담당)를 함께 건다. 칩 숫자는 나머지를 건 상태로 센다.
+  // 거르기(구분·담당 칩 + 표 머리 칸 거르기)를 함께 건다. 칩 숫자는 나머지를 건 상태로 센다.
   const passK = (r: { kind: AuditKind }) => !kf || kindGroupOf(r.kind) === kf;
   const passC = (r: { cpa: string | null }) => !cf || cpaGroupOf(r.cpa) === cf;
-  const passW = (r: { rec: ProgressRec }) => !who || r.rec.reportOwner === who;
+  const passW = (r: FRow) => Object.entries(flt).every(([col, v]) => {
+    const got = FILTERS[col]?.get(r) ?? null;
+    return v === BLANK ? !got : got === v;
+  });
+  /** 칸마다 고를 값 — 그 칸을 뺀 나머지 거르기를 건 상태에서 나오는 값 */
+  const fOptions = (col: string): string[] => {
+    const f = FILTERS[col];
+    const vals = new Set<string>();
+    for (const r of view) {
+      if (!passK(r) || !passC(r)) continue;
+      if (!Object.entries(flt).every(([c, v]) => c === col || (v === BLANK ? !FILTERS[c].get(r) : FILTERS[c].get(r) === v))) continue;
+      vals.add(f.get(r) || BLANK);
+    }
+    const ord = f.order;
+    return [...vals].sort((a, b) => (a === BLANK ? 1 : b === BLANK ? -1 : ord ? ord.indexOf(a) - ord.indexOf(b) : a.localeCompare(b, 'ko')));
+  };
   const shown = view.filter((r) => passK(r) && passC(r) && passW(r));
   const kindCounts = new Map<KindGroup, number>();
   const cpaCounts = new Map<string, number>();
@@ -78,7 +130,6 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
     if (passC(r) && passW(r)) { const g = kindGroupOf(r.kind); kindCounts.set(g, (kindCounts.get(g) ?? 0) + 1); }
     if (passK(r) && passW(r)) { const g = cpaGroupOf(r.cpa); cpaCounts.set(g, (cpaCounts.get(g) ?? 0) + 1); }
   }
-  const people = useMemo(() => [...new Set(view.map((r) => r.rec.reportOwner).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'ko')), [view]);
   // 고르기 후보 — 감사팀 회계사(늘 보임) + 이 해에 이미 적힌 이름. 「법인(지정)」은 책임회계사 표기라 뺀다.
   const pickPeople = useMemo(() => {
     const seen = view.flatMap((r) => [r.rec.reportOwner, r.rec.bankGuide, r.rec.arGuide, r.cpa]).filter((x): x is string => !!x && !x.startsWith('법인'));
@@ -117,10 +168,11 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
       {err && <div className="alert-w">{err}</div>}
       <div className="sbar" style={{ flexWrap: 'wrap' }}>
         <Pills value={fy} onChange={setFy} items={[defaultAuditFy() - 1, defaultAuditFy(), defaultAuditFy() + 1].map((y) => [y, `FY${y}`])} />
-        <select value={who} onChange={(e) => setWho(e.target.value)} style={{ width: 'auto' }} title="보고서담당이 이 사람인 회사만 — 책임회계사는 아래 「담당」 칩으로">
-          <option value="">보고서담당 전체</option>
-          {people.map((p) => <option key={p}>{p}</option>)}
-        </select>
+        {nFlt > 0 && (
+          <button type="button" className="btn btn-sm" onClick={() => setFlt({})} title={Object.entries(flt).map(([c, v]) => `${c} = ${v === BLANK ? '(빈칸)' : v}`).join('\n')}>
+            칸 거르기 {nFlt}개 해제 ✕
+          </button>
+        )}
         <span style={{ fontSize: 'var(--fs-2)', color: 'var(--navy)', fontWeight: 700 }}>발행 완료 {done} / {shown.length}</span>
         <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }} title="표의 묶음을 켜고 끕니다 — 표 머리글을 눌러도 숨겨집니다">
           보기
@@ -152,7 +204,7 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
           <table className="tbl" style={{ fontSize: 'var(--fs-1)', whiteSpace: 'nowrap' }}>
             <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
               <tr style={{ background: 'var(--surface-2)' }}>
-                <th rowSpan={2} style={{ ...STICKY, background: 'var(--surface-2)', zIndex: 3, ...FRAME }}>회사</th>
+                <th rowSpan={3} style={{ ...STICKY, background: 'var(--surface-2)', zIndex: 3, ...FRAME }}>회사</th>
                 {groups.map((g) => (
                   <th key={g.key} colSpan={g.cols.length} style={{ ...GH, ...FRAME, cursor: 'pointer' }} onClick={() => toggleGroup(g.key)} title="눌러서 이 묶음 숨기기 — 위 「보기」에서 다시 켭니다">
                     {g.label} <span style={{ color: 'var(--ink-4)' }}>✕</span>
@@ -161,6 +213,20 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
               </tr>
               <tr style={{ background: 'var(--surface-2)' }}>
                 {groups.flatMap((g) => g.cols.map((h, i) => <th key={`${g.key}-${h}`} style={{ ...SUBH, ...(i === 0 ? GL : null) }}>{h}</th>))}
+              </tr>
+              <tr style={{ background: 'var(--surface-2)' }}>
+                {groups.flatMap((g) => g.cols.map((h, i) => (
+                  <th key={`f-${g.key}-${h}`} style={{ ...SUBH, paddingTop: 0, ...(i === 0 ? GL : null) }}>
+                    {FILTERS[h] && (
+                      <select value={flt[h] ?? ''} onChange={(e) => setF(h, e.target.value)} title={`${h} 거르기`}
+                        style={{ ...SEL, height: 20, fontSize: 'var(--fs-0)', fontWeight: 400, maxWidth: 96,
+                          ...(flt[h] ? { background: 'var(--navy)', color: '#fff', borderColor: 'var(--navy)' } : { color: 'var(--ink-3)' }) }}>
+                        <option value="">▾ 전체</option>
+                        {fOptions(h).map((v) => <option key={v} value={v}>{v === BLANK ? '(빈칸)' : v}</option>)}
+                      </select>
+                    )}
+                  </th>
+                )))}
               </tr>
             </thead>
             <tbody>
@@ -197,7 +263,7 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
                       {r.bank ? `${r.bank.recv}/${r.bank.total}` : '없음'} ↗
                     </button>,
                     <PickIn value={rc.arGuide} options={pickPeople} ro={ro} onSave={(v) => set({ arGuide: v })} title="채권채무조회서 안내담당" />,
-                    <select value={rc.confAr ?? ''} disabled={ro} onChange={(e) => set({ confAr: (e.target.value || null) as ProgressRec['confAr'] })} style={{ ...SEL, color: rc.confAr === '수령완료' ? 'var(--good)' : undefined }}>
+                    <select value={rc.confAr ?? ''} disabled={ro} onChange={(e) => set({ confAr: (e.target.value || null) as ProgressRec['confAr'] })} style={{ ...SEL, ...tone(rc.confAr) }}>
                       <option value="">—</option>{CONF_AR.map((c) => <option key={c}>{c}</option>)}
                     </select>,
                     <SentRecv na={rc.invNa} sent={rc.invSent} recv={rc.invRecv} ro={ro} bad={!!w('inv')} onSave={(p) => set({ invNa: p.na, invSent: p.sent, invRecv: p.recv })} />,
@@ -313,7 +379,7 @@ function BankStatusIn({ manual, tally, ro, onSave }: { manual: ConfBank | null; 
     : '조회서 메뉴에 아직 조회처가 없습니다 — 해당없음 · 요청완료는 여기서 고릅니다';
   return (
     <select value={auto ? '' : manual ?? ''} disabled={ro} title={tip} onChange={(e) => onSave((e.target.value || null) as ConfBank | null)}
-      style={{ ...SEL, color: value === '수령완료' ? 'var(--good)' : value === '해당없음' ? 'var(--ink-4)' : undefined, fontStyle: auto ? 'italic' : undefined }}>
+      style={{ ...SEL, ...tone(value), fontStyle: auto ? 'italic' : undefined }}>
       <option value="">{auto && value ? `${value} · 자동` : '—'}</option>
       {CONF_BANK.map((c) => <option key={c}>{c}</option>)}
     </select>
@@ -420,10 +486,10 @@ function SentRecv({ na, sent, recv, ro, bad, onSave }: {
   onSave: (p: { na: boolean | null; sent: number | null; recv: number | null }) => void;
 }) {
   const label = na == null ? '미정' : na ? '해당없음' : '해당';
-  if (ro) return <span style={{ color: bad ? 'var(--bad)' : na == null ? 'var(--warn)' : undefined }}>{na === false ? (sent == null ? '해당' : `${sent}→${recv ?? 0}`) : label}</span>;
+  if (ro) return <span style={{ ...tone(na === false && sent != null && sent > 0 && (recv ?? 0) >= sent ? '수령완료' : label), padding: '1px 5px', borderRadius: 4, ...(bad ? { color: 'var(--bad)' } : null) }}>{na === false ? (sent == null ? '해당' : `${sent}→${recv ?? 0}`) : label}</span>;
   return (
     <span style={{ display: 'inline-flex', gap: 3, alignItems: 'center', color: bad ? 'var(--bad)' : undefined }}>
-      <select value={label} style={{ ...SEL, color: na == null ? 'var(--warn)' : na ? 'var(--ink-3)' : undefined }}
+      <select value={label} style={{ ...SEL, ...tone(na === false && sent != null && sent > 0 && (recv ?? 0) >= sent ? '수령완료' : label) }}
         title="미정 — 아직 정하지 않음"
         onChange={(e) => {
           const v = e.target.value;
