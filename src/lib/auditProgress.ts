@@ -11,6 +11,38 @@ import { usesLobby, type AuditKind } from './auditKind';
 export type ConfAr = '해당없음' | '요청' | '리스트수령' | '발송요청' | '수령완료';
 export const CONF_AR: ConfAr[] = ['해당없음', '요청', '리스트수령', '발송요청', '수령완료'];
 
+/** 금융기관조회서 진행상태(0240, 사용자 2026-12-17) — 전자조회와 실물(우편·FAX)을 따로 보낸다 */
+export type ConfBank = '해당없음' | '요청완료' | '리스트수령' | '전자만발송완료' | '실물만발송완료' | '모두발송완료' | '수령완료';
+export const CONF_BANK: ConfBank[] = ['해당없음', '요청완료', '리스트수령', '전자만발송완료', '실물만발송완료', '모두발송완료', '수령완료'];
+const BANK_RANK: Record<ConfBank, number> = { 해당없음: -1, 요청완료: 0, 리스트수령: 1, 전자만발송완료: 2, 실물만발송완료: 2, 모두발송완료: 3, 수령완료: 4 };
+
+/** 조회서 메뉴의 조회처 집계 — 전자 / 실물(우편·FAX) 나눠 센다 */
+export interface BankTally { total: number; sent: number; recv: number; elec: number; elecSent: number; paper: number; paperSent: number }
+
+/**
+ * 조회서 메뉴(조회처별 발송·회수)로 읽은 단계. 조회처가 없으면 null(요청 전인지 해당없음인지 모른다).
+ * 모두 회수 → 수령완료 · 모두 발송 → 모두발송완료 · 전자(실물)만 다 보냈고 나머지가 남음 → 전자만(실물만)발송완료 · 그 밖 → 리스트수령
+ */
+export function bankStatusFrom(t: BankTally | null): ConfBank | null {
+  if (!t || !t.total) return null;
+  if (t.recv >= t.total) return '수령완료';
+  if (t.sent >= t.total) return '모두발송완료';
+  if (t.elec && t.elecSent >= t.elec) return '전자만발송완료';
+  if (t.paper && t.paperSent >= t.paper) return '실물만발송완료';
+  return '리스트수령';
+}
+
+/**
+ * 화면에 보일 금융기관 진행상태 — 사람이 고른 값과 조회서 메뉴 값 중 더 나아간 쪽.
+ * 조회처가 등록돼 있으면 「해당없음」보다 메뉴가 앞선다. auto=true 면 메뉴에서 온 값.
+ */
+export function bankStatusOf(manual: ConfBank | null, t: BankTally | null): { value: ConfBank | null; auto: boolean } {
+  const menu = bankStatusFrom(t);
+  if (!menu) return { value: manual, auto: false };
+  if (!manual || BANK_RANK[menu] > BANK_RANK[manual]) return { value: menu, auto: true };
+  return { value: manual, auto: false };
+}
+
 /**
  * 담당 칸 고르기 후보(사용자 2026-12-07 「보고서 담당에 정우철밖에 안 된다」) — 감사팀 회계사 + 심리 쪽.
  * 목록에 없는 이름도 「직접 입력」으로 적을 수 있고, 한 번 적힌 이름은 화면이 후보에 더한다.
@@ -23,6 +55,7 @@ export interface ProgressRec {
   reportOwner: string | null; reviewOwner: string | null;
   /** 금융기관조회서 · 채권채무조회서 안내담당(0228, 엑셀 「관리총괄」 L·M) */ bankGuide: string | null; arGuide: string | null;
   confAr: ConfAr | null;
+  /** 금융기관조회서 진행상태 — 사람이 고른 값(0240). 화면은 bankStatusOf 로 조회서 메뉴와 합친다 */ confBank: ConfBank | null;
   /** 타처재고 · 변호사 — null 미정(처음) · true 해당없음 · false 해당 (0228) */
   invNa: boolean | null; invSent: number | null; invRecv: number | null;
   lawNa: boolean | null; lawSent: number | null; lawRecv: number | null;
@@ -35,7 +68,7 @@ export interface ProgressRec {
   /** 감사계약서 날짜 — 경영자확인서 본문에 들어간다(0226) */ contractDate: string | null;
 }
 export const EMPTY_REC: ProgressRec = {
-  reportOwner: null, reviewOwner: null, bankGuide: null, arGuide: null, confAr: null,
+  reportOwner: null, reviewOwner: null, bankGuide: null, arGuide: null, confAr: null, confBank: null,
   invNa: null, invSent: null, invRecv: null, lawNa: null, lawSent: null, lawRecv: null,
   boardDate: null, agmDate: null, reviewReq: null, reviewDone: null, reportDate: null, printedOn: null, dartOn: null,
   na: [], repLetter: null, printCopies: null, priorCopies: null, firmCopy: true, note: null, contractDate: null,

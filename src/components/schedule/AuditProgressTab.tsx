@@ -9,8 +9,8 @@ import { defaultAuditFy } from '../../lib/dsdNotes';
 import { kindLabel, usesLobby, kindGroupOf, cpaGroupOf, type AuditKind, type KindGroup } from '../../lib/auditKind';
 import KindCpaChips from '../common/KindCpaChips';
 import {
-  AUDIT_PEOPLE, REVIEWERS, CONF_AR, STEPS, countBy, dartApplies, dartDue, fieldParts, reportDateOf, reviewDue, stepOf, warningsOf,
-  type ProgressRec,
+  AUDIT_PEOPLE, REVIEWERS, CONF_AR, CONF_BANK, bankStatusOf, STEPS, countBy, dartApplies, dartDue, fieldParts, reportDateOf, reviewDue, stepOf, warningsOf,
+  type ProgressRec, type ConfBank,
 } from '../../lib/auditProgress';
 import { loadProgress, saveProgress, type ProgressRow } from '../../lib/auditProgressApi';
 import { requestConfFocus } from '../../lib/confFocus';
@@ -28,7 +28,7 @@ type GroupKey = 'own' | 'field' | 'conf' | 'report' | 'print';
 const GROUPS: { key: GroupKey; label: string; cols: string[] }[] = [
   { key: 'own', label: '담당', cols: ['단계', '보고서', '심리', '책임'] },
   { key: 'field', label: '필드 · 조서', cols: ['기말 필드', '일반조서'] },
-  { key: 'conf', label: '조회서', cols: ['금융 안내', '금융기관', '채권 안내', '채권채무', '타처재고', '변호사'] },
+  { key: 'conf', label: '조회서', cols: ['금융 안내', '금융 진행', '금융기관', '채권 안내', '채권채무', '타처재고', '변호사'] },
   { key: 'report', label: '보고서 발행', cols: ['이사회', '주총', '심리요청', '심리완료', '보고서일', '인쇄', '다트공시', '다트만료', '확인서'] },
   { key: 'print', label: '인쇄', cols: ['부수', '전기', '법인보관'] },
 ];
@@ -189,6 +189,7 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
                   ],
                   conf: [
                     <PickIn value={rc.bankGuide} options={pickPeople} ro={ro} onSave={(v) => set({ bankGuide: v })} title="금융기관조회서 안내담당" />,
+                    <BankStatusIn manual={rc.confBank} tally={r.bank} ro={ro} onSave={(v) => set({ confBank: v })} />,
                     <button type="button" onClick={() => openBank(r)} disabled={!onNavigate}
                       title={`${r.bank ? `조회처 ${r.bank.total} · 발송 ${r.bank.sent} · 회수 ${r.bank.recv}\n` : ''}눌러서 📊 조회현황(조회서 발송관리)에서 보기`}
                       style={{ border: 0, background: 'none', padding: 0, font: 'inherit', cursor: onNavigate ? 'pointer' : 'default', textDecoration: onNavigate ? 'underline dotted' : undefined, textUnderlineOffset: 3,
@@ -240,7 +241,7 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
         </div>
       )}
       <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 8, lineHeight: 1.7 }}>
-        구분은 📅 기말감사일정, 필드 날짜도 기말감사일정에서 가져오며 마지막 날이 지나면 ✓ 입니다. 금융기관은 조회서 메뉴의 회수 현황(누르면 📊 조회현황으로), 안내담당은 회사에 조회서를 안내하는 사람, 타처재고·변호사는 처음엔 <b>미정</b>, 일반조서는 📘 일반조서 관리의 확정·마감입니다.
+        구분은 📅 기말감사일정, 필드 날짜도 기말감사일정에서 가져오며 마지막 날이 지나면 ✓ 입니다. 금융 진행은 고르면 그대로 남지만 조회서 메뉴에 조회처가 등록되면 메뉴의 발송·회수가 더 나아간 쪽을 따릅니다(<i>자동</i> 표시 — 전자조회 / 우편·FAX 를 나눠 셈). 금융기관은 조회서 메뉴의 회수 현황(누르면 📊 조회현황으로), 안내담당은 회사에 조회서를 안내하는 사람, 타처재고·변호사는 처음엔 <b>미정</b>, 일반조서는 📘 일반조서 관리의 확정·마감입니다.
         <br />점검: 외감·상장은 <b>심리요청 ≤ 주총 − 7일</b>, <b>다트공시 ≤ 주총 + 14일</b>(다트만료). 임의·PAPER 는 다트공시가 없습니다. 보고서일을 비우면 심리완료일로 봅니다(흐린 글자).
         인쇄 부수는 회사 필요 부수에 법인보관용 1부를 더한 수입니다.
       </div>
@@ -302,6 +303,22 @@ const SUBH: CSSProperties = { fontSize: 'var(--fs-0)', padding: '3px 5px' };
 /** 칸 여백을 줄여 표 폭을 줄인다 */
 const TD: CSSProperties = { padding: '4px 5px' };
 const SEL: CSSProperties = { width: 'auto', fontSize: 'var(--fs-1)', padding: '1px 2px', height: 24 };
+
+/** 금융기관조회서 진행상태 — 고른 값과 조회서 메뉴 값 중 앞선 쪽. 메뉴에서 온 값이면 빈 선택지에 「· 자동」으로 보인다 */
+function BankStatusIn({ manual, tally, ro, onSave }: { manual: ConfBank | null; tally: ProgressRow['bank']; ro: boolean; onSave: (v: ConfBank | null) => void }) {
+  const { value, auto } = bankStatusOf(manual, tally);
+  const tip = tally && tally.total
+    ? `조회서 메뉴: 전자 ${tally.elecSent}/${tally.elec} 발송 · 우편·FAX ${tally.paperSent}/${tally.paper} 발송 · 회수 ${tally.recv}/${tally.total}`
+      + (auto ? `\n메뉴 값을 따릅니다${manual ? ` (고른 값 「${manual}」보다 앞섬)` : ''}` : '')
+    : '조회서 메뉴에 아직 조회처가 없습니다 — 해당없음 · 요청완료는 여기서 고릅니다';
+  return (
+    <select value={auto ? '' : manual ?? ''} disabled={ro} title={tip} onChange={(e) => onSave((e.target.value || null) as ConfBank | null)}
+      style={{ ...SEL, color: value === '수령완료' ? 'var(--good)' : value === '해당없음' ? 'var(--ink-4)' : undefined, fontStyle: auto ? 'italic' : undefined }}>
+      <option value="">{auto && value ? `${value} · 자동` : '—'}</option>
+      {CONF_BANK.map((c) => <option key={c}>{c}</option>)}
+    </select>
+  );
+}
 const INP: CSSProperties = { fontSize: 'var(--fs-1)', padding: '1px 4px', height: 24 };
 
 function Pills<T extends string | number>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: [T, string][] }) {
