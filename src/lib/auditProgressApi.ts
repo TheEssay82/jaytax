@@ -93,7 +93,7 @@ export async function loadProgress(fy: number): Promise<ProgressRow[]> {
   const [ents, days, conf, ev, lob] = await Promise.all([
     supabase.from('biz_entity').select('id, name').in('id', ids),
     sRows.length ? supabase.from('audit_schedule_day').select('item_id, day').in('item_id', sRows.map((s) => s.id)) : Promise.resolve({ data: [], error: null }),
-    supabase.from('confirmations').select('id, company_name, doc_clients(entity_id), confirmation_items(sent, collect_status, method, is_electronic)').eq('fiscal_year', fy),
+    supabase.from('confirmations').select('id, company_name, status, doc_clients(entity_id), confirmation_items(sent, collect_status, method, is_electronic)').eq('fiscal_year', fy),
     engIds.length ? supabase.from('gwp_stage_event').select('engagement_id, stage, action').in('engagement_id', engIds.map((e) => e.id)).order('created_at') : Promise.resolve({ data: [], error: null }),
     engIds.length ? supabase.from('gwp_lobby').select('engagement_id, stage, uploaded_on').in('engagement_id', engIds.map((e) => e.id)) : Promise.resolve({ data: [], error: null }),
   ]);
@@ -103,7 +103,7 @@ export async function loadProgress(fy: number): Promise<ProgressRow[]> {
   // 조회서는 기장팀도 쓰는 표라 못 읽으면 비운다.
   const bankBy = new Map<string, BankTally & { company: string }>();
   if (!conf.error) {
-    for (const c of (conf.data ?? []) as unknown as { company_name: string | null; doc_clients: { entity_id: string | null } | null; confirmation_items: { sent: boolean; collect_status: string | null; method: string | null; is_electronic: boolean }[] }[]) {
+    for (const c of (conf.data ?? []) as unknown as { company_name: string | null; status: string | null; doc_clients: { entity_id: string | null } | null; confirmation_items: { sent: boolean; collect_status: string | null; method: string | null; is_electronic: boolean }[] }[]) {
       const id = c.doc_clients?.entity_id; if (!id) continue;
       const it = c.confirmation_items ?? [];
       // 전자 = 전자조회, 실물 = 우편 · FAX(method 가 비면 is_electronic 으로)
@@ -111,7 +111,7 @@ export async function loadProgress(fy: number): Promise<ProgressRow[]> {
       const pa = it.filter((x) => !el.includes(x));
       bankBy.set(id, {
         total: it.length, sent: it.filter((x) => x.sent).length, recv: it.filter((x) => x.collect_status === '회수완료').length,
-        elec: el.length, elecSent: el.filter((x) => x.sent).length, paper: pa.length, paperSent: pa.filter((x) => x.sent).length,
+        elec: el.length, elecSent: el.filter((x) => x.sent).length, paper: pa.length, paperSent: pa.filter((x) => x.sent).length, listDone: c.status === '등록완료',
         company: c.company_name ?? '',
       });
     }

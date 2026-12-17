@@ -241,7 +241,7 @@ export default function AuditProgressTab({ onNavigate }: { onNavigate?: (tab: st
         </div>
       )}
       <div style={{ fontSize: 'var(--fs-0)', color: 'var(--ink-3)', marginTop: 8, lineHeight: 1.7 }}>
-        구분은 📅 기말감사일정, 필드 날짜도 기말감사일정에서 가져오며 마지막 날이 지나면 ✓ 입니다. 금융 진행은 고르면 그대로 남지만 조회서 메뉴에 조회처가 등록되면 메뉴의 발송·회수가 더 나아간 쪽을 따릅니다(<i>자동</i> 표시 — 전자조회 / 우편·FAX 를 나눠 셈). 금융기관은 조회서 메뉴의 회수 현황(누르면 📊 조회현황으로), 안내담당은 회사에 조회서를 안내하는 사람, 타처재고·변호사는 처음엔 <b>미정</b>, 일반조서는 📘 일반조서 관리의 확정·마감입니다.
+        구분은 📅 기말감사일정, 필드 날짜도 기말감사일정에서 가져오며 마지막 날이 지나면 ✓ 입니다. 금융 진행은 고르면 그대로 남지만 조회서 메뉴가 더 나아가 있으면 그쪽을 따릅니다(<i>자동</i> 표시) — 조회서 「등록완료」 = 리스트수령, 그다음은 발송·회수 기록(전자조회 / 우편·FAX 를 나눠 셈). 「작성중」 초안만 있으면 고른 값 그대로입니다. 금융기관은 조회서 메뉴의 회수 현황(누르면 📊 조회현황으로), 안내담당은 회사에 조회서를 안내하는 사람, 타처재고·변호사는 처음엔 <b>미정</b>, 일반조서는 📘 일반조서 관리의 확정·마감입니다.
         <br />점검: 외감·상장은 <b>심리요청 ≤ 주총 − 7일</b>, <b>다트공시 ≤ 주총 + 14일</b>(다트만료). 임의·PAPER 는 다트공시가 없습니다. 보고서일을 비우면 심리완료일로 봅니다(흐린 글자).
         인쇄 부수는 회사 필요 부수에 법인보관용 1부를 더한 수입니다.
       </div>
@@ -308,7 +308,7 @@ const SEL: CSSProperties = { width: 'auto', fontSize: 'var(--fs-1)', padding: '1
 function BankStatusIn({ manual, tally, ro, onSave }: { manual: ConfBank | null; tally: ProgressRow['bank']; ro: boolean; onSave: (v: ConfBank | null) => void }) {
   const { value, auto } = bankStatusOf(manual, tally);
   const tip = tally && tally.total
-    ? `조회서 메뉴: 전자 ${tally.elecSent}/${tally.elec} 발송 · 우편·FAX ${tally.paperSent}/${tally.paper} 발송 · 회수 ${tally.recv}/${tally.total}`
+    ? `조회서 메뉴(${tally.listDone ? '등록완료' : '작성중'}): 전자 ${tally.elecSent}/${tally.elec} 발송 · 우편·FAX ${tally.paperSent}/${tally.paper} 발송 · 회수 ${tally.recv}/${tally.total}`
       + (auto ? `\n메뉴 값을 따릅니다${manual ? ` (고른 값 「${manual}」보다 앞섬)` : ''}` : '')
     : '조회서 메뉴에 아직 조회처가 없습니다 — 해당없음 · 요청완료는 여기서 고릅니다';
   return (

@@ -17,11 +17,13 @@ export const CONF_BANK: ConfBank[] = ['해당없음', '요청완료', '리스트
 const BANK_RANK: Record<ConfBank, number> = { 해당없음: -1, 요청완료: 0, 리스트수령: 1, 전자만발송완료: 2, 실물만발송완료: 2, 모두발송완료: 3, 수령완료: 4 };
 
 /** 조회서 메뉴의 조회처 집계 — 전자 / 실물(우편·FAX) 나눠 센다 */
-export interface BankTally { total: number; sent: number; recv: number; elec: number; elecSent: number; paper: number; paperSent: number }
+export interface BankTally { total: number; sent: number; recv: number; elec: number; elecSent: number; paper: number; paperSent: number; /** 조회서 메뉴 「등록완료」 */ listDone: boolean }
 
 /**
- * 조회서 메뉴(조회처별 발송·회수)로 읽은 단계. 조회처가 없으면 null(요청 전인지 해당없음인지 모른다).
- * 모두 회수 → 수령완료 · 모두 발송 → 모두발송완료 · 전자(실물)만 다 보냈고 나머지가 남음 → 전자만(실물만)발송완료 · 그 밖 → 리스트수령
+ * 조회서 메뉴(조회처별 발송·회수)로 읽은 단계. 메뉴가 모르면 null.
+ * 모두 회수 → 수령완료 · 모두 발송 → 모두발송완료 · 전자(실물)만 다 보냈고 나머지가 남음 → 전자만(실물만)발송완료 ·
+ * 그 밖엔 조회서가 「등록완료」일 때만 리스트수령 — 「작성중」 조회처는 작년 것을 미리 옮겨 둔 초안이라 리스트를 받았다는 뜻이 아니다
+ * (사용자 2026-12-17 「안내메일만 예약했는데 리스트수령으로 나온다」).
  */
 export function bankStatusFrom(t: BankTally | null): ConfBank | null {
   if (!t || !t.total) return null;
@@ -29,7 +31,7 @@ export function bankStatusFrom(t: BankTally | null): ConfBank | null {
   if (t.sent >= t.total) return '모두발송완료';
   if (t.elec && t.elecSent >= t.elec) return '전자만발송완료';
   if (t.paper && t.paperSent >= t.paper) return '실물만발송완료';
-  return '리스트수령';
+  return t.listDone || t.sent > 0 ? '리스트수령' : null;
 }
 
 /**
