@@ -143,6 +143,8 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
   /** 「취소 → 정리 → 다시 확정」 뒤 확정 창을 바로 열 단계(팀원 UI 점검 ⑨) */
   const [autoConfirm, setAutoConfirm] = useState<StageNo | null>(null);
   const [busy, setBusy] = useState('');
+  /** 「양식으로 새로 만들기」를 계속감사로 — 작년 감사는 했는데 작년 파일이 옛 번호 체계(라이언로켓, 사용자 2026-12-18) */
+  const [newCont, setNewCont] = useState(false);
   const [adding, setAdding] = useState(false);
   const [sub, setSub] = useState<'work' | 'tpl' | 'proc' | 'rule' | 'qc'>('work');
   const [report, setReport] = useState<RollReport | null>(null);
@@ -635,7 +637,7 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
     ? <div style={{ fontSize: 'var(--fs-1)', color: 'var(--warn)', marginTop: 4 }}>{[...confirmedHere].sort().map((n) => `${n}차`).join('·')} 확정이 되어 있어 — 버튼 하나로 확정 취소 → 정리 → 확정 창 열기까지 합니다(확정했던 판은 남음).</div>
     : null;
 
-  /** 초도 — 양식만으로. */
+  /** 초도 — 양식만으로. 계속감사(newCont)면 표지 수임구분만 「계속감사」 — 작년 파일이 옛 양식이라 이을 수 없는 회사. */
   async function makeNew() {
     if (!picked || !tpl || !year) return;
     setBusy('new'); setErr(null); setMsg(null); setReport(null); setAssembled(null);
@@ -643,11 +645,12 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
       const { catalog, files } = readBundle(await fileBytes(tpl.storagePath));
       const period = `제${picked.termNo ?? ''}기 ${kdate(picked.periodFrom)} ～ ${kdate(picked.periodTo)}`;
       const r = assembleWorkbook(catalog, files, {
-        company: picked.entityName, closing: picked.periodTo ?? '', period, basis: year.auditBasis, firstYear: true, reviewer: year.partner ?? '',
+        company: picked.entityName, closing: picked.periodTo ?? '', period, basis: year.auditBasis, firstYear: !newCont, reviewer: year.partner ?? '',
       });
-      const name = `일반조서_${safeName(picked.entityName)}_FY${picked.fy}_초도.xlsx`;
+      const name = `일반조서_${safeName(picked.entityName)}_FY${picked.fy}_${newCont ? '새양식' : '초도'}.xlsx`;
       const cat = buildCatalog(readWorkbook(r.bytes));
-      const book = await addBook(picked.id, '이월본', { name, bytes: r.bytes }, cat, `${tpl.fy} ${tpl.basis} 양식으로 새로 지음(초도)`);
+      const book = await addBook(picked.id, '이월본', { name, bytes: r.bytes }, cat,
+        `${tpl.fy} ${tpl.basis} 양식으로 새로 지음(${newCont ? '계속감사 — 작년 파일이 옛 양식이라 잇지 않음' : '초도'})`);
       download(book.bytes, versionedName(book.fileName, book.version), XLSX);
       setBooks(await listBooks(picked.id));
       setAssembled(r.report);
@@ -1052,9 +1055,13 @@ export default function GwpTab({ onNavigate }: { onNavigate?: (tab: string) => v
                       {busy === 'roll' ? '만드는 중…' : `${latest ? '이월본 다시 만들기' : '이월본 만들기'} (FY${picked.fy - 1} → FY${picked.fy})`}
                     </button>
                     <button className="btn-s" disabled={!canWrite || !tpl || !!busy} onClick={() => void makeNew()}
-                      title="전기 파일이 없는 초도 외감 — 양식만으로 표지·목록·조서 시트를 짓습니다.">
-                      {busy === 'new' ? '만드는 중…' : '양식으로 새로 만들기 (초도)'}
+                      title={newCont ? '작년 파일이 옛 양식인 계속감사 — 올해 양식만으로 표지·목록·조서 시트를 새로 짓습니다(수임구분 계속감사).' : '전기 파일이 없는 초도 외감 — 양식만으로 표지·목록·조서 시트를 짓습니다.'}>
+                      {busy === 'new' ? '만드는 중…' : `양식으로 새로 만들기 (${newCont ? '계속감사' : '초도'})`}
                     </button>
+                    <label style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)', whiteSpace: 'nowrap' }}
+                      title="작년에 감사했지만 작년 조서 파일이 옛 번호 체계(210·310·410…)라 이월본으로 잇기 어려울 때 — 표지 수임구분을 「계속감사」로 짓습니다. 작년 내용은 옮겨지지 않습니다(옛 판은 그대로 남음).">
+                      <input type="checkbox" checked={newCont} disabled={!canWrite || !!busy} onChange={(e) => setNewCont(e.target.checked)} /> 계속감사(작년 파일이 옛 양식)
+                    </label>
                     {latest && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>이미 올해 파일이 있습니다 — 다시 만들 일은 거의 없습니다. 다음은 <button className="btn-sm" onClick={() => goView('s1')}>1차 계획 →</button></span>}
                   </CoachSpot>
 

@@ -13,7 +13,7 @@ import { readWorkbook, type SheetData } from '../../lib/xlsxRead';
 import { buildCatalog } from '../../lib/gwpCatalog';
 import { pickSheet } from '../../lib/gwpWeb';
 import { applyWebPapers } from '../../lib/gwpApply';
-import { readBundle } from '../../lib/gwpTemplate';
+import { readBundle, findTemplateSheet } from '../../lib/gwpTemplate';
 import { parseStatements, statementsUnit } from '../../lib/fsParse';
 import { savePaper, markApplied, markChecked, setPaperStatus, latestFile, priorFsFiles, borrowCandidates, listPapers, type PaperRow, type EngFile, type BorrowCandidate } from '../../lib/gwpStageApi';
 import { amountsFromWtb } from '../../lib/gwpFiles';
@@ -68,7 +68,8 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
   // 다른 양식 조서가 저장한 값(2301 소규모 ↔ 일반)이면 없는 셈 치고 시트에서 새로 읽는다.
   const otherForm = saved?.data != null && !!def.accepts && !def.accepts(saved.data);
   if (otherForm) saved = { ...saved!, data: null };
-  const [data, setData] = useState<unknown>(saved?.data ?? null);
+  // 빈 값으로 저장된 조서는 처음 열 때 시트(없으면 올해 양식)에서 다시 읽는다 — 아래 useEffect.
+  const [data, setData] = useState<unknown>(saved?.data != null && JSON.stringify(saved.data) === JSON.stringify(def.empty()) ? null : saved?.data ?? null);
   const [sheet, setSheet] = useState<SheetData | null>(null);
   const [version, setVersion] = useState<number | null>(null);
   const [busy, setBusy] = useState('');
@@ -105,7 +106,9 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
           fsl = fsFacts(saved2120) ?? (s2120 ? fsFacts(PAPER_2120A.read(s2120)) : null);
           setQaFs(fsl);
         }
-        if (saved?.data != null) {
+        // 빈 값으로 저장된 것(시트가 없어 빈 표로 [확인] — 라이언로켓 2110A, 2026-12-18)은 저장이 없던 것으로 보고 다시 읽는다.
+        const savedEmpty = saved?.data != null && JSON.stringify(saved.data) === JSON.stringify(def.empty());
+        if (saved?.data != null && !savedEmpty) {
           if (def.code === '2120A' && s) {
             // 저장 뒤에 생긴 칸(부분 sec · 분류 group)은 시트에서 채운다.
             const by = new Map((def.read(s) as Paper2120A).rows.map((r) => [r.key, r]));
@@ -126,7 +129,20 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
           // 2120A 가 숨긴 빈 양식뿐이면 「틀 빌리기」 안내가 대신 뜬다.
           if (s.hidden && def.code !== '2120A') setErr(`${s.name} 시트가 숨겨져 있습니다 — 「준비」의 「소규모 시트 정리」를 먼저 하세요.`);
         }
-        else { d = def.empty(); setNote(`최신 판(v${books[0].version})에 ${def.sheetCode} 시트가 없습니다 — 반영할 때 올해 양식으로 새로 넣습니다.`); }
+        else {
+          // 판에 시트가 없으면(옛 번호 체계 파일 — 라이언로켓) 올해 양식 시트에서 줄·열을 읽는다. 2110A 업무분장표는 줄·열이 시트에서 오므로
+          // 이게 없으면 사람 넣을 칸이 없다(사용자 2026-12-18). 반영(1차 확정) 때 같은 양식 시트가 판에 들어간다.
+          const ts = tpl ? findTemplateSheet(tpl.catalog, def.sheetCode) : null;
+          const tplSheet = ts && tpl ? readWorkbook(readBundle(await fileBytes(tpl.storagePath)).files[ts.file]).find((x) => x.name === ts.name) : undefined;
+          if (off) return;
+          if (tplSheet) {
+            d = def.readBook ? def.readBook([tplSheet]) : def.read(tplSheet);
+            setNote(`최신 판(v${books[0].version})에 ${def.sheetCode} 시트가 없어 올해 양식에서 줄·열을 불러왔습니다 — 채우고 [확인]하면, 1차 확정 때 이 양식 시트를 판에 넣고 씁니다.`);
+          } else {
+            d = def.empty();
+            setNote(`최신 판(v${books[0].version})에 ${def.sheetCode} 시트가 없습니다 — 반영할 때 올해 양식으로 새로 넣습니다.`);
+          }
+        }
         // 회계기간은 올해 것으로(표지의 대상기간).
         const period = books[0].catalog.period;
         if (period && d && typeof d === 'object' && 'period' in d) (d as { period: string }).period = period;
@@ -136,7 +152,7 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
       }
     })();
     return () => { off = true; };
-  }, [eng.id, def, saved?.data, prevSaved?.data, prevCode, author, saved2120, pairKeeper]);
+  }, [eng.id, def, saved?.data, prevSaved?.data, prevCode, author, saved2120, pairKeeper, tpl]);
 
   const change = (d: unknown) => { setData(d); setDirty(true); };
 
