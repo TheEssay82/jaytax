@@ -10,6 +10,8 @@ import { todayYmd } from '../../lib/format';
 import DateParts from '../common/DateParts';
 import { listInvoiceCandidates, createInvoiceRequests, type InvoiceCandidate } from '../../lib/invoiceRequestApi';
 import type { BizEntityFull } from '../../lib/bizRegistryApi';
+import { TaxEmailPicker, emptyEmailChoice, type EmailChoice } from './TaxEmailPicker';
+import { savePlaceTaxEmails, recordEmailUse, joinEmails, splitEmails } from '../../lib/taxEmailApi';
 
 const won = (n: number) => n.toLocaleString('ko-KR');
 
@@ -28,6 +30,12 @@ export function AdhocInvoiceModal({ entities, onClose, onSaved }: {
   /** 이번 건만 다른 금액 — 비워 두면 계약 금액. 계약은 바꾸지 않는다. */
   const [amt, setAmt] = useState<Record<string, string>>({});
   const [summary, setSummary] = useState<Record<string, string>>({});
+  /**
+   * 건마다 수신 이메일 — 폐업·담당 교체로 평소 주소로 못 보내는 일이 건별에서 흔하다(시파사, 2026-12-18).
+   * 처음엔 거래처 담당자에서 끌어온 주소로 채우고, 감사팀 메뉴와 같은 고르기 창으로 바꾼다.
+   */
+  const [emails, setEmails] = useState<Record<string, EmailChoice>>({});
+  const [needsDoc, setNeedsDoc] = useState<Record<string, boolean>>({});
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -37,7 +45,14 @@ export function AdhocInvoiceModal({ entities, onClose, onSaved }: {
     setLoading(true); setErr(null);
     listInvoiceCandidates(ym, entities, 'taxteam', { includeOneOff: true })
       // 매달 나가는 기장료는 월 청구예정에서 다룬다 — 여기는 그 밖의 건만.
-      .then((c) => { if (live) { setCands(c.filter((x) => x.billingCycle !== '월')); setSel(new Set()); } })
+      .then((c) => {
+        if (!live) return;
+        const list = c.filter((x) => x.billingCycle !== '월');
+        setCands(list); setSel(new Set());
+        // 거래처정보에 함부로 남기지 않는다 — 폐업처럼 이번만 다른 주소일 수 있어 기본은 「반영 안 함」.
+        setEmails(Object.fromEntries(list.map((x) => [x.key,
+          { ...emptyEmailChoice, saveToPlace: false, emails: splitEmails(x.docEmail) }])));
+      })
       .catch((e) => { if (live) setErr(e instanceof Error ? e.message : String(e)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -60,18 +75,28 @@ export function AdhocInvoiceModal({ entities, onClose, onSaved }: {
     if (!picked.length) return;
     const zero = picked.filter((c) => amountOf(c) <= 0);
     if (zero.length) { alert(`공급가액이 0원인 건이 있습니다: ${zero.map((c) => c.companyName).join(', ')}`); return; }
+    const noMail = picked.filter((c) => !(emails[c.key]?.emails.length));
+    if (noMail.length) { alert(`수신 이메일이 비어 있는 건이 있습니다: ${noMail.map((c) => c.companyName).join(', ')}`); return; }
     if (!confirm(`${picked.length}건을 건별 발행요청으로 등록합니다.
 
 · 발행일 ${issueDate} (${ym} 발행요청)
 · 공급가액 합계 ${won(total)}원 (VAT 별도)
+${picked.map((c) => `· ${c.companyName} → ${joinEmails(emails[c.key].emails)}`).join('\n')}
 
 청구예정·확인요청을 거치지 않습니다. 진행할까요?`)) return;
     setBusy(true);
     try {
       const rows = picked.map((c) => ({
         ...c, supplyAmount: amountOf(c), summary: summary[c.key]?.trim() || c.summary,
+        docEmail: joinEmails(emails[c.key].emails), needsInvoiceDoc: !!needsDoc[c.key],
       }));
       const n = await createInvoiceRequests(ym, rows, { team: 'taxteam', issueDate });
+      // 이번에 쓴 주소를 이력에 남기고(다음에 후보로 뜬다), 고른 경우에만 거래처정보에 반영한다.
+      for (const c of picked) {
+        const ch = emails[c.key];
+        await recordEmailUse(c.companyName, ch.emails, c.entityId, c.placeId, issueDate);
+        if (ch.saveToPlace && c.placeId) await savePlaceTaxEmails(c.placeId, ch.emails, ch.mode);
+      }
       onSaved(`✓ 건별 발행요청 ${n}건 등록 (${ym})`);
     } catch (e) { alert('등록 실패: ' + (e instanceof Error ? e.message : e)); }
     finally { setBusy(false); }
@@ -157,6 +182,30 @@ export function AdhocInvoiceModal({ entities, onClose, onSaved }: {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {picked.length > 0 && (
+          <div style={{ marginTop: 10, maxHeight: '35vh', overflow: 'auto' }}>
+            <b style={{ fontSize: 'var(--fs-2)', color: 'var(--navy)' }}>📧 세금계산서 수신 — 고른 건마다 확인하세요</b>
+            {picked.map((c) => (
+              <div key={c.key} style={{ border: '1px solid var(--rule)', borderRadius: 6, padding: '6px 8px', marginTop: 6 }}>
+                <div style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--navy)', marginBottom: 4 }}>
+                  {c.companyName}{c.placeName && ` · ${c.placeName}`}
+                  <span style={{ fontWeight: 400, color: 'var(--ink-3)', marginLeft: 6 }}>
+                    평소 주소: {c.docEmail || '없음'}
+                  </span>
+                </div>
+                <TaxEmailPicker entityId={c.entityId || null} placeId={c.placeId} clientName={c.companyName}
+                  value={emails[c.key] ?? { ...emptyEmailChoice, saveToPlace: false }}
+                  onChange={(v) => setEmails((p) => ({ ...p, [c.key]: v }))} />
+                <label style={{ fontSize: 'var(--fs-1)', display: 'flex', gap: 5, alignItems: 'center', cursor: 'pointer', marginTop: 4 }}>
+                  <input type="checkbox" checked={!!needsDoc[c.key]}
+                    onChange={(e) => setNeedsDoc((p) => ({ ...p, [c.key]: e.target.checked }))} />
+                  <b>청구서(서면)도 보내야 함</b> — 목록에 표시되어 빠뜨리지 않습니다.
+                </label>
+              </div>
+            ))}
           </div>
         )}
 
