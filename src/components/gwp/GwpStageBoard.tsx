@@ -13,7 +13,7 @@ import { readWorkbook } from '../../lib/xlsxRead';
 import { pickSheet } from '../../lib/gwpWeb';
 import { buildCatalog } from '../../lib/gwpCatalog';
 import { readBundle } from '../../lib/gwpTemplate';
-import { applyWebPapers } from '../../lib/gwpApply';
+import { applyWebPapers, hideLegacySheets } from '../../lib/gwpApply';
 import { STAGES, stageStates, currentStage, confirmBlockers, stageLocked, type StageNo, type StageEvent } from '../../lib/gwpStage';
 import { WEB_PAPERS, webPapersFor, savedFits, type WebPaperEntry } from '../../lib/gwpWebPapers';
 import type { AuditBasis } from '../../lib/gwpSetup';
@@ -193,6 +193,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
       let changed = 0;
       let closed = { dated: [] as string[], tabbed: [] as string[] };
       let added: string[] = [];
+      let retired: string[] = [];
       if (items.length || close) {
         let bytes = await fileBytes(base.storagePath);
         if (items.length) {
@@ -210,9 +211,11 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
           bytes = c.bytes;
           closed = c;
         }
+        // 옛 번호 체계 시트(「2301감사위험의 평가(FS수준)」「310전반감사계획서」)는 올해 양식 짝이 보이면 숨긴다(사용자 2026-12-18 라이언로켓).
+        if (tpl) { const h = hideLegacySheets(bytes, tpl.catalog); bytes = h.bytes; retired = h.hidden; }
         const name = `일반조서_${safeName(eng.entityName)}_FY${eng.fy}_${no}차확정.xlsx`;
         const book = await addBook(eng.id, '작업중', { name, bytes }, buildCatalog(readWorkbook(bytes)),
-          `${st.label}본(${st.when})${items.length ? ` — 웹 조서 반영 ${codes} · 바뀐 칸 ${changed}개(노랑)` : ''}${added.length ? ` · 올해 양식에서 넣은 시트 ${added.join(', ')}` : ''}${close ? ` · 조서목록 작성일 ${closing.date} ${closed.dated.length}줄 · 빨간 탭 → 노랑 ${closed.tabbed.length}개` : ''}`);
+          `${st.label}본(${st.when})${items.length ? ` — 웹 조서 반영 ${codes} · 바뀐 칸 ${changed}개(노랑)` : ''}${added.length ? ` · 올해 양식에서 넣은 시트 ${added.join(', ')}` : ''}${retired.length ? ` · 옛 시트 숨김 ${retired.map((x) => x.trim()).join(', ')}` : ''}${close ? ` · 조서목록 작성일 ${closing.date} ${closed.dated.length}줄 · 빨간 탭 → 노랑 ${closed.tabbed.length}개` : ''}`);
         version = book.version;
         for (const w of items) await markApplied(eng.id, w.code, papers.get(w.code)!.data, version);
         download(book.bytes, versionedName(book.fileName, book.version), XLSX);
@@ -221,7 +224,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
       setClosing(null);
       await load();
       await onBooks();
-      setMsg(`${st.label} — v${version}을 ${st.when} 확정본으로 고정하고 내려받았습니다.${items.length ? ` 웹 조서 ${items.length}개 반영.` : ''}${added.length ? ` 판에 없던 시트 ${added.join(', ')}는 올해 양식에서 넣었습니다.` : ''}${close ? ` 계획조서 조서목록 작성일 ${closed.dated.length}줄을 채우고 빨간 탭 ${closed.tabbed.length}개를 노랑으로 바꿨습니다.` : ''}`);
+      setMsg(`${st.label} — v${version}을 ${st.when} 확정본으로 고정하고 내려받았습니다.${items.length ? ` 웹 조서 ${items.length}개 반영.` : ''}${added.length ? ` 판에 없던 시트 ${added.join(', ')}는 올해 양식에서 넣었습니다.` : ''}${retired.length ? ` 올해 양식 짝이 있는 옛 시트 ${retired.length}장(${retired.map((x) => x.trim()).join(', ')})은 숨겼습니다(지우지 않음).` : ''}${close ? ` 계획조서 조서목록 작성일 ${closed.dated.length}줄을 채우고 빨간 탭 ${closed.tabbed.length}개를 노랑으로 바꿨습니다.` : ''}`);
     } catch (e) { const m = e instanceof Error ? e.message : '확정하지 못했습니다.'; setErr(m); setCloseErr(m); } finally { setBusy(''); }
   }
 

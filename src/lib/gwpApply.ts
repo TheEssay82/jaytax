@@ -253,3 +253,34 @@ export function applyWebPapers(
   forceRecalc(files);
   return { bytes: zip(files), done, missing, prepared };
 }
+
+/**
+ * 옛 번호 체계 시트 숨기기 — 같은 조서의 올해 양식 시트가 이 판에 보이면 옛 시트를 숨긴다(지우지 않음).
+ * 라이언로켓 FY25(2026-12-18)처럼 작년 파일이 「2301감사위험의 평가(FS수준)」「3200유의적사항」·「310전반감사계획서」 꼴이면
+ * 1차 확정·양식 넣기로 「2301」「3200」「2110」이 생겨 같은 조서가 둘로 보인다. 확정할 때 옛 것을 숨긴다(사용자 2026-12-18).
+ *   ① 4자리 번호 바로 뒤에 한글 제목이 붙은 시트(「3200유의적사항」) → 같은 번호의 보이는 시트가 있으면.
+ *      올해 양식에 그 이름 그대로 있는 시트(「3650A 신규」)는 옛 시트가 아니다.
+ *   ② 3자리 옛 번호 중 짝이 분명한 것(310 전반감사계획서 → 2110, 410 회사와 사업의 이해 → 2100) → 짝 시트가 보이면.
+ * 짝이 없는 옛 시트(210·220·410-1·420·610…)는 그대로 둔다.
+ */
+const LEGACY_3DIGIT: Record<string, string> = { '310': '2110', '410': '2100' };
+export function hideLegacySheets(bytes: Uint8Array, tplCatalog: TemplateCatalog): { bytes: Uint8Array; hidden: string[] } {
+  const sheets = readWorkbook(bytes);
+  const shown = sheets.filter((s) => !s.hidden);
+  const hasNew = (code: string) => shown.some((s) => baseOf(s.name) === code);
+  const tplNames = new Set(tplCatalog.sheets.map((s) => s.name.replace(/\s/g, '')));
+  const hide: string[] = [];
+  for (const s of shown) {
+    const n = s.name.replace(/\s/g, '');
+    if (tplNames.has(n)) continue;
+    const four = /^(\d{4}[A-Z]?(?:-\d+)?)[가-힣]/.exec(n);
+    if (four && hasNew(four[1])) { hide.push(s.name); continue; }
+    const three = /^(\d{3})(?![\d-])/.exec(n);
+    const to = three ? LEGACY_3DIGIT[three[1]] : undefined;
+    if (to && hasNew(to)) hide.push(s.name);
+  }
+  if (!hide.length) return { bytes, hidden: [] };
+  const files = unzip(bytes);
+  for (const name of hide) setSheetHidden(files, name, true);
+  return { bytes: zip(files), hidden: hide };
+}
