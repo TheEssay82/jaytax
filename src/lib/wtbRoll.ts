@@ -490,7 +490,14 @@ function tableEdits(p: Planned, o: { closing: number; prevEnd: number; term: num
     if (left?.text && !left.formula && termOf(left.text) == null) edits.push({ ref: `${C(at)}${L.termRow}`, text: left.text });
   }
   const oldDate = sh.cells.get(`${C(L.cur)}${L.yearRow}`);
-  if (oldDate?.formula) edits.push({ ref: `${C(at)}${L.yearRow}`, formula: oldDate.formula });
+  // 회사제시 날짜가 표 왼쪽 머리 칸을 가리키는 식(라이언로켓 「=B2」, 2026-12-18) — 그 칸은 열을 밀어도 그대로라 새 전기·회사제시가 같은 날이 되고
+  //   B2 는 작년 결산일로 남아 정산표가 FY2025 로 읽혔다. 새 전기는 작년 결산일 값, 머리 칸은 올해 기준일, 회사제시는 식을 다시 넣어 묵은 계산값을 지운다.
+  const headRef = oldDate?.formula && /^\$?([A-Z]{1,3})\$?(\d+)$/.exec(oldDate.formula.trim());
+  if (headRef && colNum(headRef[1]) < L.cur && Number(headRef[2]) < L.yearRow) {
+    edits.push({ ref: `${C(at)}${L.yearRow}`, num: o.prevEnd }, { ref: `${C(comp)}${L.yearRow}`, formula: oldDate!.formula! });
+    const target = sh.cells.get(`${headRef[1]}${headRef[2]}`);
+    if (!target?.formula && yearOfSerial(target?.num) != null) edits.push({ ref: `${headRef[1]}${headRef[2]}`, num: o.closing });
+  } else if (oldDate?.formula) edits.push({ ref: `${C(at)}${L.yearRow}`, formula: oldDate.formula });
   else edits.push({ ref: `${C(at)}${L.yearRow}`, num: o.prevEnd }, { ref: `${C(comp)}${L.yearRow}`, num: o.closing });
   for (let r = L.dateRow + 1; r <= L.last + 12; r++) {
     const old = sh.cells.get(`${C(L.cur)}${r}`);          // 원래 회사제시(끼우기 전 좌표)
@@ -919,6 +926,12 @@ export function refreshWtb(bytes: Uint8Array, o: WtbRollOptions, unzipFn: (b: Ui
     const C = colName(L.cur);
     const d = sh.cells.get(`${C}${L.yearRow}`);
     if (d && !d.formula && d.num != null) edits.push({ ref: `${C}${L.yearRow}`, num: closing });
+    // 회사제시 날짜가 왼쪽 머리 칸 식(라이언로켓 「=B2」)이면 그 칸을 기준일로, 회사제시는 식을 다시 넣어 묵은 계산값을 지운다.
+    const hr = d?.formula && /^\$?([A-Z]{1,3})\$?(\d+)$/.exec(d.formula.trim());
+    if (hr && colNum(hr[1]) < L.cur && Number(hr[2]) < L.yearRow) {
+      const t = sh.cells.get(`${hr[1]}${hr[2]}`);
+      if (!t?.formula && yearOfSerial(t?.num) != null) edits.push({ ref: `${hr[1]}${hr[2]}`, num: closing }, { ref: `${C}${L.yearRow}`, formula: d!.formula! });
+    }
     // 머리 A1~A3 의 기준일 글자(인코어 WBS A2 「2026-06-30」)가 옛 회사제시 날짜와 같으면 새 기준일로.
     if (d?.num != null) {
       const oldIso = isoOfSerial(d.num);
