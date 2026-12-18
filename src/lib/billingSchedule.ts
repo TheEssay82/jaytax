@@ -87,6 +87,10 @@ function billingAnchor(c: SalesContract): number | null {
   if (!bm || c.billingCycle !== '연') return start;
   const startMonth = (start % 12) + 1;            // 1~12
   const diff = (bm - startMonth + 12) % 12;       // 개시월부터 청구월까지 남은 개월
+  // 해지 등으로 종료일이 청구월보다 앞당겨졌으면 **종료월에 청구**한다 — 청구월이 기간 밖으로
+  // 밀리면 어느 달에도 청구되지 않는다(시파사: 기장 11/30 해지, 법인세 조정 청구월 12월, 2026-12-18).
+  const end = monthIndex(c.endDate);
+  if (end != null && end >= start && start + diff > end) return end;
   return start + diff;
 }
 

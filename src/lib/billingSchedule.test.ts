@@ -1,7 +1,7 @@
 // billingSchedule 엔진 유닛테스트. 실행: npx tsx --test src/lib/billingSchedule.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { monthlyRevenue, periodRevenue, monthlyTotals, monthIndex, indexToMonth, toNet, defaultWindow, type Basis } from './billingSchedule';
+import { monthlyRevenue, periodRevenue, monthlyTotals, monthIndex, indexToMonth, toNet, defaultWindow, billingItemsForMonth, billingAnchorMonth, type Basis } from './billingSchedule';
 import type { SalesContract, BillingCycle, Installment, Discount } from './salesContractApi';
 
 // 최소 계약 팩토리 — 테스트에 필요한 필드만 지정.
@@ -220,4 +220,18 @@ test('defaultWindow: 최이른 개시 ~ max(최종종료, 오늘), 경과분 상
   // 미래 종료가 있어도 경과분 캡이면 오늘까지
   const future = [mk({ billingCycle: '연', amount: 1, startDate: '2026-01', endDate: '2027-12' })];
   assert.deepEqual(defaultWindow(future, '2026-08', true), { from: '2026-01', to: '2026-08' });
+});
+
+// ── 종료일이 청구월보다 앞당겨진 연 1회 계약 ─────────────────
+test('해지로 종료일이 청구월보다 앞서면 종료월에 청구한다 — 시파사(11/30 해지, 청구월 12월)', () => {
+  const c = mk({ billingCycle: '연', amount: 4_000_000, startDate: '2026-07-01', endDate: '2026-11-30', billingMonth: 12 });
+  assert.equal(billingAnchorMonth(c), '2026-11');
+  assert.equal(billingItemsForMonth(c, '2026-11').length, 1);
+  assert.equal(billingItemsForMonth(c, '2026-12').length, 0);
+  assert.deepEqual(monthlyRevenue(c, 'billing', '2026-07', '2027-06').map((m) => m.month), ['2026-11']);
+});
+
+test('청구월이 기간 안이면 그대로 청구월이다', () => {
+  const c = mk({ billingCycle: '연', amount: 4_000_000, startDate: '2026-07-01', endDate: '2027-06-30', billingMonth: 3 });
+  assert.equal(billingAnchorMonth(c), '2027-03');
 });

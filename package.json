@@ -1,12 +1,13 @@
 {
   "name": "jaytax",
   "private": true,
-  "version": "3.154.0",
+  "version": "3.154.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build && vite build --config vite.collect.config.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
+    "wtb:regress": "tsx scripts/wtb-regress.ts",
     "test:types": "tsc -p tsconfig.test.json",
     "lint": "oxlint",
     "preview": "vite preview",
