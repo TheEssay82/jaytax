@@ -114,6 +114,21 @@ test('더존 「금액 | 집계금액」 두 칸에 0 이 적힌 재무상태표
   ]);
 });
 
+test('재무상태표 자본 — 음수로 적힌 전기오류수정손실은 차변 그대로, 「(순영업성과:손실)」 덧줄은 뺀다(백련·알엑스씨 2026-12-18)', async () => {
+  const { fsFromSheet } = await import('./wtbRoll');
+  const bs = new Map<string, { text?: string; num?: number }>([
+    ['A1', { text: '과목' }], ['B1', { text: '제 24(당)기' }], ['D1', { text: '제 23(전)기' }],
+    ['A2', { text: '자본' }],
+    ['A3', { text: '    Ⅴ. 이익잉여금' }], ['C3', { num: 5651316597 }],
+    ['A4', { text: '            전기오류수정손실' }], ['C4', { num: -112807260 }],
+    ['A5', { text: '            미처분이익잉여금' }], ['C5', { num: 5538509337 }],
+    ['A6', { text: '(순영업성과:손실)' }], ['C6', { num: 4666410928 }],
+    ['A7', { text: '            (부가세대급금)' }], ['C7', { num: 10 }],
+  ]);
+  assert.deepEqual(fsFromSheet({ name: '재무상태표', cells: bs } as unknown as SheetData, 'BS').map((x) => [x.name, x.bal]),
+    [['전기오류수정손실', -112807260], ['미처분이익잉여금', -5538509337], ['(부가세대급금)', -10]]);
+});
+
 test('검증표 칸 계산기 — 캐시 값 대신 수식대로(SUM·사칙연산·다른 시트·ROUND)', async () => {
   const { makeEval } = await import('./wtbCheck');
   const s = (name: string, c: [string, { num?: number; formula?: string }][]) => ({ name, cells: new Map(c) }) as unknown as SheetData;

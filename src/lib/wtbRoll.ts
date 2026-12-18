@@ -1581,7 +1581,8 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
     const raw = (sh.cells.get(`${colName(labelCol)}${r}`)?.text ?? '').replace(/\s+$/, '');
     const t = norm(raw);
     // 재무상태표 결손금 아래 「(당기순이익)」 덧줄은 뺀다. 손익계산서의 「당기순이익」 줄은 남긴다 — 순이익을 그 줄에서 읽는다(netIncomeOf).
-    if (!t || PAGE_HEAD.test(t) || /^\(당기순(이익|손실)\)$|^당기:|^전기:/.test(t) || (kind !== 'PL' && /^당기순이익$/.test(t))) continue;
+    // 알엑스씨 「(순영업성과:손실)」(2026-12-18 전 거래처 검사) — 결손금에 이미 들어 있는 덧줄. 괄호 안 계정(더그림 「(부가세대급금)」)은 남긴다.
+    if (!t || PAGE_HEAD.test(t) || /^\(당기순(이익|손실)\)$|^당기:|^전기:/.test(t) || (kind !== 'PL' && (/^당기순이익$/.test(t) || /^\([^)]*(순이익|순손실|순손익|성과)[^)]*\)$/.test(t)))) continue;
     const lead = /^\s*/.exec(raw)![0].length;
     const body = raw.trim();
     // 「① 당좌자산」(라이언로켓 더존) — 「(1) 당좌자산」과 같은 단.
@@ -1663,7 +1664,10 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
     const contraSales = kind === 'PL' && credit && !salesAdds && CONTRA_SALES.test(b);
     const sgn = (x: number | undefined) => (x == null ? undefined : isContra || contraSales ? -Math.abs(x) : x);
     const amt = sgn(amt0) ?? 0, prior = sgn(pr0);
-    const flip = kind === 'BS' ? section !== '자산' : kind === 'PL' ? credit : false;
+    // 자본의 「…손실·…차손」(전기오류수정손실·자기주식처분손실)은 차변 — 머리 금액에서 뺀다. 그대로 차변(+)으로 둔다.
+    //   백련(2026-12-18 전 거래처 검사): 「전기오류수정손실 −112,807,260」 — 음수로 적혀 이익잉여금을 늘렸는데 뒤집어 차대가 2배로 어긋났다.
+    const debitEq = kind === 'BS' && section === '자본' && !isContra && /(손실|차손)$/.test(b) && !/결손금$/.test(b);
+    const flip = kind === 'BS' ? section !== '자산' && !debitEq : kind === 'PL' ? credit : false;
     const group = stack.length ? stack[stack.length - 1].name : undefined;
     // 같은 이름 차감 계정(더존은 자산마다 「감가상각누계액」)은 바로 위 계정 이름을 붙여 가른다 — 「감가상각누계액-차량운반구」.
     //   이름이 같으면 사람이 고른 짝(새 줄 · 이 줄에 더하기)이 네 줄 모두에 걸려 한 줄에 몰린다(더그림 2026-09 −4,706,231,410).
