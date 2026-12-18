@@ -37,7 +37,8 @@ export function wtbFileName(eng: Engagement, phase: '중간' | '기말', today =
 
 const fmt = (n: number) => Math.round(n).toLocaleString('ko-KR');
 
-export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: Engagement; canWrite: boolean; mode?: '중간' | '기말' }) {
+/** onSaved — 이월정산표를 새로 남겼을 때(만들기·고친 파일 올리기). 정산표 관리 목록의 색을 바로 다시 읽게(휴식 2026-12-18). */
+export default function WtbRollCard({ eng, canWrite, mode = '중간', onSaved }: { eng: Engagement; canWrite: boolean; mode?: '중간' | '기말'; onSaved?: () => void }) {
   const end = mode === '기말';
   // 같은 해 반기 정산표에서 시작(인코어 FY26 — 전기 감사보고서가 없고 반기 보고서가 나감, 사용자 2026-11-28).
   //   열을 밀지 않고 기말 갱신처럼 회사제시만 바꾸되, 반기 A500 수정분개는 비운다(clearAdj). 파일 이름은 _중간_.
@@ -196,7 +197,7 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
           fy: eng.fy, periodEnd: closing, inspected: true, source: `${prior.name} + ${[...new Set(srcs.filter((s) => s.kind !== 'skip').map((s) => s.file))].join(', ')}`,
           unmatched: r.report.unmatched.length, notes: r.report.notes,
         });
-        setSaved((await listFiles(eng.id)).filter((f) => f.kind === '이월정산표' && !f.meta.void));
+        setSaved((await listFiles(eng.id)).filter((f) => f.kind === '이월정산표' && !f.meta.void)); onSaved?.();
       }
       // 이번에 고른 「이 줄에 더하기」·「넣지 않기」를 회사별로 저장(새 줄은 다음 해 정산표에 그 이름이 생기니 저장하지 않는다).
       if (canWrite) {
@@ -250,7 +251,7 @@ export default function WtbRollCard({ eng, canWrite, mode = '중간' }: { eng: E
       await uploadFile(eng.id, '이월정산표', { name, bytes }, {
         fy: eng.fy, periodEnd, inspected: true, uploaded: true, source: `고친 파일 올림 — ${file.name}`, notes: gaps,
       });
-      setSaved((await listFiles(eng.id)).filter((f) => f.kind === '이월정산표' && !f.meta.void));
+      setSaved((await listFiles(eng.id)).filter((f) => f.kind === '이월정산표' && !f.meta.void)); onSaved?.();
       setMsg(`「${name}」을 올렸습니다 — 이제 정산표 관리에서 이 파일이 ${mode} 정산표로 나옵니다.` + (gaps.length ? ` 보고서 시트 검사에서 ${gaps.length}건이 걸렸습니다(위 확인 창 내용).` : ' 보고서 시트 검사도 깨끗합니다.'));
     } catch (e) { setErr(`올리지 못했습니다: ${e instanceof Error ? e.message : ''}`); } finally { setBusy(''); }
   }

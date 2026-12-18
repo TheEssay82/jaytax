@@ -179,7 +179,7 @@ export default function WtbTab({ onNavigate }: { onNavigate?: (tab: string) => v
               );
             })}
           </div>
-          <WtbRollCard key={`${picked.id}:${mode}`} eng={picked} canWrite={canWrite} mode={mode} />
+          <WtbRollCard key={`${picked.id}:${mode}`} eng={picked} canWrite={canWrite} mode={mode} onSaved={() => void refreshOuts()} />
           <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--fs-2)', color: 'var(--ink-2)' }}>
             <span>{mode === '중간' ? '다음 — 이 정산표로 주석 껍데기를 만들려면' : '다음 — 갱신한 정산표의 주석을 채우고 검증하려면'}</span>
             <button className="btn-sm btn-sm-navy" onClick={() => go('dsd')}>📗 주석·DSD 관리로 ›</button>
