@@ -24,13 +24,16 @@ import {
 } from '../../lib/invoiceRequestApi';
 import { listInvoiceStaff, type InvoiceStaffShare } from '../../lib/invoiceStaffApi';
 import {
-  listDrafts, openDrafts, addDrafts, updateDraft, deleteDrafts, clearDrafts,
+  listDrafts, openDrafts, addDrafts, updateDraft, deleteDrafts, clearDrafts, contractCycles,
   candidateFromDraft, draftFromCandidate, reconcileDrafts, listDraftLog, changeSummary,
   type InvoiceDraft, type ReconcileRow, type DraftLog,
 } from '../../lib/invoiceDraftApi';
 import { Grid, GridExport, useGrid, type GridCol } from './grid';
 import { ColumnSettings } from '../clients/tableKit';
 import { CorrectionModal } from './CorrectionModal';
+import { AdhocInvoiceModal } from './AdhocInvoiceModal';
+import { canAdhocRequest } from '../../lib/invoiceRoles';
+import { isCopyableToNextMonth } from '../../lib/invoiceCandidates';
 import { WorkflowManual } from './WorkflowManual';
 import { VIEW_KEYS } from '../../lib/tableViewApi';
 import { StaffShareEditor, shareLabel } from './StaffShareEditor';
@@ -210,6 +213,11 @@ export default function InvoiceRequestTab() {
   // 발행완료·최종확인은 김민섭이 원칙. 부재 시 기장팀장·최고관리자도 누를 수 있고, 누른 사람이 기록된다.
   const isApprover = canWrite && (profileName === FINAL_APPROVER || role === 'team_lead' || role === 'superuser');
   const isChecker = canWrite && (CHECKERS as readonly string[]).includes(profileName);
+  // 건별 발행요청 — 발행 담당·팀장·최고관리자에 송현주·김동주(2026-12-18).
+  const canAdhoc = canAdhocRequest(profileName, role, canWrite);
+  const [adhoc, setAdhoc] = useState(false);
+  /** 전월 요청의 계약 주기 — 「월」만 복사·비교한다. */
+  const [prevCycles, setPrevCycles] = useState<Map<string, string>>(new Map());
 
   const [ym, setYm] = useState(thisMonth);
   const [entities, setEntities] = useState<BizEntityFull[]>([]);
@@ -258,6 +266,7 @@ export default function InvoiceRequestTab() {
         listDraftLog(ym, 'taxteam'),
       ]);
       setCands(c); setDrafts(d); setReqs(r); setPrev(p); setMonth(mst); setLogs(lg);
+      setPrevCycles(await contractCycles(p.map((x) => x.contractId ?? '')));
       setShares(await listInvoiceStaff(r.map((x) => x.id)));
       if (!staffOpts.length) setStaffOpts((await listInternalStaff()).map((x) => x.name));
       setPick(new Set()); setPickReq(new Set());
@@ -316,7 +325,10 @@ export default function InvoiceRequestTab() {
    */
   const diff = useMemo(() => {
     const prevBy = new Map<string, InvoiceRequest>();
-    for (const r of prev) if (r.status !== '취소' && r.contractId) prevBy.set(r.contractId, r);
+    // 일회성(세무조정·건별·분기)은 다음 달로 넘기지 않으니 「없어짐」으로 세지 않는다.
+    for (const r of prev) {
+      if (r.status !== '취소' && r.contractId && isCopyableToNextMonth(prevCycles.get(r.contractId))) prevBy.set(r.contractId, r);
+    }
     const nowIds = new Set<string>();
     const mark = new Map<string, { kind: '신규' | '변동'; prevAmount: number }>();
     // 요약 옆에서 바로 펼쳐 볼 상세 — 어느 거래처가 어떻게 달라졌는지.
@@ -340,7 +352,7 @@ export default function InvoiceRequestTab() {
     for (const d of dropped) rows.push({ kind: '없어짐', company: d.companyName, place: d.placeName, prev: d.supplyAmount, now: 0 });
     rows.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.company.localeCompare(b.company, 'ko'));
     return { mark, dropped, rows };
-  }, [prev, drafts, reqs]);
+  }, [prev, drafts, reqs, prevCycles]);
 
   const checkedNames = new Set((month?.checks ?? []).map((c) => c.name));
   const allChecked = CHECKERS.every((n) => checkedNames.has(n));
@@ -353,13 +365,16 @@ export default function InvoiceRequestTab() {
    */
   async function doOpenMonth() {
     const pm = prevMonthOf(ym);
-    const base = prev.filter((r) => r.status !== '취소').length;
+    const live = prev.filter((r) => r.status !== '취소');
+    const base = live.filter((r) => isCopyableToNextMonth(prevCycles.get(r.contractId ?? ''))).length;
+    const skip = live.length - base;
     // 전월 복사로는 안 따라오는 연 1회(세무조정)·미청구 건 — openDrafts 가 계약에서 더한다.
-    const prevKeys = new Set(prev.filter((r) => r.status !== '취소').map((r) => `${r.contractId ?? ''}|${r.installmentId ?? ''}`));
-    const extra = base ? cands.filter((c) => c.billingCycle !== '월' && !prevKeys.has(`${c.contractId}|${c.installmentId ?? ''}`)).length : 0;
+    const prevKeys = new Set(live.map((r) => `${r.contractId ?? ''}|${r.installmentId ?? ''}`));
+    const extra = live.length ? cands.filter((c) => c.billingCycle !== '월' && !prevKeys.has(`${c.contractId}|${c.installmentId ?? ''}`)).length : 0;
     if (!confirm(`${ym} 을 엽니다.
 
-· ${base ? `전월(${pm}) 세금계산서 ${base}건을 그대로 복사해` : `전월(${pm})이 비어 있어 매출계약 ${cands.length}건으로`} 청구예정을 만듭니다${extra ? `
+· ${live.length ? `전월(${pm}) 세금계산서 중 매달 나가는 「월」 계약 ${base}건을 그대로 복사해` : `전월(${pm})이 비어 있어 매출계약 ${cands.length}건으로`} 청구예정을 만듭니다${skip ? `
+· 전월의 세무조정·건별·분기·수정발행 ${skip}건은 복사하지 않습니다` : ''}${extra ? `
 · 전월에 없는 연 1회(세무조정)·미청구 계약 ${extra}건을 매출계약에서 더합니다` : ''}
 · 알림은 아직 보내지 않습니다 — 먼저 훑어보고, 급한 건은 골라 선발행할 수 있습니다
 · 준비가 되면 「📣 확인요청 보내기」로 ${CHECKERS.join('·')} 에게 알립니다
@@ -368,9 +383,9 @@ export default function InvoiceRequestTab() {
     setBusy(true);
     try {
       await openMonth(ym);
-      const { created, from } = await openDrafts(ym, pm, cands, 'taxteam');
+      const { created, from, skipped } = await openDrafts(ym, pm, cands, 'taxteam');
       await load();
-      flash(`✓ ${ym} 전개 완료 — ${from} ${created}건 (알림은 아직 안 보냄)`);
+      flash(`✓ ${ym} 전개 완료 — ${from} ${created}건${skipped ? ` · 일회성 ${skipped}건 제외` : ''} (알림은 아직 안 보냄)`);
     } catch (e) { alert('전개 실패: ' + (e instanceof Error ? e.message : e)); }
     finally { setBusy(false); }
   }
@@ -681,6 +696,12 @@ ${noContract ? `
           청구예정 {drafts.length} · 요청 {stat.요청.length} · 발행완료 {stat.발행완료.length}
           {stat.취소.length > 0 && ` · 취소 ${stat.취소.length}`}
         </span>
+        {canAdhoc && (
+          <button className="btn-p" onClick={() => setAdhoc(true)}
+            title="월 마감과 따로 바로 끊는 건 — 세무조정·분기·반기·건 계약, 청구월을 놓친 미청구. 당월 전개 없이 발행요청으로 바로 등록합니다.">
+            🧾 건별 발행요청
+          </button>
+        )}
         <button className="btn-sm" onClick={() => setManual(true)}
           title="내 자리에서 무엇을 언제 하는지 — 김민섭·담당직원·회계사별로">📖 업무 매뉴얼</button>
         {msg && <span style={{ marginLeft: 'auto', fontSize: 'var(--fs-2)', color: 'var(--good)' }}>{msg}</span>}
@@ -1009,6 +1030,11 @@ ${noContract ? `
             setAll: (keys) => setPickReq(new Set(keys ?? [])),
           } : undefined} />
       </div>
+      {adhoc && (
+        <AdhocInvoiceModal entities={entities}
+          onClose={() => setAdhoc(false)}
+          onSaved={(m) => { setAdhoc(false); flash(m); void load(); }} />
+      )}
       {recon && (
         <ReconcileModal rows={reconRows} ym={ym} busy={busy}
           canWrite={canWrite} me={amStaff ? profileName : ''} isMine={isMine}

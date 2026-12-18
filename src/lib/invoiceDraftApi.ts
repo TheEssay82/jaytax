@@ -9,6 +9,7 @@
 import { supabase } from './supabase';
 import { listInvoiceRequests, listInvoiceCandidates, erpAccountOf, type InvoiceCandidate } from './invoiceRequestApi';
 import { listBizEntities } from './bizRegistryApi';
+import { isCopyableToNextMonth } from './invoiceCandidates';
 
 export interface InvoiceDraft {
   id: string;
@@ -113,14 +114,18 @@ export function candidateFromDraft(d: InvoiceDraft): InvoiceCandidate {
  */
 export async function openDrafts(
   ym: string, prevYm: string, fallback: InvoiceCandidate[], team = 'taxteam',
-): Promise<{ created: number; from: '전월복사' | '계약전개' }> {
+): Promise<{ created: number; from: '전월복사' | '계약전개'; skipped: number }> {
   const cur = await listDrafts(ym, team);
-  if (cur.length) return { created: 0, from: '전월복사' };
+  if (cur.length) return { created: 0, from: '전월복사', skipped: 0 };
 
-  const prev = (await listInvoiceRequests(prevYm, team)).filter((r) => r.status !== '취소');
+  const prevAll = (await listInvoiceRequests(prevYm, team)).filter((r) => r.status !== '취소');
+  // 매달 나가는 「월」 계약 줄만 복사한다 — 세무조정·건별·분기·수정발행 줄은 다음 달로 넘기지 않는다.
+  const cycles = await contractCycles(prevAll.map((r) => r.contractId ?? ''));
+  const prev = prevAll.filter((r) => isCopyableToNextMonth(cycles.get(r.contractId ?? '')));
+  const skipped = prevAll.length - prev.length;
   let rows: DraftInput[];
   let from: '전월복사' | '계약전개';
-  if (prev.length) {
+  if (prevAll.length) {
     from = '전월복사';
     rows = prev.map((r) => ({
       entityId: r.entityId, placeId: r.placeId, contractId: r.contractId, installmentId: r.installmentId,
@@ -142,10 +147,23 @@ export async function openDrafts(
     from = '계약전개';
     rows = fallback.map((c) => draftFromCandidate(c, 0, '계약추가'));
   }
-  if (!rows.length) return { created: 0, from };
+  if (!rows.length) return { created: 0, from, skipped };
   const { error } = await supabase.from('biz_invoice_draft').insert(rows.map((d) => toRow(ym, team, d)));
   if (error) throw new Error(error.message);
-  return { created: rows.length, from };
+  return { created: rows.length, from, skipped };
+}
+
+/** 계약 id → 청구주기. 전월 복사 범위를 가리고, 화면의 「전월 대비 없어짐」에서 일회성 건을 빼는 데 쓴다. */
+export async function contractCycles(ids: string[]): Promise<Map<string, string>> {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  const out = new Map<string, string>();
+  for (let i = 0; i < uniq.length; i += 100) {
+    const { data, error } = await supabase.from('biz_sales_contract')
+      .select('id, billing_cycle').in('id', uniq.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+    for (const r of (data as { id: string; billing_cycle: string }[]) ?? []) out.set(r.id, r.billing_cycle);
+  }
+  return out;
 }
 
 export async function addDrafts(ym: string, rows: DraftInput[], team = 'taxteam'): Promise<number> {

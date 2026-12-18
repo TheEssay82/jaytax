@@ -7,6 +7,17 @@
 export const CHECKERS = ['김민섭', '김동주', '정남지'] as const;
 /** 최종확인·발행완료를 누를 수 있는 사람. 김민섭이 원칙이고 부재 시 팀장·최고관리자. */
 export const FINAL_APPROVER = '김민섭';
+/**
+ * 기장팀 **건별 발행요청**(월 마감과 따로 바로 끊는 건)을 올릴 수 있는 사람 — 발행 담당(김민섭)·팀장·최고관리자에
+ * 더해 이 사람들(2026-12-18 지시). 월 청구예정의 발행요청 등록 권한은 그대로다.
+ */
+export const ADHOC_REQUESTERS = ['송현주', '김동주'] as const;
+export function canAdhocRequest(profileName: string, role: string, canWrite: boolean): boolean {
+  if (!canWrite) return false;
+  return profileName === FINAL_APPROVER || role === 'team_lead' || role === 'superuser'
+    || (ADHOC_REQUESTERS as readonly string[]).includes(profileName);
+}
+
 /** taxteam 작성일(발행기준일)은 매월 24일 고정. */
 export const ISSUE_DAY = 24;
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  candidateKey, takenKeys, isCandidate, pickDocEmail, pickPlace, erpAccountOf, isMissedAnnual,
+  candidateKey, takenKeys, isCandidate, pickDocEmail, pickPlace, erpAccountOf, isMissedAnnual, isOpenOneOff, isCopyableToNextMonth,
 } from './invoiceCandidates.ts';
 
 const req = (status: string, contractId: string, installmentId: string | null) =>
@@ -167,4 +167,27 @@ test('월·분기·건, 분할 계약은 보지 않는다', () => {
     assert.equal(isMissedAnnual({ ...annual, cycle }), false, cycle);
   }
   assert.equal(isMissedAnnual({ ...annual, hasInstallments: true }), false);
+});
+
+// ── 건별 · 전월 복사 범위 ───────────────────────────────────
+const oneOff = { cycle: '건', hasInstallments: false, startMonth: '2026-12', ym: '2026-12', billed: false };
+
+test('개시월이 온 미청구 「건」 계약은 건별 발행 후보다', () => {
+  assert.equal(isOpenOneOff(oneOff), true);
+  assert.equal(isOpenOneOff({ ...oneOff, startMonth: '2026-08' }), true);   // 지난 달 시작분도 남는다
+});
+
+test('이미 청구했거나, 아직 시작 전이거나, 청구 시스템 이전 계약은 아니다', () => {
+  assert.equal(isOpenOneOff({ ...oneOff, billed: true }), false);
+  assert.equal(isOpenOneOff({ ...oneOff, startMonth: '2027-01' }), false);
+  assert.equal(isOpenOneOff({ ...oneOff, startMonth: '2026-03' }), false);
+  assert.equal(isOpenOneOff({ ...oneOff, cycle: '연' }), false);
+  assert.equal(isOpenOneOff({ ...oneOff, hasInstallments: true }), false);
+});
+
+test('전월 복사는 「월」 계약만 — 세무조정·건별·분기·계약 없는 수정발행 줄은 다음 달로 넘기지 않는다', () => {
+  assert.equal(isCopyableToNextMonth('월'), true);
+  for (const c of ['연', '건', '분기', '반기', '발생시', null, undefined]) {
+    assert.equal(isCopyableToNextMonth(c), false, String(c));
+  }
 });

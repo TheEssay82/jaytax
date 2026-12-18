@@ -56,6 +56,31 @@ export function isMissedAnnual(o: {
   return o.anchor < o.ym;
 }
 
+/**
+ * 아직 청구되지 않은 **「건」 계약**(한 번 하고 끝나는 일)인가 — 건별 발행요청 창에만 쓴다.
+ * 월 청구예정에는 넣지 않는다(이미 수기로 끊은 건이 되살아나 이중발행이 될 수 있어서).
+ * 개시월이 왔고, 청구 시스템 이후 계약이고, 그 계약으로 낸 발행요청이 (취소 빼고) 없어야 한다.
+ */
+export function isOpenOneOff(o: {
+  cycle: string; hasInstallments: boolean; startMonth: string | null; ym: string; billed: boolean; since?: string;
+}): boolean {
+  if (o.cycle !== '건' || o.hasInstallments || !o.startMonth || o.billed) return false;
+  if (o.startMonth < (o.since ?? BILLING_SINCE)) return false;
+  return o.startMonth <= o.ym;
+}
+
+/**
+ * 전월 발행요청을 이번 달 청구예정으로 **복사할** 줄인가 — 매달 나가는 「월」 계약만.
+ *
+ * 예전에는 전월 것을 가리지 않고 다 복사해, 세무조정·건별·분기·수정발행 줄이 다음 달에
+ * 또 올라와 담당자가 매번 지웠다(2026-07·10월 실제 사례). 놓치면 이중발행이다.
+ * 그달에 청구할 연·분기·반기·미청구 계약은 계약에서 따로 들어온다(openDrafts).
+ * 계약이 연결 안 된 줄(수정발행 등)은 주기를 알 수 없으니 복사하지 않는다.
+ */
+export function isCopyableToNextMonth(cycle: string | null | undefined): boolean {
+  return cycle === '월';
+}
+
 export interface ContactLike {
   placeId: string | null;
   email: string;

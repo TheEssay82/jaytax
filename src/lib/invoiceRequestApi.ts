@@ -4,9 +4,9 @@
 // 금액은 요청 시점 스냅샷으로 굳힌다 — 계약이 나중에 바뀌어도 이미 나간 요청·발행 이력은 그대로여야 한다.
 import { supabase, assertWrote } from './supabase';
 import {
-  candidateKey, isCandidate, pickDocEmail, pickPlace, takenKeys, erpAccountOf, isMissedAnnual,
+  candidateKey, isCandidate, pickDocEmail, pickPlace, takenKeys, erpAccountOf, isMissedAnnual, isOpenOneOff,
 } from './invoiceCandidates';
-import { billingItemsForMonth, billingAnchorMonth } from './billingSchedule';
+import { billingItemsForMonth, billingAnchorMonth, toNet } from './billingSchedule';
 import { listSalesContracts, type SalesContract } from './salesContractApi';
 import { corpDisplayName, type BizEntityFull } from './bizRegistryApi';
 import { listBizContacts, type BizContact } from './bizContactApi';
@@ -189,6 +189,8 @@ export interface InvoiceCandidate {
  */
 export async function listInvoiceCandidates(
   ym: string, entities: BizEntityFull[], team?: string,
+  /** 건별 발행요청 창 — 아직 청구 안 된 「건」 계약도 넣는다. 월 청구예정에는 넣지 않는다. */
+  opt: { includeOneOff?: boolean } = {},
 ): Promise<InvoiceCandidate[]> {
   const [contracts, existing, contacts] = await Promise.all([
     listSalesContracts(), listInvoiceRequests(ym), listBizContacts(),
@@ -200,7 +202,8 @@ export async function listInvoiceCandidates(
   const taken = takenKeys(existing);
   const entMap = new Map(entities.map((e) => [e.id, e]));
   const billed = await billedContractIds(
-    contracts.filter((c) => (!team || c.team === team) && c.billingCycle === '연').map((c) => c.id),
+    contracts.filter((c) => (!team || c.team === team)
+      && (c.billingCycle === '연' || (opt.includeOneOff && c.billingCycle === '건'))).map((c) => c.id),
   );
 
   const out: InvoiceCandidate[] = [];
@@ -214,6 +217,13 @@ export async function listInvoiceCandidates(
       anchor, ym, billed: billed.has(c.id),
     });
     if (missed && anchor) items = billingItemsForMonth(c, anchor);
+    if (!items.length && opt.includeOneOff && isOpenOneOff({
+      cycle: c.billingCycle, hasInstallments: c.installments.length > 0,
+      startMonth: c.startDate ? c.startDate.slice(0, 7) : null, ym, billed: billed.has(c.id),
+    })) {
+      const v = toNet(c.amount);
+      if (v > 0) items = [{ installmentId: null, label: '', net: v }];
+    }
     if (!items.length) continue;
     const e = entMap.get(c.entityId);
     const place = pickPlace(e?.places ?? [], c.placeId);
