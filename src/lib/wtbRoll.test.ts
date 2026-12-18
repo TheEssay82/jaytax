@@ -205,6 +205,13 @@ test('보고서 검사 — 왼쪽 SUMIF 줄에 금액이 있는데 오른쪽 공
   assert.match(out[0], /^Dart_BS: 왼쪽 표에는 금액이 있는데 오른쪽 공시 표에 줄이 없습니다 — 상품\(C4\) 9\./);
   dart.push(['I4', c('상품')], ['J4', c(undefined, undefined, 'C4')]);
   assert.deepEqual(reportKeyGaps([book[0], { name: 'Dart_BS', cells: new Map(dart) }] as unknown as SheetData[]), []);
+  // 오른쪽이 공시 표가 아니라 한두 줄만 집는 검산 칸이면 알리지 않는다(라이언로켓 보고서BS 「=B54-D54」, 2026-12-18).
+  wbs.push(['A12', c('비품')], ['C12', c('비품')], ['O12', c(undefined, 4)], ['R12', c(undefined, 4, 'O12+P12-Q12')]);
+  const memo: [string, ReturnType<typeof c>][] = [
+    ['A3', c('현금및현금성자산')], ['C3', sumif(3, 'R')], ['A4', c('상품')], ['C4', sumif(4, 'R')], ['A5', c('비품')], ['C5', sumif(5, 'R')],
+    ['I3', c(undefined, undefined, 'C3-E3')],
+  ];
+  assert.deepEqual(reportKeyGaps([{ name: 'WBS', cells: new Map(wbs) }, { name: '보고서BS', cells: new Map(memo) }] as unknown as SheetData[]), []);
 });
 
 test('더존 재무상태표(더그림 2026-09) — 같은 이름 감가상각누계액은 위 자산 이름을 달고, 자산 쪽 퇴직연금운용자산은 차감이 아니며, 금액 있는 줄은 머리가 아니다', async () => {

@@ -1284,10 +1284,15 @@ function rightBlockGaps(rep: SheetData, sh: SheetData, L: TableLayout): string |
     const k = norm(sh.cells.get(`${colName(L.fsli!)}${row}`)?.text ?? '');
     if (v && k) amt.set(k, (amt.get(k) ?? 0) + v);
   }
+  const valOf = (s: { key: string; neg: boolean }) => (amt.get(s.key) ?? 0) * (s.neg ? -1 : 1);
+  // 오른쪽이 정말 공시 표인지 — 금액 있는 SUMIF 줄 가운데 절반 이상을 가리켜야 한다. 몇 줄만 집는 검산 칸
+  //   (라이언로켓 보고서BS 「=B54-D54」·「=B54/1000」·「=B39」, 2026-12-18)을 공시 표로 읽어 헛경고를 냈다.
+  const live = sumifs.filter((s) => s.col === curCol && Math.round(valOf(s)) !== 0);
+  if (live.filter((s) => picked.has(`${s.row}`)).length * 2 < live.length) return null;
   const miss: string[] = [];
   for (const s of sumifs) {
     if (s.col !== curCol || picked.has(`${s.row}`)) continue;
-    const v = (amt.get(s.key) ?? 0) * (s.neg ? -1 : 1);
+    const v = valOf(s);
     if (Math.round(v) === 0) continue;
     const name = (rep.cells.get(`B${s.row}`)?.text ?? rep.cells.get(`A${s.row}`)?.text ?? s.key).trim();
     miss.push(`${name}(${colName(s.col)}${s.row}) ${Math.round(v).toLocaleString('ko-KR')}`);
