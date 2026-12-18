@@ -347,7 +347,8 @@ export default function InvoiceRequestTab() {
   const iChecked = checkedNames.has(profileName);
 
   /**
-   * 당월 전개 — **전월 세금계산서를 그대로 복사**해 청구예정 초안을 만들고 확인 알림을 보낸다.
+   * 당월 전개 — **전월 세금계산서를 그대로 복사**해 청구예정 초안을 만든다. **알림은 보내지 않는다**:
+   * 먼저 훑어보고, 급한 건은 골라 선발행하고, 준비가 되면 「확인요청 보내기」를 따로 누른다(v3.155.0).
    * 엑셀에서 전월 열을 복사해 붙이던 그 일이다. 전월이 비어 있으면(첫 달) 매출계약에서 채운다.
    */
   async function doOpenMonth() {
@@ -360,19 +361,30 @@ export default function InvoiceRequestTab() {
 
 · ${base ? `전월(${pm}) 세금계산서 ${base}건을 그대로 복사해` : `전월(${pm})이 비어 있어 매출계약 ${cands.length}건으로`} 청구예정을 만듭니다${extra ? `
 · 전월에 없는 연 1회(세무조정)·미청구 계약 ${extra}건을 매출계약에서 더합니다` : ''}
-· ${CHECKERS.join('·')} 에게 확인 요청 알림을 보냅니다
-
-담당자가 청구예정을 고치고 확인하면, 그 뒤에 발행요청으로 등록합니다.
+· 알림은 아직 보내지 않습니다 — 먼저 훑어보고, 급한 건은 골라 선발행할 수 있습니다
+· 준비가 되면 「📣 확인요청 보내기」로 ${CHECKERS.join('·')} 에게 알립니다
 
 진행할까요?`)) return;
     setBusy(true);
     try {
       await openMonth(ym);
       const { created, from } = await openDrafts(ym, pm, cands, 'taxteam');
-      const sent = await notifyCheckers(ym);
       await load();
-      flash(`✓ ${ym} 전개 완료 — ${from} ${created}건 · 알림 ${sent}명`);
+      flash(`✓ ${ym} 전개 완료 — ${from} ${created}건 (알림은 아직 안 보냄)`);
     } catch (e) { alert('전개 실패: ' + (e instanceof Error ? e.message : e)); }
+    finally { setBusy(false); }
+  }
+  /** 확인요청 — 담당자 3인에게 알림. 전개와 떼어 따로 누른다. */
+  async function doNotify() {
+    const again = !!month?.checkRequestedAt;
+    if (!confirm(again
+      ? `${ym} 확인요청을 ${CHECKERS.join('·')} 에게 **다시** 보냅니다. 진행할까요?`
+      : `${ym} 청구예정(${drafts.length}건)으로 ${CHECKERS.join('·')} 에게 확인요청 알림을 보냅니다.
+
+보낸 뒤에는 담당자가 고치고 확인을 누릅니다. 진행할까요?`)) return;
+    setBusy(true);
+    try { const n = await notifyCheckers(ym); await load(); flash(`✓ 확인요청 알림 ${n}명`); }
+    catch (e) { alert('알림 실패: ' + (e instanceof Error ? e.message : e)); }
     finally { setBusy(false); }
   }
   /** 이 달을 되돌린다 — 잘못 열었거나 시험 삼아 연 달을 치운다. */
@@ -432,9 +444,15 @@ export default function InvoiceRequestTab() {
   /** 초안을 발행요청으로 옮긴다 — 옮긴 초안은 지운다(같은 건이 두 곳에 있으면 안 된다). */
   async function doRequest() {
     if (!picked.length) return;
+    // 확인요청 전에 골라 등록하는 것은 **선발행**이다 — 급한 건만 먼저 끊는 경우.
+    const early = !month?.checkRequestedAt;
+    if (early && !confirm(`아직 담당자 확인요청을 보내기 전입니다.
+
+선택한 ${picked.length}건만 먼저 발행요청으로 등록합니다(선발행). 나머지는 청구예정에 남아
+확인요청 뒤 평소대로 진행합니다. 계속할까요?`)) return;
     // 담당자 확인을 보고 등록하는 것이 3단계다 — 아직 안 본 사람이 있으면 짚어 준다.
     const notYet = CHECKERS.filter((n) => !checkedNames.has(n));
-    if (notYet.length && !confirm(`아직 확인하지 않은 담당자가 있습니다.
+    if (!early && notYet.length && !confirm(`아직 확인하지 않은 담당자가 있습니다.
 (${notYet.join('·')})
 
 담당자 확인을 받고 등록하는 것이 원래 순서입니다. 그래도 등록할까요?`)) return;
@@ -684,7 +702,7 @@ ${noContract ? `
               )}
               {canWrite && (
                 <button className="btn-p" disabled={busy} onClick={() => void doOpenMonth()}>
-                  📂 당월 전개 + 확인요청
+                  📂 당월 전개 (알림 없음)
                 </button>
               )}
               {isApprover && reqs.length > 0 && (
@@ -699,6 +717,28 @@ ${noContract ? `
               <span style={{ color: 'var(--ink-2)' }}>
                 전개 {month.openedAt?.slice(0, 10)}{month.openedBy && ` · ${month.openedBy}`} · 작성일 {issueDateOf(ym)}
               </span>
+              {month.checkRequestedAt ? (
+                <span style={{ color: 'var(--ink-2)' }}
+                  title={`${kstDateTime(month.checkRequestedAt)}${month.checkRequestedBy ? ` · ${month.checkRequestedBy}` : ''}`}>
+                  · 확인요청 {month.checkRequestedAt.slice(5, 10)}
+                  {canWrite && (
+                    <button className="btn-sm" style={{ marginLeft: 4 }} disabled={busy} onClick={() => void doNotify()}
+                      title="담당자에게 확인요청 알림을 다시 보냅니다">다시 보내기</button>
+                  )}
+                </span>
+              ) : (
+                <>
+                  <span style={{ padding: '1px 7px', borderRadius: 9, fontSize: 'var(--fs-1)', fontWeight: 700, background: '#EDE9FE', color: '#5B21B6', border: '1px solid #C4B5FD' }}
+                    title="전개만 해 둔 상태입니다 — 담당자에게 아직 알리지 않았습니다. 훑어보고, 급한 건은 골라 발행요청(선발행)할 수 있습니다.">
+                    확인요청 전
+                  </span>
+                  {canWrite && (
+                    <button className="btn-p" disabled={busy} onClick={() => void doNotify()}>
+                      📣 확인요청 보내기
+                    </button>
+                  )}
+                </>
+              )}
               <span style={{ display: 'flex', gap: 4, alignItems: 'center', marginLeft: 4 }}>
                 {CHECKERS.map((n) => {
                   const c = month.checks.find((x) => x.name === n);

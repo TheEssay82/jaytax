@@ -20,6 +20,9 @@ export interface MonthState {
   opened: boolean;
   openedAt: string | null;
   openedBy: string;                 // 이름
+  /** 담당자 확인요청을 보낸 때. null = 전개만 하고 아직 요청 전(조용히 훑어보거나 선발행하는 단계). */
+  checkRequestedAt: string | null;
+  checkRequestedBy: string;         // 이름
   finalConfirmedAt: string | null;
   finalConfirmedBy: string;         // 이름
   checks: MonthCheck[];
@@ -44,12 +47,14 @@ export async function getMonthState(ym: string): Promise<MonthState> {
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const row = m.data as any | null;
   const checks = (c.data as any[]) ?? [];
-  const names = await nameMap([row?.opened_by, row?.final_confirmed_by, ...checks.map((x) => x.user_id)]);
+  const names = await nameMap([row?.opened_by, row?.check_requested_by, row?.final_confirmed_by, ...checks.map((x) => x.user_id)]);
   return {
     ym,
     opened: !!row,
     openedAt: row?.opened_at ?? null,
     openedBy: names.get(row?.opened_by) ?? '',
+    checkRequestedAt: row?.check_requested_at ?? null,
+    checkRequestedBy: names.get(row?.check_requested_by) ?? '',
     finalConfirmedAt: row?.final_confirmed_at ?? null,
     finalConfirmedBy: names.get(row?.final_confirmed_by) ?? '',
     checks: checks.map((x) => ({
@@ -104,7 +109,10 @@ export async function resetMonth(ym: string, team: string): Promise<{ deleted: n
   return { deleted: ids.length };
 }
 
-/** 담당자 3인에게 확인 요청 알림. 반환 = 보낸 사람 수(자기 자신은 제외된다). */
+/**
+ * 담당자 3인에게 확인 요청 알림. 반환 = 보낸 사람 수.
+ * **전개와 따로 누른다**(v3.155.0) — 보낸 때·보낸 사람은 함수가 biz_invoice_month 에 남긴다(0241).
+ */
 export async function notifyCheckers(ym: string): Promise<number> {
   const { data, error } = await supabase.rpc('biz_invoice_notify_check', { p_ym: ym });
   if (error) throw new Error(error.message);
