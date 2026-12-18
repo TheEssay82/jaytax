@@ -94,6 +94,26 @@ test('더존 재무상태표 — 양수로 적힌 평가충당금·손상차손�
   ]);
 });
 
+test('더존 「금액 | 집계금액」 두 칸에 0 이 적힌 재무상태표 — 0 이 아닌 칸을 읽는다(라이언로켓 2026-12-18)', async () => {
+  const { fsFromSheet } = await import('./wtbRoll');
+  const row = (r: number, t: string, b: number, c: number, d: number, e: number): [string, { text?: string; num?: number }][] =>
+    [[`A${r}`, { text: t }], [`B${r}`, { num: b }], [`C${r}`, { num: c }], [`D${r}`, { num: d }], [`E${r}`, { num: e }]];
+  const bs = new Map<string, { text?: string; num?: number }>([
+    ['A1', { text: '과    목' }], ['B1', { text: '제 8(당)기 2026년1월1일 ~ 2026년11월30일' }], ['D1', { text: '제 7(전)기 2025년1월1일 ~ 2025년12월31일' }],
+    ['A2', { text: '과    목' }], ['B2', { text: '금액' }], ['C2', { text: '당기집계금액' }], ['D2', { text: '금액' }], ['E2', { text: '전기집계금액' }],
+    ...row(3, '자산', 0, 0, 0, 0), ...row(4, '  Ⅰ.유동자산', 0, 100, 0, 90), ...row(5, '    ① 당좌자산', 0, 100, 0, 90),
+    ...row(6, '      보통예금', 0, 60, 0, 50), ...row(7, '      외상매출금', 50, 0, 45, 0), ...row(8, '      대손충당금', 10, 40, 5, 40),
+    ...row(9, '  Ⅱ.비유동자산', 0, 30, 0, 40), ...row(10, '      기계장치', 30, 0, 40, 0), ...row(11, '      국고보조금(기계장치)', 0, 0, 2, 0), ...row(12, '      감가상각누계액', 0, 30, 10, 28),
+    ...row(13, '자산총계', 0, 130, 0, 130), ...row(14, '부채', 0, 0, 0, 0), ...row(15, '      미지급금', 0, 130, 0, 130),
+    ...row(16, ' (당기순손실)', 0, 0, 0, 0),
+  ]);
+  assert.deepEqual(fsFromSheet({ name: 'sheet1', cells: bs } as unknown as SheetData, 'BS').map((x) => [x.name, x.bal, x.prior]), [
+    ['보통예금', 60, 50], ['외상매출금', 50, 45], ['대손충당금-외상매출금', -10, -5],
+    ['기계장치', 30, 40], ['국고보조금(기계장치)', -0, -2], ['감가상각누계액-기계장치', -0, -10],
+    ['자산총계', 130, 130], ['미지급금', -130, 130],
+  ]);
+});
+
 test('검증표 칸 계산기 — 캐시 값 대신 수식대로(SUM·사칙연산·다른 시트·ROUND)', async () => {
   const { makeEval } = await import('./wtbCheck');
   const s = (name: string, c: [string, { num?: number; formula?: string }][]) => ({ name, cells: new Map(c) }) as unknown as SheetData;

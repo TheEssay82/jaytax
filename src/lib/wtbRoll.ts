@@ -1532,7 +1532,28 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
     const m = /^(\()?(-)?(\d+(?:\.\d+)?)(\))?$/.exec(t);
     return m ? (m[1] || m[2] ? -Number(m[3]) : Number(m[3])) : undefined;
   };
-  const firstNum = (r: number, from: number, to: number) => { for (let c = from; c < to; c++) { const n = numOf(sh.cells.get(`${colName(c)}${r}`)); if (n != null) return n; } return undefined; };
+  // 더존 「금액 | 집계금액」 두 칸(라이언로켓 2026-12-18) — 빈 칸 대신 0 이 적혀 나온다. 계정은 왼쪽(금액)이나 오른쪽(집계금액) 한쪽에만 숫자가 있어
+  //   첫 숫자(0)를 집으면 보통예금·부채·자본이 모두 0 이 됐다. 0 이 아닌 첫 숫자를 쓴다.
+  //   다만 차감 계정 줄(감가상각누계액)의 집계금액 칸은 순액이다 — 바로 위 계정이 왼쪽에만 숫자로 묶음을 열어 둔 채 이 줄 왼쪽이 0 이면 차감액은 0.
+  const cellNum = (r: number, c: number) => numOf(sh.cells.get(`${colName(c)}${r}`));
+  const prevRow = new Map<number, number>();
+  const contraRow = new Set<number>();
+  //   열린 묶음: 위 줄의 집계금액 칸이 비었고, 그 줄이 금액 칸에 숫자가 있거나 그 줄도 열린 묶음 안의 차감 계정이다(기계장치 → 국고보조금 0 → 감가상각누계액).
+  const restEmpty = (r: number, from: number, to: number) => { for (let c = from + 1; c < to; c++) if (cellNum(r, c)) return false; return true; };
+  const groupOpen = (r: number, from: number, to: number): boolean => {
+    const p = prevRow.get(r);
+    return !!p && restEmpty(p, from, to) && (!!cellNum(p, from) || (contraRow.has(p) && groupOpen(p, from, to)));
+  };
+  const firstNum = (r: number, from: number, to: number) => {
+    let zero: number | undefined;
+    for (let c = from; c < to; c++) {
+      const n = cellNum(r, c);
+      if (n == null) continue;
+      if (n !== 0) return c > from && zero === 0 && contraRow.has(r) && groupOpen(r, from, to) ? 0 : n;
+      zero = 0;
+    }
+    return zero;
+  };
   const maxRow = Math.max(...[...sh.cells.keys()].map(rowOf));
   const lastMonth = monthly ? [...monthCols].reverse().find((c) => { for (let r = headRow + 1; r <= maxRow; r++) if (numOf(sh.cells.get(`${colName(c)}${r}`))) return true; return false; }) ?? monthCols[monthCols.length - 1] : 0;
   // 줄 모으기 — 쪽 머리·빈 줄·「당기: 1,577…」 같은 덧글은 뺀다.
@@ -1542,13 +1563,15 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
     const raw = (sh.cells.get(`${colName(labelCol)}${r}`)?.text ?? '').replace(/\s+$/, '');
     const t = norm(raw);
     // 재무상태표 결손금 아래 「(당기순이익)」 덧줄은 뺀다. 손익계산서의 「당기순이익」 줄은 남긴다 — 순이익을 그 줄에서 읽는다(netIncomeOf).
-    if (!t || PAGE_HEAD.test(t) || /^\(당기순이익\)$|^당기:|^전기:/.test(t) || (kind !== 'PL' && /^당기순이익$/.test(t))) continue;
+    if (!t || PAGE_HEAD.test(t) || /^\(당기순(이익|손실)\)$|^당기:|^전기:/.test(t) || (kind !== 'PL' && /^당기순이익$/.test(t))) continue;
     const lead = /^\s*/.exec(raw)![0].length;
     const body = raw.trim();
-    const rank = /^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]/.test(body) || /^[IVX]+\s*\./.test(body) ? 1 : /^\(\d+\)/.test(body) ? 2 : /^\d+\./.test(body) ? 3 : /^\d+\)/.test(body) ? 4 : 9;
-    const name = body.replace(/^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\s*\.?|[IVX]+\s*\.|\(\d+\)|\d+\)|\d+\.)\s*/, '').replace(/^\((판|제)\)\s*[A-Z]?(?=[가-힣])/, '').replace(/\s+/g, ' ').trim();
+    // 「① 당좌자산」(라이언로켓 더존) — 「(1) 당좌자산」과 같은 단.
+    const rank = /^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]/.test(body) || /^[IVX]+\s*\./.test(body) ? 1 : /^(\(\d+\)|[①-⑳])/.test(body) ? 2 : /^\d+\./.test(body) ? 3 : /^\d+\)/.test(body) ? 4 : 9;
+    const name = body.replace(/^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\s*\.?|[IVX]+\s*\.|\(\d+\)|[①-⑳]|\d+\)|\d+\.)\s*/, '').replace(/^\((판|제)\)\s*[A-Z]?(?=[가-힣])/, '').replace(/\s+/g, ' ').trim();
     lines.push({ r, raw, depth: lead, rank, name });
   }
+  if (kind === 'BS') lines.forEach((x, i) => { if (i) prevRow.set(x.r, lines[i - 1].r); if (CONTRA.test(norm(x.name))) contraRow.add(x.r); });
   const out: TbLine[] = [];
   const flat = lines.length > 3 && lines.every((x) => x.depth === lines[0].depth);
   let section: TbLine['section'] = kind === 'PL' ? '손익' : kind === 'MC' ? '원가' : '자산', current = true, credit = false, salesAdds = false;
@@ -1626,7 +1649,7 @@ export function fsFromSheet(sh: SheetData, kind: 'BS' | 'PL' | 'MC', src?: strin
     const group = stack.length ? stack[stack.length - 1].name : undefined;
     // 같은 이름 차감 계정(더존은 자산마다 「감가상각누계액」)은 바로 위 계정 이름을 붙여 가른다 — 「감가상각누계액-차량운반구」.
     //   이름이 같으면 사람이 고른 짝(새 줄 · 이 줄에 더하기)이 네 줄 모두에 걸려 한 줄에 몰린다(더그림 2026-09 −4,706,231,410).
-    const lastAcc = [...out].reverse().find((x) => x.section === section && !x.subtotal && !GENERIC_CONTRA.test(norm(x.name).replace(/-.*$/, '')));
+    const lastAcc = [...out].reverse().find((x) => x.section === section && !x.subtotal && !GENERIC_CONTRA.test(norm(x.name).replace(/-.*$/, '')) && !CONTRA.test(norm(x.name)));
     const name = isContra && !CONTRA.test(b) && group ? `${L.name}(차감 — ${group})`
       : isContra && GENERIC_CONTRA.test(b) && lastAcc ? `${L.name}-${lastAcc.name}` : L.name;
     const line: TbLine = { name, section, current: kind === 'BS' ? current : undefined, bal: flip ? -amt : amt, prior, src: src ?? kind, group };
