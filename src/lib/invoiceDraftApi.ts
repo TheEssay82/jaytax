@@ -7,7 +7,8 @@
 //
 // 그래서 청구예정은 '계약에서 그때그때 계산한 예상'이 아니라 **저장되고 손댈 수 있는 초안**이다.
 import { supabase } from './supabase';
-import { listInvoiceRequests, erpAccountOf, type InvoiceCandidate } from './invoiceRequestApi';
+import { listInvoiceRequests, listInvoiceCandidates, erpAccountOf, type InvoiceCandidate } from './invoiceRequestApi';
+import { listBizEntities } from './bizRegistryApi';
 
 export interface InvoiceDraft {
   id: string;
@@ -75,13 +76,15 @@ export async function listDrafts(ym: string, team = 'taxteam'): Promise<InvoiceD
 
 /** 계약 전개 한 줄을 초안 한 줄로. '계약에서 추가'와 첫 달 채우기가 함께 쓴다. */
 export function draftFromCandidate(c: InvoiceCandidate, prevAmount = 0, source = '계약추가'): DraftInput {
+  // 청구월을 놓친 건은 어디서 왔는지 남겨 둔다 — 담당자가 「왜 이 달에?」를 바로 알게.
+  const overdue = c.overdueFrom ? `미청구분 — 원래 청구월 ${c.overdueFrom}` : '';
   return {
     entityId: c.entityId, placeId: c.placeId, contractId: c.contractId, installmentId: c.installmentId,
     companyName: c.companyName, placeName: c.placeName, contractCode: c.contractCode,
     typeLabel: c.typeLabel, erpAccount: c.erpAccount, cpa: c.cpa, staff: c.staff, docEmail: c.docEmail,
     supplyAmount: c.supplyAmount, label: c.label, summary: '',
     billingCycle: c.billingCycle, billingMonth: c.billingMonth, confirmed: c.confirmed,
-    source, prevAmount, note: '',
+    source: c.overdueFrom && source === '계약추가' ? '미청구' : source, prevAmount, note: overdue,
   };
 }
 
@@ -127,6 +130,14 @@ export async function openDrafts(
       billingCycle: '', billingMonth: null, confirmed: true,
       source: '전월복사', prevAmount: r.supplyAmount, note: '',
     }));
+    // 전월 복사로는 **매달 나가는 것**만 따라온다. 연 1회(세무조정)·분기·반기와 「미청구」는
+    // 전월에 없으니 계약에서 더한다 — 대사에서 하나씩 「계약에만 → 추가」하지 않아도 되게.
+    const copied = new Set(rows.map((r) => `${r.contractId ?? ''}|${r.installmentId ?? ''}`));
+    for (const c of fallback) {
+      if (c.billingCycle === '월') continue;
+      if (copied.has(`${c.contractId}|${c.installmentId ?? ''}`)) continue;
+      rows.push(draftFromCandidate(c, 0, '계약추가'));
+    }
   } else {
     from = '계약전개';
     rows = fallback.map((c) => draftFromCandidate(c, 0, '계약추가'));
@@ -306,4 +317,54 @@ export function reconcileDrafts(drafts: InvoiceDraft[], cands: InvoiceCandidate[
   }
   const order = { 계약에만: 0, 초안에만: 1, 금액다름: 2 } as const;
   return out.sort((a, b) => order[a.kind] - order[b.kind] || a.company.localeCompare(b.company, 'ko'));
+}
+
+/**
+ * 세무조정수수료관리에서 **청구 확정**한 계약을 이번 달 청구예정에 올린다 — (가).
+ *
+ * 청구 확정은 곧 「이번 달에 세금계산서를 끊자」인데, 예전에는 계약 금액만 바뀌고
+ * 발행요청 쪽에는 아무것도 생기지 않아 연 1회 계약이 청구월을 놓치면 영영 사라졌다.
+ *
+ * · 이미 발행요청이 나간 계약(취소 제외)은 건드리지 않는다 — 이중발행 방지.
+ * · 연 1회 계약은 청구월을 이번 달로 맞춘다 — 계약 스케줄이 현실을 따라가게.
+ * · 이번 달을 **이미 열었으면** 청구예정에 바로 한 줄 넣는다(같은 계약이 있으면 넣지 않는다).
+ *   **아직 안 열었으면** 넣지 않는다 — 초안이 하나라도 있으면 「당월 전개」가 전월 복사를 건너뛴다.
+ *   열 때 연 1회 계약은 계약에서 함께 들어온다(openDrafts).
+ *
+ * 돌려주는 문장은 화면이 확정 알림에 붙인다. 실패해도 예외를 던지지 않는다 — 확정이 먼저다.
+ */
+export async function queueTaxFilingDraft(contractId: string, ym: string): Promise<string> {
+  try {
+    const { data: reqd, error: re } = await supabase.from('biz_invoice_request')
+      .select('ym').eq('contract_id', contractId).neq('status', '취소').limit(1);
+    if (re) return `청구예정은 넣지 못했습니다 — ${re.message}`;
+    if (reqd?.length) return `이 계약은 이미 ${(reqd[0] as { ym: string }).ym} 발행요청에 있어 청구예정에 다시 넣지 않았습니다.`;
+
+    const { data: con, error: ce } = await supabase.from('biz_sales_contract')
+      .select('billing_cycle, billing_month').eq('id', contractId).maybeSingle();
+    if (ce || !con) return `청구예정은 넣지 못했습니다 — ${ce?.message ?? '계약을 찾지 못했습니다'}`;
+    const cyc = (con as { billing_cycle: string }).billing_cycle;
+    const month = Number(ym.slice(5, 7));
+    if (cyc !== '연') {
+      return `계약 청구주기가 「${cyc}」라 청구예정에 자동으로 넣지 않았습니다 — 매출계약의 청구주기를 「연」으로 확인해 주세요.`;
+    }
+    if ((con as { billing_month: number | null }).billing_month !== month) {
+      await supabase.from('biz_sales_contract').update({ billing_month: month }).eq('id', contractId);
+    }
+
+    const { data: opened } = await supabase.from('biz_invoice_month').select('ym').eq('ym', ym).maybeSingle();
+    if (!opened) return `${ym} 청구예정을 열 때(당월 전개) 함께 들어갑니다.`;
+
+    const { data: dup } = await supabase.from('biz_invoice_draft')
+      .select('id').eq('ym', ym).eq('team', 'taxteam').eq('contract_id', contractId).limit(1);
+    if (dup?.length) return `${ym} 청구예정에 이미 있습니다.`;
+
+    const ents = await listBizEntities();
+    const cand = (await listInvoiceCandidates(ym, ents, 'taxteam')).find((c) => c.contractId === contractId);
+    if (!cand) return `${ym} 청구예정에 넣을 수 없었습니다 — 매출계약 기간·금액을 확인해 주세요.`;
+    await addDrafts(ym, [draftFromCandidate(cand, 0, '세무조정확정')], 'taxteam');
+    return `${ym} 청구예정에 넣었습니다 — 세금계산서 발행요청 화면에서 확인하세요.`;
+  } catch (e) {
+    return `청구예정은 넣지 못했습니다 — ${e instanceof Error ? e.message : String(e)}`;
+  }
 }

@@ -586,6 +586,10 @@ export interface TaxFilingSync {
   /** 계약 금액을 실제로 고쳤는가. */
   updated: boolean;
   contractCode?: string;
+  /** 찾은 세무조정 계약 — 금액이 이미 같아도 채운다(청구예정 넣기에 쓴다). */
+  contractId?: string;
+  /** 이번 달 청구예정에 넣었는지 — 화면에 그대로 보여 준다. */
+  draftNote?: string;
   /** 새로 넣은 공급가액. */
   amount?: number;
   /** 고치기 전 금액(0 이면 처음 채운 것). */
@@ -643,7 +647,7 @@ export async function syncTaxFilingContractAmount(input: {
     }
     const previous = Number(target.amount) || 0;
     if (previous === Math.round(input.supplyAmount)) {
-      return { updated: false, contractCode: target.contract_code ?? undefined, reason: '계약 금액이 이미 같습니다.' };
+      return { updated: false, contractId: target.id, contractCode: target.contract_code ?? undefined, reason: '계약 금액이 이미 같습니다.' };
     }
 
     const { data: u } = await supabase.auth.getUser();
@@ -657,6 +661,7 @@ export async function syncTaxFilingContractAmount(input: {
 
     return {
       updated: true,
+      contractId: target.id,
       contractCode: target.contract_code ?? undefined,
       amount: Math.round(input.supplyAmount),
       previous,

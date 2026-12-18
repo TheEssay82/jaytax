@@ -150,11 +150,17 @@ export default function HistoryTab({ onSwitchTab }: { onSwitchTab: (id: string) 
       const sync = await finalizeBillingRecord(r.id);
       await refresh();
       // 세무조정 매출계약까지 채워졌는지 알려 준다 — 조용히 지나가면 옮겨 적을 일을 놓친다.
+      const draft = sync.draftNote ? `\n\n청구예정: ${sync.draftNote}` : '';
       if (sync.updated) {
         alert(`확정했습니다.
 
 매출계약 ${sync.contractCode ?? ''} 금액도 ${(sync.amount ?? 0).toLocaleString('ko-KR')}원으로 채웠습니다`
-          + `${sync.previous ? ` (이전 ${sync.previous.toLocaleString('ko-KR')}원)` : ''}.`);
+          + `${sync.previous ? ` (이전 ${sync.previous.toLocaleString('ko-KR')}원)` : ''}.${draft}`);
+      } else if (sync.contractId) {
+        // 금액이 이미 같았던 경우 — 계약은 찾았으니 청구예정 결과만 알린다.
+        alert(`확정했습니다.
+
+매출계약 ${sync.contractCode ?? ''} 금액은 이미 같습니다.${draft}`);
       } else if (sync.reason) {
         alert(`확정했습니다.
 

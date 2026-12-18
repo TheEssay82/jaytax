@@ -31,6 +31,31 @@ export function isCandidate(key: string, net: number, taken: Set<string>): boole
   return net > 0;
 }
 
+/**
+ * 청구 시스템(JAYTAX 발행요청)으로 청구하기 시작한 달. 이보다 앞선 청구월은
+ * 엑셀·ERP 로 이미 끝난 것이라 「미청구」로 되살리지 않는다.
+ */
+export const BILLING_SINCE = '2026-07';
+
+/**
+ * **청구월이 지났는데 아직 한 번도 청구되지 않은 연 1회 계약**인가 — 「미청구」 갈래.
+ *
+ * 연 1회 계약은 청구월 한 달에만 후보로 잡힌다. 그달에 금액이 0(세무조정 확정 전)이었거나
+ * 빠뜨리면 다음 해까지 어디에도 안 나온다(시파사 FY2026 법인세 조정, 2026-12-18 발견).
+ * 그래서 청구월이 지난 뒤에도 **청구될 때까지** 후보에 남긴다.
+ *
+ * · 연 1회·분할 없음만 본다 — 분할은 회차 납기가 따로 있고, 월·분기는 다음 회차가 곧 온다.
+ * · 청구월이 이번 달이면 평소 후보라 여기서는 아니다(이중으로 올리지 않게).
+ * · `billed` = 그 계약으로 낸 발행요청이 (취소 빼고) 어느 달이든 하나라도 있는가.
+ */
+export function isMissedAnnual(o: {
+  cycle: string; hasInstallments: boolean; anchor: string | null; ym: string; billed: boolean; since?: string;
+}): boolean {
+  if (o.cycle !== '연' || o.hasInstallments || !o.anchor || o.billed) return false;
+  if (o.anchor < (o.since ?? BILLING_SINCE)) return false;
+  return o.anchor < o.ym;
+}
+
 export interface ContactLike {
   placeId: string | null;
   email: string;

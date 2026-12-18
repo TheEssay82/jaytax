@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  candidateKey, takenKeys, isCandidate, pickDocEmail, pickPlace, erpAccountOf,
+  candidateKey, takenKeys, isCandidate, pickDocEmail, pickPlace, erpAccountOf, isMissedAnnual,
 } from './invoiceCandidates.ts';
 
 const req = (status: string, contractId: string, installmentId: string | null) =>
@@ -137,4 +137,34 @@ test('밀린 순서가 곧 급한 순서 — 오래 지난 것부터, 같으면 
     { overdueDays: 3, companyName: '가' },
   ];
   assert.deepEqual([...rows].sort(byUrgency).map((r) => r.companyName), ['다', '가', '나']);
+});
+
+// ── 미청구(청구월 지난 연 1회 계약) ─────────────────────────
+const annual = { cycle: '연', hasInstallments: false, anchor: '2026-07', ym: '2026-12', billed: false };
+
+test('청구월(7월)이 지났고 아직 청구 안 된 연 1회 계약은 미청구다 — 시파사 FY2026 법인세 조정', () => {
+  assert.equal(isMissedAnnual(annual), true);
+});
+
+test('한 번이라도 청구됐으면(취소 제외) 미청구가 아니다', () => {
+  assert.equal(isMissedAnnual({ ...annual, billed: true }), false);
+});
+
+test('청구월이 이번 달이면 평소 후보라 미청구로 또 올리지 않는다', () => {
+  assert.equal(isMissedAnnual({ ...annual, anchor: '2026-12' }), false);
+});
+
+test('청구월이 아직 안 왔으면 아니다', () => {
+  assert.equal(isMissedAnnual({ ...annual, anchor: '2027-03' }), false);
+});
+
+test('청구 시스템 이전(2026-07 전) 청구월은 엑셀로 끝난 것이라 되살리지 않는다', () => {
+  assert.equal(isMissedAnnual({ ...annual, anchor: '2026-03' }), false);
+});
+
+test('월·분기·건, 분할 계약은 보지 않는다', () => {
+  for (const cycle of ['월', '분기', '반기', '건', '발생시']) {
+    assert.equal(isMissedAnnual({ ...annual, cycle }), false, cycle);
+  }
+  assert.equal(isMissedAnnual({ ...annual, hasInstallments: true }), false);
 });

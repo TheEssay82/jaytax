@@ -4,9 +4,9 @@
 // 금액은 요청 시점 스냅샷으로 굳힌다 — 계약이 나중에 바뀌어도 이미 나간 요청·발행 이력은 그대로여야 한다.
 import { supabase, assertWrote } from './supabase';
 import {
-  candidateKey, isCandidate, pickDocEmail, pickPlace, takenKeys, erpAccountOf,
+  candidateKey, isCandidate, pickDocEmail, pickPlace, takenKeys, erpAccountOf, isMissedAnnual,
 } from './invoiceCandidates';
-import { billingItemsForMonth } from './billingSchedule';
+import { billingItemsForMonth, billingAnchorMonth } from './billingSchedule';
 import { listSalesContracts, type SalesContract } from './salesContractApi';
 import { corpDisplayName, type BizEntityFull } from './bizRegistryApi';
 import { listBizContacts, type BizContact } from './bizContactApi';
@@ -169,6 +169,11 @@ export interface InvoiceCandidate {
    * 다음 달은 이 달 발행요청을 복사해 시작하므로, 여기서 빠지면 적요가 매달 사라진다(2026-09-28 발견).
    */
   summary?: string;
+  /**
+   * 「미청구」 — 청구월(YYYY-MM)이 지났는데 아직 청구되지 않은 연 1회 계약이면 그 청구월.
+   * 평소 후보는 비어 있다. 화면이 딱지로 보여 준다.
+   */
+  overdueFrom?: string;
 }
 
 /**
@@ -194,11 +199,21 @@ export async function listInvoiceCandidates(
   }
   const taken = takenKeys(existing);
   const entMap = new Map(entities.map((e) => [e.id, e]));
+  const billed = await billedContractIds(
+    contracts.filter((c) => (!team || c.team === team) && c.billingCycle === '연').map((c) => c.id),
+  );
 
   const out: InvoiceCandidate[] = [];
   for (const c of contracts) {
     if (team && c.team !== team) continue;
-    const items = billingItemsForMonth(c, ym);
+    let items = billingItemsForMonth(c, ym);
+    // 미청구 — 청구월을 놓친 연 1회 계약은 청구될 때까지 매달 후보로 남긴다.
+    const anchor = billingAnchorMonth(c);
+    const missed = !items.length && isMissedAnnual({
+      cycle: c.billingCycle, hasInstallments: c.installments.length > 0,
+      anchor, ym, billed: billed.has(c.id),
+    });
+    if (missed && anchor) items = billingItemsForMonth(c, anchor);
     if (!items.length) continue;
     const e = entMap.get(c.entityId);
     const place = pickPlace(e?.places ?? [], c.placeId);
@@ -226,10 +241,27 @@ export async function listInvoiceCandidates(
         erpAccount: erpAccountOf(c.categoryCode),
         // 세금계산서 수신 이메일 — 거래처에 전용 필드가 생기기 전까지는 담당자(대표연락처 우선)에서 끌어 쓴다.
         docEmail: pickDocEmail(byEntity.get(c.entityId) ?? [], place?.id ?? null),
+        overdueFrom: missed ? anchor ?? undefined : undefined,
       });
     }
   }
   return out.sort((a, b) => a.companyName.localeCompare(b.companyName, 'ko'));
+}
+
+/**
+ * 이 계약들 가운데 발행요청이 (취소 빼고) 한 번이라도 나간 것 — 달은 묻지 않는다.
+ * 「미청구」 판정용. 실패하면 빈 묶음 대신 예외를 던진다 — 빈 묶음이면 이미 청구한 건이
+ * 전부 미청구로 되살아나 이중발행 후보가 된다.
+ */
+async function billedContractIds(ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from('biz_invoice_request')
+      .select('contract_id').in('contract_id', ids.slice(i, i + 100)).neq('status', '취소');
+    if (error) throw new Error(error.message);
+    for (const r of (data as { contract_id: string | null }[]) ?? []) if (r.contract_id) out.add(r.contract_id);
+  }
+  return out;
 }
 
 /** 후보를 발행요청으로 등록 — 생성 건수 반환 */

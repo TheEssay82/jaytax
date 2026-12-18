@@ -3,6 +3,7 @@
 import { supabase } from './supabase';
 import { todayYmd } from './format';
 import { syncTaxFilingContractAmount, type TaxFilingSync } from './salesContractApi';
+import { queueTaxFilingDraft } from './invoiceDraftApi';
 import type { BillingRecord } from '../types';
 
 interface BillingRow {
@@ -158,12 +159,16 @@ export async function finalizeBillingRecord(id: string): Promise<TaxFilingSync> 
   const row = data[0] as { client_id: string | null; company_name: string; payload: Record<string, unknown> };
   // 계약에 적는 것은 공급가액(D)이다. grand 는 부가세가 붙은 값이라 쓰면 안 된다.
   const supply = Number((row.payload as { D?: number } | null)?.D ?? 0);
-  return syncTaxFilingContractAmount({
+  const today = todayYmd();   // UTC 로 찍으면 오전 9시 이전 확정이 어제 정산연도로 갈 수 있다
+  const sync = await syncTaxFilingContractAmount({
     clientId: row.client_id,
     companyName: row.company_name ?? '',
     supplyAmount: supply,
-    onDate: todayYmd(),   // UTC 로 찍으면 오전 9시 이전 확정이 어제 정산연도로 갈 수 있다
+    onDate: today,
   });
+  // 확정 = 이번 달에 청구하자 — 계약을 찾았으면 이번 달 청구예정에 올린다(2026-12-18).
+  if (sync.contractId) sync.draftNote = await queueTaxFilingDraft(sync.contractId, today.slice(0, 7));
+  return sync;
 }
 
 /** 청구기록 삭제 */

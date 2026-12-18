@@ -91,6 +91,15 @@ function billingAnchor(c: SalesContract): number | null {
 }
 
 /**
+ * 계약이 **처음 청구되는 달**('YYYY-MM'). 연 1회면 개시월 이후 첫 청구월, 그 밖에는 개시월.
+ * 「미청구」 판정(invoiceCandidates.isMissedAnnual)이 이 달을 기준으로 삼는다.
+ */
+export function billingAnchorMonth(c: SalesContract): string | null {
+  const a = billingAnchor(c);
+  return a == null ? null : indexToMonth(a);
+}
+
+/**
  * **단발 계약**인가 — 그 금액이 '주기당'이 아니라 **그 건의 총액**인 계약.
  * 한 번 하고 끝나는 일은 **주기 '건'** 으로 등록한다(사용자 확정 2026-09-03).
  * 개시월에 전액 인식한다.

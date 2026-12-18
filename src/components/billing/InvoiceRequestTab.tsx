@@ -105,7 +105,7 @@ function ReconcileModal({ rows, ym, busy, canWrite, me, isMine, onClose, onAdd, 
           <>
             <Guide id="invoice-recon" label="세 가지 차이 읽는 법"
               summary={<><b>매출계약은 참고자료</b>입니다 — 청구의 기준은 청구예정입니다. 계약이 맞을 때만 반영하세요.</>}>
-              · <b>계약에만</b> ({count('계약에만')}) — 계약엔 있는데 청구예정에 없습니다. 새로 시작한 곳이면 <b>추가</b>합니다.
+              · <b>계약에만</b> ({count('계약에만')}) — 계약엔 있는데 청구예정에 없습니다. 새로 시작한 곳이면 <b>추가</b>합니다. <b>미청구</b> 딱지는 청구월이 지났는데 아직 한 번도 청구되지 않은 연 1회 계약(세무조정 등)입니다 — 청구될 때까지 매달 여기 남습니다.
               <br />· <b>초안에만</b> ({count('초안에만')}) — 청구예정엔 있는데 계약이 없거나 끝났습니다. 해지면 <b>삭제</b>, 계속이면 매출계약을 등록·연장하세요.
               <br />· <b>금액다름</b> ({count('금액다름')}) — 계약금액이 바뀌었습니다. 계약이 맞으면 <b>계약금액으로 맞춤</b>, 이번 달만 다른 것이면 표에서 직접 고치세요.
             </Guide>
@@ -154,7 +154,14 @@ function ReconcileModal({ rows, ym, busy, canWrite, me, isMine, onClose, onAdd, 
                       <tr key={i}>
                         <td><input type="checkbox" checked={sel.has(i)} onChange={() => toggle(i)} /></td>
                         <td><span style={{ display: 'inline-block', padding: '1px 6px', borderRadius: 9, fontSize: 'var(--fs-0)', fontWeight: 700, background: c.bg, color: c.fg, whiteSpace: 'nowrap' }}>{r.kind}</span></td>
-                        <td style={{ fontWeight: 700, color: 'var(--navy)' }}>{r.company}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--navy)' }}>
+                          {r.company}
+                          {r.cand?.overdueFrom && (
+                            <span title={`원래 청구월 ${r.cand.overdueFrom} — 아직 한 번도 청구되지 않았습니다`}>
+                              <Tag bg="#FEE2E2" fg="#991B1B" bd="#FCA5A5">미청구 {r.cand.overdueFrom.slice(5)}월</Tag>
+                            </span>
+                          )}
+                        </td>
                         <td>{r.place}</td>
                         <td style={{ fontSize: 'var(--fs-1)', fontWeight: 600, color: 'var(--navy)' }}>{r.staff || dash}</td>
                         <td style={{ fontFamily: 'monospace', fontSize: 'var(--fs-0)' }}>{r.contractCode}</td>
@@ -346,9 +353,13 @@ export default function InvoiceRequestTab() {
   async function doOpenMonth() {
     const pm = prevMonthOf(ym);
     const base = prev.filter((r) => r.status !== '취소').length;
+    // 전월 복사로는 안 따라오는 연 1회(세무조정)·미청구 건 — openDrafts 가 계약에서 더한다.
+    const prevKeys = new Set(prev.filter((r) => r.status !== '취소').map((r) => `${r.contractId ?? ''}|${r.installmentId ?? ''}`));
+    const extra = base ? cands.filter((c) => c.billingCycle !== '월' && !prevKeys.has(`${c.contractId}|${c.installmentId ?? ''}`)).length : 0;
     if (!confirm(`${ym} 을 엽니다.
 
-· ${base ? `전월(${pm}) 세금계산서 ${base}건을 그대로 복사해` : `전월(${pm})이 비어 있어 매출계약 ${cands.length}건으로`} 청구예정을 만듭니다
+· ${base ? `전월(${pm}) 세금계산서 ${base}건을 그대로 복사해` : `전월(${pm})이 비어 있어 매출계약 ${cands.length}건으로`} 청구예정을 만듭니다${extra ? `
+· 전월에 없는 연 1회(세무조정)·미청구 계약 ${extra}건을 매출계약에서 더합니다` : ''}
 · ${CHECKERS.join('·')} 에게 확인 요청 알림을 보냅니다
 
 담당자가 청구예정을 고치고 확인하면, 그 뒤에 발행요청으로 등록합니다.
@@ -521,6 +532,12 @@ ${noContract ? `
         <>
           {d.companyName}
           {d.source === '수동추가' && <Tag bg="#EDE9FE" fg="#5B21B6" bd="#C4B5FD">직접</Tag>}
+          {d.source === '미청구' && (
+            <span title={d.note}><Tag bg="#FEE2E2" fg="#991B1B" bd="#FCA5A5">미청구</Tag></span>
+          )}
+          {d.source === '세무조정확정' && (
+            <span title="세무조정수수료관리에서 청구 확정하면서 들어온 건"><Tag bg="#DBEAFE" fg="#1E3A8A" bd="#93C5FD">조정확정</Tag></span>
+          )}
           {!d.contractId && <Tag bg="#FEF3C7" fg="#92400E" bd="#FCD34D">계약없음</Tag>}
           <DiffBadge d={diff.mark.get(d.contractId ?? '')} amount={d.supplyAmount} />
         </>
