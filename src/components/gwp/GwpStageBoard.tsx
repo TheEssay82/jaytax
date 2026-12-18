@@ -192,6 +192,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
       let version = base.version;
       let changed = 0;
       let closed = { dated: [] as string[], tabbed: [] as string[] };
+      let added: string[] = [];
       if (items.length || close) {
         let bytes = await fileBytes(base.storagePath);
         if (items.length) {
@@ -200,6 +201,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
           const r = applyWebPapers(bytes, list, template, await borrowedBooks(list));
           if (r.missing.length) throw new Error(`최신 판(v${base.version})에 ${r.missing.join(', ')} 시트가 없습니다 — 표준양식이 등록돼 있는지 보세요.`);
           changed = r.done.reduce((n, d) => n + d.changed, 0);
+          added = r.prepared.added;
           bytes = r.bytes;
         }
         // 계획조서 마감 — 조서목록 작성자·작성일, 빨간 탭 → 노랑(사용자 2026-09-27 「1000·2000번대가 1차로 반영 완료」).
@@ -210,7 +212,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
         }
         const name = `일반조서_${safeName(eng.entityName)}_FY${eng.fy}_${no}차확정.xlsx`;
         const book = await addBook(eng.id, '작업중', { name, bytes }, buildCatalog(readWorkbook(bytes)),
-          `${st.label}본(${st.when})${items.length ? ` — 웹 조서 반영 ${codes} · 바뀐 칸 ${changed}개(노랑)` : ''}${close ? ` · 조서목록 작성일 ${closing.date} ${closed.dated.length}줄 · 빨간 탭 → 노랑 ${closed.tabbed.length}개` : ''}`);
+          `${st.label}본(${st.when})${items.length ? ` — 웹 조서 반영 ${codes} · 바뀐 칸 ${changed}개(노랑)` : ''}${added.length ? ` · 올해 양식에서 넣은 시트 ${added.join(', ')}` : ''}${close ? ` · 조서목록 작성일 ${closing.date} ${closed.dated.length}줄 · 빨간 탭 → 노랑 ${closed.tabbed.length}개` : ''}`);
         version = book.version;
         for (const w of items) await markApplied(eng.id, w.code, papers.get(w.code)!.data, version);
         download(book.bytes, versionedName(book.fileName, book.version), XLSX);
@@ -219,7 +221,7 @@ export default function GwpStageBoard({ eng, latest, tpl, basis, canWrite, partn
       setClosing(null);
       await load();
       await onBooks();
-      setMsg(`${st.label} — v${version}을 ${st.when} 확정본으로 고정하고 내려받았습니다.${items.length ? ` 웹 조서 ${items.length}개 반영.` : ''}${close ? ` 계획조서 조서목록 작성일 ${closed.dated.length}줄을 채우고 빨간 탭 ${closed.tabbed.length}개를 노랑으로 바꿨습니다.` : ''}`);
+      setMsg(`${st.label} — v${version}을 ${st.when} 확정본으로 고정하고 내려받았습니다.${items.length ? ` 웹 조서 ${items.length}개 반영.` : ''}${added.length ? ` 판에 없던 시트 ${added.join(', ')}는 올해 양식에서 넣었습니다.` : ''}${close ? ` 계획조서 조서목록 작성일 ${closed.dated.length}줄을 채우고 빨간 탭 ${closed.tabbed.length}개를 노랑으로 바꿨습니다.` : ''}`);
     } catch (e) { const m = e instanceof Error ? e.message : '확정하지 못했습니다.'; setErr(m); setCloseErr(m); } finally { setBusy(''); }
   }
 

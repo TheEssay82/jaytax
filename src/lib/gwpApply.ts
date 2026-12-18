@@ -144,8 +144,14 @@ export function applyWebPapers(
   /** 빌린 판(borrowKey → 바이트) — borrowOf 가 있는 조서(2120A)가 쓴다 */ borrowed?: Map<string, Uint8Array>,
 ): ApplyResult {
   const files = unzip(bookBytes);
+  // 판에 시트가 아예 없는 조서(옛 번호 체계 파일 — 라이언로켓 FY25 는 210·310·410… 로 2110A·2110 이 없음, 2026-12-18)도
+  // 올해 양식에서 새로 넣는다. 있는 시트는 갈아끼우지 않는다(useTemplate 조서만 갈아끼움). 빌려 오는 조서(2120A)는 아래에서 따로.
+  const before = readWorkbook(bookBytes);
+  const absent = items
+    .filter(({ def, data }) => !def.useTemplate && !def.borrowOf?.(data) && !pickSheet(def, before))
+    .map(({ def }) => def.sheetCode);
   const prepared: Prepared = template
-    ? prepareTemplateSheets(files, [...new Set(items.filter(({ def }) => def.useTemplate).flatMap(({ def }) => [def.sheetCode, ...(def.companions ?? [])]))], template)
+    ? prepareTemplateSheets(files, [...new Set([...items.filter(({ def }) => def.useTemplate).flatMap(({ def }) => [def.sheetCode, ...(def.companions ?? [])]), ...absent])], template)
     : { replaced: [], added: [], hidden: [] };
   // 올해 양식으로 맞춘 조서의 옛 짝(2302)은 숨긴다.
   if (template) {
