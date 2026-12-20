@@ -7,7 +7,7 @@ import { assuranceLevel } from '../../lib/mfaApi';
 import { listPaRooms, type PaRoom } from '../../lib/paApi';
 import MfaModal from '../MfaModal';
 import NotificationBell from '../NotificationBell';
-import PaRequestBoard from './PaRequestBoard';
+import PaRoomViews from './PaRoomViews';
 
 export default function PaPage({ roomKey }: { roomKey: string }) {
   const { profileName, signOut, role } = useAuth();
@@ -62,7 +62,7 @@ export default function PaPage({ roomKey }: { roomKey: string }) {
                   요청 건을 누르면 파일을 올리고 메모를 남길 수 있습니다. 파일을 올리면 「제출」이 되고, 인덕이 받은 것을 확인하면 「확인」이 됩니다.
                   해당 사항이 없는 요청은 「해당 없음」을 눌러 주세요.{room.cpaName && <> 담당 회계사: <b>{room.cpaName}</b></>}</>}
                 </div>
-                <PaRequestBoard room={room} staff={staff} reloadSignal={tick} />
+                <PaRoomViews room={room} staff={staff} reloadSignal={tick} />
               </>
             )}
       </main>

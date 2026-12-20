@@ -1,6 +1,6 @@
 // 감사업무관리 › 고객사 › 📦 결산지원 방 — 인덕 직원 화면(설계: docs/결산지원방/설계.md).
 // 인덕이 결산 지원(PA)을 하는 회사와 자료를 주고받는 방. 감사 업무가 아니다 — 화면에 「감사인」을 쓰지 않는다.
-// 방 = 회사 × 사업연도 × 기간 × 별도/연결. 1단계는 ① 요청자료. ② 진행 현황은 다음 단계.
+// 방 = 회사 × 사업연도 × 기간 × 별도/연결. ① 요청자료 · ② 진행 현황(정산표 · DSD 판).
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { listEntityIndex, type EntityIndexRow } from '../../lib/bizRegistryApi';
@@ -10,7 +10,7 @@ import {
   listPaRooms, createPaRoom, updatePaRoom, listClientUsers, listPaAccess, grantPaAccess, revokePaAccess, listPaCpas,
   type PaRoom, type PaClientUser,
 } from '../../lib/paApi';
-import PaRequestBoard from './PaRequestBoard';
+import PaRoomViews from './PaRoomViews';
 
 const LS = 'pa.room';
 
@@ -58,7 +58,7 @@ export default function PaTab() {
       </div>
 
       {room && <RoomHead room={room} onChanged={() => void load(room.key)} />}
-      {room && <PaRequestBoard key={room.key} room={room} staff />}
+      {room && <PaRoomViews key={room.key} room={room} staff />}
     </div>
   );
 }

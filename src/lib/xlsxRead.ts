@@ -71,7 +71,9 @@ export function readSheet(xml: string, shared: string[]): Map<string, CellValue>
       val.text = siText(body);
     } else {
       const v = /<v[^>]*>([\s\S]*?)<\/v>/.exec(body);
-      if (v) {
+      // 빈 <v></v> 는 「값 없음」이다 — openpyxl 이 수식만 적고 계산값을 비워 둔 파일(엑셀에서 한 번도
+      // 저장 안 함)이 이렇다. Number('') 가 0 이라 그대로 두면 계산 안 된 칸이 0 으로 읽힌다(2026-12-21 넵튠 정산표).
+      if (v && v[1] !== '') {
         const raw = v[1];
         if (type === 's') val.text = shared[Number(raw)] ?? '';
         else if (type === 'str' || type === 'e') val.text = unescapeCell(raw);

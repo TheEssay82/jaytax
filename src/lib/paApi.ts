@@ -1,7 +1,11 @@
 // 결산지원 방 — 서버(0242). 표 · 저장소 권한은 RLS 가 정한다:
 //   인덕 직원은 전부, 회사 담당자는 pa_access 로 연결된 방만 · 2단계 인증을 거친 세션만.
 //   내부 메모(pa_request_note)는 회사 쪽에서 읽으면 빈 목록이 온다.
+import { unzipSync, strFromU8 } from 'fflate';
 import { supabase } from './supabase';
+import { readWorkbook } from './xlsxRead';
+import { paWtbRead, type PaWtbResult } from './paWtbRead';
+import { paDsdRead, type PaDsdResult } from './paDsdRead';
 import {
   paRequestMerge, paFileExt,
   type PaRequestRow, type PaStatus, type PaPeriod, type PaScope,
@@ -230,3 +234,83 @@ export async function listPaCpas(): Promise<{ id: string; name: string }[]> {
   return (data ?? []).map((r: any) => ({ id: r.id, name: r.name ?? '' }));
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
+
+// ── ② 진행 현황 — 판(정산표 · DSD)과 공지 (0243) ──────────────────────────
+
+export type PaSnapKind = 'wtb' | 'dsd';
+export interface PaSnapshot {
+  id: string; roomKey: string; kind: PaSnapKind; path: string; name: string; size: number; memo: string;
+  parsed: PaWtbResult | PaDsdResult; isPublic: boolean; byName: string | null; at: string;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export async function listPaSnapshots(roomKey: string): Promise<PaSnapshot[]> {
+  const { data, error } = await supabase.from('pa_snapshot').select('*').eq('room_key', roomKey).order('at', { ascending: false });
+  if (error) throw error;
+  return ((data as any[]) ?? []).map((r) => ({
+    id: r.id, roomKey: r.room_key, kind: r.kind, path: r.path, name: r.name, size: Number(r.size) || 0, memo: r.memo,
+    parsed: r.parsed, isPublic: r.is_public, byName: r.by_name, at: r.at,
+  }));
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/** 파일을 브라우저에서 먼저 읽는다 — 읽지 못하면 올리지 않는다. */
+export async function readPaSnapshotFile(kind: PaSnapKind, file: File): Promise<PaWtbResult | PaDsdResult> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (kind === 'wtb') {
+    const r = paWtbRead(readWorkbook(bytes, (n) => ['cover', '검증', '공시목록', 'bs', 'is'].includes(n.replace(/\s+/g, '').toLowerCase())));
+    if (!r.cover && !r.notes && !r.checks) throw new Error('정산표 엔진 파일이 아닌 것 같습니다 — Cover · 검증 · 공시목록 시트를 찾지 못했습니다.');
+    return r;
+  }
+  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) throw new Error('DSD 파일이 아닌 것 같습니다(ZIP 형식이 아닙니다).');
+  const body = unzipSync(bytes, { filter: (f) => f.name === 'contents.xml' })['contents.xml'];
+  if (!body) throw new Error('DSD 안에 본문(contents.xml)이 없습니다.');
+  const r = paDsdRead(strFromU8(body));
+  if (!r.notes.length) throw new Error('DSD 에서 주석을 찾지 못했습니다.');
+  return r;
+}
+
+export async function uploadPaSnapshot(roomKey: string, kind: PaSnapKind, file: File, parsed: PaWtbResult | PaDsdResult, memo: string, isPublic: boolean): Promise<void> {
+  if (file.size > PA_MAX_FILE) throw new Error('한 파일 50MB 까지 올릴 수 있습니다.');
+  const path = `${roomKey}/snapshots/${crypto.randomUUID()}.${paFileExt(file.name)}`;
+  const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
+  if (upErr) throw new Error(`파일을 올리지 못했습니다: ${upErr.message}`);
+  const { error } = await supabase.from('pa_snapshot').insert({ room_key: roomKey, kind, path, name: file.name, size: file.size, memo: memo.trim(), parsed, is_public: isPublic });
+  if (error) { await supabase.storage.from(BUCKET).remove([path]); throw error; }
+}
+
+export async function setPaSnapshotPublic(id: string, isPublic: boolean): Promise<void> {
+  const { error } = await supabase.from('pa_snapshot').update({ is_public: isPublic }).eq('id', id);
+  if (error) throw error;
+}
+
+/** 잘못 올린 판 — 인덕만 지운다. */
+export async function deletePaSnapshot(s: PaSnapshot): Promise<void> {
+  const { error } = await supabase.from('pa_snapshot').delete().eq('id', s.id);
+  if (error) throw error;
+  await supabase.storage.from(BUCKET).remove([s.path]);
+}
+
+export async function downloadPaSnapshot(s: PaSnapshot): Promise<void> {
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(s.path, 120, { download: s.name });
+  if (error || !data) throw new Error(`내려받지 못했습니다: ${error?.message ?? ''}`);
+  window.location.href = data.signedUrl;
+}
+
+export interface PaNotice { id: string; body: string; byName: string | null; at: string }
+
+export async function listPaNotices(roomKey: string): Promise<PaNotice[]> {
+  const { data, error } = await supabase.from('pa_notice').select('id, body, by_name, at').eq('room_key', roomKey).order('at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ id: r.id as string, body: r.body as string, byName: r.by_name as string | null, at: r.at as string }));
+}
+
+export async function addPaNotice(roomKey: string, body: string): Promise<void> {
+  const { error } = await supabase.from('pa_notice').insert({ room_key: roomKey, body: body.trim() });
+  if (error) throw error;
+}
+
+export async function deletePaNotice(id: string): Promise<void> {
+  const { error } = await supabase.from('pa_notice').delete().eq('id', id);
+  if (error) throw error;
+}

@@ -30,6 +30,7 @@ const ICONS: Record<string, string> = {
   pa_msg: '💬',             // 결산지원 방 — 건별 대화
   pa_supplement: '↩️',      // 결산지원 방 — 보완 요청(회사 담당자에게)
   pa_na: '➖',              // 결산지원 방 — 회사가 「해당 없음」 표시
+  pa_notice: '📢',          // 결산지원 방 — 인덕 공지
 };
 const icon = (kind: string) => ICONS[kind] ?? '🔔';
 

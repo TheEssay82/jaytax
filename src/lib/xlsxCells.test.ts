@@ -55,3 +55,11 @@ test('날짜 일련번호 왕복 — 「2026-06-30」 ↔ 46203', () => {
   assert.equal(isoOfSerial(46203), '2026-06-30');
   assert.equal(isoOfSerial(excelSerial('2025-12-31')!), '2025-12-31');
 });
+
+test('빈 계산값(<v></v>)은 0 이 아니라 「값 없음」 — 수식만 돌려준다(openpyxl 로 만든 뒤 엑셀에서 저장 안 한 파일)', () => {
+  const xml = '<worksheet><sheetData><row r="1"><c r="A1"><f>B1+1</f><v></v></c><c r="B1"><f>C1</f><v>0</v></c></row></sheetData></worksheet>';
+  const c = readSheet(xml, []);
+  assert.equal(c.get('A1')?.num, undefined);
+  assert.equal(c.get('A1')?.formula, 'B1+1');
+  assert.equal(c.get('B1')?.num, 0, '진짜 0 은 그대로 0');
+});
