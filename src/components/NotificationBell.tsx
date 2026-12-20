@@ -26,6 +26,10 @@ const ICONS: Record<string, string> = {
   dispatch_returned: '↩️',  // 반송(요청자에게)
   dispatch_resend: '🔄',    // 재발송요청(처리자에게)
   ssong_new: '🤖',          // 쏭비서 결재 요청(최고관리자에게, 0201)
+  pa_upload: '📦',          // 결산지원 방 — 회사가 자료 제출(담당 회계사에게, 0242)
+  pa_msg: '💬',             // 결산지원 방 — 건별 대화
+  pa_supplement: '↩️',      // 결산지원 방 — 보완 요청(회사 담당자에게)
+  pa_na: '➖',              // 결산지원 방 — 회사가 「해당 없음」 표시
 };
 const icon = (kind: string) => ICONS[kind] ?? '🔔';
 

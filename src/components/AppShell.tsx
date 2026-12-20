@@ -59,6 +59,7 @@ import BkSettleTab from './expense/BkSettleTab';
 import AuditIssueTab from './issue/AuditIssueTab';
 import JeTab from './je/JeTab';
 import Ifrs18Tab from './ifrs18/Ifrs18Tab';
+import PaTab from './pa/PaTab';
 import AuditScheduleTab from './schedule/AuditScheduleTab';
 import AuditProgressTab from './schedule/AuditProgressTab';
 import WtbTab from './gwp/WtbTab';
@@ -824,6 +825,9 @@ function TabContent({
     // 감사업무관리 › K-IFRS 1118 월결산(2026-11-09) — 회사 담당자(외부인)도 쓰는 화면
     case 'ifrs18':
       return <Ifrs18Tab />;
+    // 감사업무관리 › 결산지원 방(2026-12-20) — 회사 담당자는 /pa_<방키> 로 들어온다
+    case 'pa':
+      return <PaTab />;
     // 일반업무관리 › 팀결산 경비 귀속(2026-10-19)
     case 'expense':
       return <ExpenseTab />;

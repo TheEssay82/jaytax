@@ -1,0 +1,232 @@
+// 결산지원 방 — 서버(0242). 표 · 저장소 권한은 RLS 가 정한다:
+//   인덕 직원은 전부, 회사 담당자는 pa_access 로 연결된 방만 · 2단계 인증을 거친 세션만.
+//   내부 메모(pa_request_note)는 회사 쪽에서 읽으면 빈 목록이 온다.
+import { supabase } from './supabase';
+import {
+  paRequestMerge, paFileExt,
+  type PaRequestRow, type PaStatus, type PaPeriod, type PaScope,
+} from './paRequest';
+
+const BUCKET = 'pa-room';
+
+export interface PaRoom {
+  key: string; entityId: string | null; name: string; fy: number; period: PaPeriod; scope: PaScope;
+  cpaId: string | null; cpaName: string | null; status: '진행' | '닫힘'; createdAt: string;
+}
+
+export interface PaFile { id: string; requestId: string; path: string; name: string; size: number; byName: string | null; bySide: '인덕' | '회사' | null; byId: string | null; at: string }
+export interface PaMsg { id: string; requestId: string; body: string; byName: string | null; bySide: '인덕' | '회사' | null; at: string }
+export interface PaRequest {
+  id: string; roomKey: string; no: number; category: string; content: string; reason: string; target: string;
+  dueText: string; dueDate: string | null; status: PaStatus; statusAt: string | null; statusBy: string | null; closed: boolean;
+  /** 인덕만 — 회사 쪽에서는 늘 빈 글. */
+  memo: string;
+  files: PaFile[]; msgs: PaMsg[];
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const roomOf = (r: any): PaRoom => ({
+  key: r.key, entityId: r.entity_id, name: r.name, fy: r.fy, period: r.period, scope: r.scope,
+  cpaId: r.cpa_id, cpaName: r.cpa_name, status: r.status, createdAt: r.created_at,
+});
+
+export async function listPaRooms(): Promise<PaRoom[]> {
+  const { data, error } = await supabase.from('pa_room').select('*').order('fy', { ascending: false }).order('name');
+  if (error) throw error;
+  return (data ?? []).map(roomOf);
+}
+
+/** 내가(회사 담당자) 연결된 방 열쇠 — 2단계 인증 전에도 보인다(인증부터 하라고 안내하려고). */
+export async function myPaAccessKeys(): Promise<string[]> {
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) return [];
+  const { data, error } = await supabase.from('pa_access').select('room_key').eq('user_id', u.user.id);
+  if (error) return [];
+  return (data ?? []).map((r) => r.room_key as string);
+}
+
+export interface PaRoomInput { key: string; entityId: string | null; name: string; fy: number; period: PaPeriod; scope: PaScope; cpaId: string | null; cpaName: string | null }
+
+export async function createPaRoom(i: PaRoomInput): Promise<void> {
+  const { error } = await supabase.from('pa_room').insert({
+    key: i.key, entity_id: i.entityId, name: i.name, fy: i.fy, period: i.period, scope: i.scope, cpa_id: i.cpaId, cpa_name: i.cpaName,
+  });
+  if (error) {
+    if (error.code === '23505') throw new Error('같은 열쇠나 같은 회사 · 연도 · 기간 · 별도/연결의 방이 이미 있습니다.');
+    throw error;
+  }
+}
+
+export async function updatePaRoom(key: string, patch: Partial<Pick<PaRoom, 'status' | 'name' | 'cpaId' | 'cpaName'>>): Promise<void> {
+  const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (patch.status) row.status = patch.status;
+  if (patch.name) row.name = patch.name;
+  if ('cpaId' in patch) row.cpa_id = patch.cpaId;
+  if ('cpaName' in patch) row.cpa_name = patch.cpaName;
+  const { error } = await supabase.from('pa_room').update(row).eq('key', key);
+  if (error) throw error;
+}
+
+export async function listPaRequests(roomKey: string): Promise<PaRequest[]> {
+  const [q, f, m, n] = await Promise.all([
+    supabase.from('pa_request').select('*').eq('room_key', roomKey).order('no'),
+    supabase.from('pa_request_file').select('*').eq('room_key', roomKey).order('at'),
+    supabase.from('pa_request_msg').select('*').eq('room_key', roomKey).order('at'),
+    supabase.from('pa_request_note').select('request_id, memo').eq('room_key', roomKey),
+  ]);
+  for (const r of [q, f, m]) if (r.error) throw r.error;
+  const memo = new Map((n.data ?? []).map((x: any) => [x.request_id as string, x.memo as string]));
+  const files = new Map<string, PaFile[]>();
+  for (const x of (f.data as any[]) ?? []) {
+    const l = files.get(x.request_id) ?? [];
+    l.push({ id: x.id, requestId: x.request_id, path: x.path, name: x.name, size: Number(x.size) || 0, byName: x.by_name, bySide: x.by_side, byId: x.by_id, at: x.at });
+    files.set(x.request_id, l);
+  }
+  const msgs = new Map<string, PaMsg[]>();
+  for (const x of (m.data as any[]) ?? []) {
+    const l = msgs.get(x.request_id) ?? [];
+    l.push({ id: x.id, requestId: x.request_id, body: x.body, byName: x.by_name, bySide: x.by_side, at: x.at });
+    msgs.set(x.request_id, l);
+  }
+  return ((q.data as any[]) ?? []).map((r) => ({
+    id: r.id, roomKey: r.room_key, no: r.no, category: r.category, content: r.content, reason: r.reason, target: r.target,
+    dueText: r.due_text, dueDate: r.due_date, status: r.status, statusAt: r.status_at, statusBy: r.status_by, closed: r.closed,
+    memo: memo.get(r.id) ?? '', files: files.get(r.id) ?? [], msgs: msgs.get(r.id) ?? [],
+  }));
+}
+
+const textCols = (r: PaRequestRow) => ({
+  category: r.category, content: r.content, reason: r.reason, target: r.target, due_text: r.dueText, due_date: r.dueDate,
+});
+
+/**
+ * 요청자료 엑셀을 반영한다 — No 가 열쇠. 있는 건은 문구 · 기한 · 내부 메모만 고치고(상태 · 파일 · 대화 그대로),
+ * 새 No 는 넣고, 엑셀에서 빠진 No 는 닫는다.
+ */
+export async function importPaRequests(roomKey: string, rows: PaRequestRow[]): Promise<{ added: number; updated: number; closed: number; reopened: number }> {
+  const { data: ex, error } = await supabase.from('pa_request').select('id, no, closed').eq('room_key', roomKey);
+  if (error) throw error;
+  const plan = paRequestMerge((ex ?? []).map((e: any) => ({ id: e.id, no: e.no, closed: e.closed })), rows);
+  const now = new Date().toISOString();
+  const notes: { request_id: string; room_key: string; memo: string; updated_at: string }[] = [];
+
+  if (plan.inserts.length) {
+    const { data, error: e } = await supabase.from('pa_request')
+      .insert(plan.inserts.map((r) => ({ room_key: roomKey, no: r.no, ...textCols(r) }))).select('id, no');
+    if (e) throw e;
+    const memoByNo = new Map(plan.inserts.map((r) => [r.no, r.memo]));
+    for (const d of (data as any[]) ?? []) notes.push({ request_id: d.id, room_key: roomKey, memo: memoByNo.get(d.no) ?? '', updated_at: now });
+  }
+  for (const u of plan.updates) {
+    const patch: Record<string, unknown> = { ...textCols(u.row), updated_at: now };
+    if (u.reopen) patch.closed = false;
+    const { error: e } = await supabase.from('pa_request').update(patch).eq('id', u.id);
+    if (e) throw e;
+    notes.push({ request_id: u.id, room_key: roomKey, memo: u.row.memo, updated_at: now });
+  }
+  if (plan.closes.length) {
+    const { error: e } = await supabase.from('pa_request').update({ closed: true, updated_at: now }).in('id', plan.closes);
+    if (e) throw e;
+  }
+  if (notes.length) {
+    const { error: e } = await supabase.from('pa_request_note').upsert(notes, { onConflict: 'request_id' });
+    if (e) throw e;
+  }
+  return { added: plan.inserts.length, updated: plan.updates.length, closed: plan.closes.length, reopened: plan.updates.filter((u) => u.reopen).length };
+}
+
+/** 인덕 — 상태를 바꾼다(확인 · 보완요청 등). 보완요청이면 사유를 대화에 남긴다. */
+export async function setPaStatus(id: string, status: PaStatus, byName: string, reason?: string): Promise<void> {
+  if (reason?.trim()) await addPaMsg(id, `[보완요청] ${reason.trim()}`);
+  const { error } = await supabase.from('pa_request')
+    .update({ status, status_at: new Date().toISOString(), status_by: byName, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw error;
+}
+
+/** 인덕 — 건 하나 닫기 · 다시 열기. */
+export async function setPaClosed(id: string, closed: boolean): Promise<void> {
+  const { error } = await supabase.from('pa_request').update({ closed, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw error;
+}
+
+/** 인덕 — 내부 메모 고치기. */
+export async function savePaMemo(roomKey: string, requestId: string, memo: string): Promise<void> {
+  const { error } = await supabase.from('pa_request_note')
+    .upsert({ request_id: requestId, room_key: roomKey, memo, updated_at: new Date().toISOString() }, { onConflict: 'request_id' });
+  if (error) throw error;
+}
+
+/** 회사 · 인덕 — 「해당 없음」 표시 / 거두기. */
+export async function markPaNa(id: string, on: boolean): Promise<void> {
+  const { error } = await supabase.rpc('pa_request_na', { p_id: id, p_on: on });
+  if (error) throw error;
+}
+
+export async function addPaMsg(requestId: string, body: string): Promise<void> {
+  const { data: u } = await supabase.auth.getUser();
+  const { error } = await supabase.from('pa_request_msg').insert({ request_id: requestId, body: body.trim(), by_id: u.user?.id });
+  if (error) throw error;
+}
+
+/** 파일당 상한 — 저장소 요금제(무료)의 파일당 한도와 같다. */
+export const PA_MAX_FILE = 50 * 1024 * 1024;
+
+export async function uploadPaFile(roomKey: string, requestId: string, file: File): Promise<void> {
+  if (file.size > PA_MAX_FILE) throw new Error(`「${file.name}」은 ${(file.size / 1048576).toFixed(1)}MB 라 올릴 수 없습니다(한 파일 50MB 까지). 나누거나 압축해 주세요.`);
+  const path = `${roomKey}/requests/${requestId}/${crypto.randomUUID()}.${paFileExt(file.name)}`;
+  const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined });
+  if (upErr) throw new Error(`파일을 올리지 못했습니다: ${upErr.message}`);
+  const { data: u } = await supabase.auth.getUser();
+  const { error } = await supabase.from('pa_request_file').insert({ request_id: requestId, room_key: roomKey, path, name: file.name, size: file.size, by_id: u.user?.id });
+  if (error) {
+    await supabase.storage.from(BUCKET).remove([path]);
+    throw error;
+  }
+}
+
+export async function deletePaFile(f: PaFile): Promise<void> {
+  const { error } = await supabase.from('pa_request_file').delete().eq('id', f.id);
+  if (error) throw error;
+  await supabase.storage.from(BUCKET).remove([f.path]);
+}
+
+export async function downloadPaFile(f: PaFile): Promise<void> {
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(f.path, 120, { download: f.name });
+  if (error || !data) throw new Error(`내려받지 못했습니다: ${error?.message ?? ''}`);
+  window.location.href = data.signedUrl;
+}
+
+// ── 회사 계정 연결 ─────────────────────────────────────────────────────────
+
+export interface PaClientUser { id: string; name: string; email: string }
+
+/** 연결할 수 있는 회사 담당자 계정(등급 client_user). */
+export async function listClientUsers(): Promise<PaClientUser[]> {
+  const { data, error } = await supabase.from('profiles').select('id, name, email').eq('role', 'client_user').order('name');
+  if (error) throw error;
+  return (data ?? []).map((r: any) => ({ id: r.id, name: r.name ?? '', email: r.email ?? '' }));
+}
+
+export async function listPaAccess(roomKey: string): Promise<string[]> {
+  const { data, error } = await supabase.from('pa_access').select('user_id').eq('room_key', roomKey);
+  if (error) throw error;
+  return (data ?? []).map((r: any) => r.user_id);
+}
+
+export async function grantPaAccess(roomKey: string, userId: string): Promise<void> {
+  const { error } = await supabase.from('pa_access').insert({ room_key: roomKey, user_id: userId });
+  if (error && error.code !== '23505') throw error;
+}
+
+export async function revokePaAccess(roomKey: string, userId: string): Promise<void> {
+  const { error } = await supabase.from('pa_access').delete().eq('room_key', roomKey).eq('user_id', userId);
+  if (error) throw error;
+}
+
+/** 담당 회계사로 고를 사람 — 회계사 · 최고관리자. */
+export async function listPaCpas(): Promise<{ id: string; name: string }[]> {
+  const { data, error } = await supabase.from('profiles').select('id, name, role').in('role', ['superuser', 'accountant']).order('name');
+  if (error) throw error;
+  return (data ?? []).map((r: any) => ({ id: r.id, name: r.name ?? '' }));
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */

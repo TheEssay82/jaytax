@@ -106,6 +106,8 @@ export const MENU_GROUPS: MenuGroup[] = [
       // K-IFRS 1118 월결산 — 회사가 SAP 분개장 하나로 1118 손익계산서를 만든다(사용자 2026-11-09). 분개장은 브라우저 안에서만.
       // 회사 담당자(외부인)는 EXTERNAL_ALLOWED_TABS 로 이 화면만 열고, 데이터는 ifrs18_access 로 연결된 회사만 보인다(0189).
       { section: '고객사', id: 'ifrs18', label: '📐 K-IFRS 1118 월결산', cap: 'viewAuditPapers' },
+      // 결산지원 방(2026-12-20, docs/결산지원방/설계.md) — PA 회사와 요청자료를 주고받는다. 회사 담당자는 /pa_<방키> 로만 들어온다.
+      { section: '고객사', id: 'pa', label: '📦 결산지원 방', cap: 'viewAuditPapers' },
     ],
   },
   {

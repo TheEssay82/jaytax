@@ -77,6 +77,7 @@ export const MENU_PERMS: Record<string, MenuPerm> = {
   'auditprog': { write: { ...AUDIT } },
   'je': { use: { all: '준비 중' }, write: READ_ONLY },
   'ifrs18': { write: { ...AUDIT, external: '일부: 연결된 회사의 주의계정 판단만', client_user: '일부: 연결된 회사의 주의계정 판단만' }, note: '판단표 올리기는 최고관리자 · 회계사. 분개장은 서버에 올리지 않는다(브라우저 안 계산)' },
+  'pa': { write: { ...AUDIT, client_user: '일부: 연결된 방의 요청자료에 파일 · 메모 · 해당 없음(주소 /pa_<방키>, 2단계 인증 필수)' }, note: '내부 메모는 인덕만. 회사는 메뉴 없이 회사 주소로만 들어온다' },
 
   // ── 일반업무관리 ──
   'doc-send-work': {

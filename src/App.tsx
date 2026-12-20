@@ -8,6 +8,8 @@ import { useNumericPlusKey } from './lib/useNumericPlusKey';
 import Ifrs18Page from './components/ifrs18/Ifrs18Page';
 import ClientUserHome from './components/ifrs18/ClientUserHome';
 import { ifrs18KeyFromPath } from './lib/ifrs18';
+import PaPage from './components/pa/PaPage';
+import { paKeyFromPath } from './lib/paRequest';
 
 function Gate() {
   useNumericPlusKey(); // 전역: 금액칸에서 '+' → '000'
@@ -20,7 +22,7 @@ function Gate() {
     );
   }
   if (!session) return <Login />;
-  // 넵튠이용자는 본 앱(메뉴)을 보지 않는다 — 자기 회사 1118 화면만(2026-11-09).
+  // 넵튠이용자는 본 앱(메뉴)을 보지 않는다 — 자기 회사 1118 화면 · 결산지원 방만(2026-11-09 · 12-20).
   return <MfaGate>{role === 'client_user' ? <ClientUserHome /> : <AppShell />}</MfaGate>;
 }
 
@@ -43,6 +45,15 @@ function Ifrs18Gate({ clientKey }: { clientKey: string }) {
     return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>;
   }
   return session ? <MfaGate><Ifrs18Page clientKey={clientKey} /></MfaGate> : <Login />;
+}
+
+/** 결산지원 방 회사 주소(/pa_<방키>) — 로그인 · 2단계 인증은 본 앱과 같고, 그 방 하나만 보인다. 회사 담당자는 인증 등록이 필수. */
+function PaGate({ roomKey }: { roomKey: string }) {
+  const { session, loading } = useAuth();
+  if (loading) {
+    return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>;
+  }
+  return session ? <MfaGate><PaPage roomKey={roomKey} /></MfaGate> : <Login />;
 }
 
 /** 습작 관리: 로그인은 필요하지만 좌측 메뉴에는 노출하지 않는 숨김 URL(/essay/admin). */
@@ -77,6 +88,15 @@ export default function App() {
     return (
       <AuthProvider>
         <Ifrs18Gate clientKey={k1118} />
+      </AuthProvider>
+    );
+  }
+
+  const pa = paKeyFromPath(path);
+  if (pa) {
+    return (
+      <AuthProvider>
+        <PaGate roomKey={pa} />
       </AuthProvider>
     );
   }
