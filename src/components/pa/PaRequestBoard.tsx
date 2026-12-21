@@ -8,10 +8,10 @@ import { readWorkbook } from '../../lib/xlsxRead';
 import { paRequestParse, paRequestMerge, paSummary, paOverdue, type PaParseResult, type PaStatus } from '../../lib/paRequest';
 import {
   listPaRequests, importPaRequests, setPaStatus, setPaClosed, savePaMemo, markPaNa, addPaMsg,
-  uploadPaFile, deletePaFile, downloadPaFile, type PaRequest, type PaRoom,
+  uploadPaFile, deletePaFile, downloadPaFile, readPaPackage, type PaRequest, type PaRoom,
 } from '../../lib/paApi';
 
-const STATUS_COLOR: Record<PaStatus, { bg: string; fg: string }> = {
+export const STATUS_COLOR: Record<PaStatus, { bg: string; fg: string }> = {
   요청: { bg: '#F1F5F9', fg: '#475569' },
   제출: { bg: '#DBEAFE', fg: '#1D4ED8' },
   확인: { bg: '#DCFCE7', fg: '#15803D' },
@@ -24,7 +24,20 @@ const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10
 const when = (s: string) => { const d = new Date(s); const p = (n: number) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const mb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
-function Badge({ s }: { s: PaStatus }) {
+const won = (n: number | null) => (n == null ? '—' : n < 0 ? `(${Math.abs(Math.round(n)).toLocaleString()})` : Math.round(n).toLocaleString());
+/** 패키지 파일 한 줄 요약 — 기간 · 차대 일치 · 당기순이익. */
+export function PkgBrief({ p }: { p: NonNullable<PaRequest['files'][number]['parsed']> }) {
+  if (p.balanced == null) return <span style={{ color: 'var(--ink-3)' }} title={p.unread.join(' · ')}>양식 다름 — 파일만 받음</span>;
+  return (
+    <span style={{ color: 'var(--ink-2)' }}>
+      {p.periodTo ? `~${p.periodTo} · ` : ''}
+      <b style={{ color: p.balanced ? '#15803D' : '#DC2626' }}>{p.balanced ? '차대 일치' : '차대 불일치'}</b>
+      {' '}· 자산 {won(p.assets)} · 순이익 {won(p.netIncome)}{p.uncached ? ' · ⚠ 계산값 없음' : ''}
+    </span>
+  );
+}
+
+export function Badge({ s }: { s: PaStatus }) {
   const c = STATUS_COLOR[s];
   return <span style={{ background: c.bg, color: c.fg, borderRadius: 10, padding: '1px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>{s === '해당없음' ? '해당 없음' : s}</span>;
 }
@@ -42,7 +55,7 @@ export default function PaRequestBoard({ room, staff, reloadSignal = 0 }: { room
   const xlsRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    try { setRows(await listPaRequests(room.key)); setErr(null); }
+    try { setRows((await listPaRequests(room.key)).filter((r) => r.kind === 'req')); setErr(null); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); setRows([]); }
   }, [room.key]);
   useEffect(() => { setRows(null); setOpenId(null); void load(); }, [load, reloadSignal]);
@@ -169,7 +182,7 @@ export default function PaRequestBoard({ room, staff, reloadSignal = 0 }: { room
   );
 }
 
-function RequestDetail({ r, room, staff, ro, canWrite, busy, run, profileName }: {
+export function RequestDetail({ r, room, staff, ro, canWrite, busy, run, profileName }: {
   r: PaRequest; room: PaRoom; staff: boolean; ro: boolean; canWrite: boolean; busy: boolean; profileName: string;
   run: (f: () => Promise<void>, done?: string) => Promise<void>;
 }) {
@@ -181,7 +194,7 @@ function RequestDetail({ r, room, staff, ro, canWrite, busy, run, profileName }:
 
   const upload = (files: FileList) => {
     const list = [...files];
-    void run(async () => { for (const f of list) await uploadPaFile(room.key, r.id, f); }, `${list.length}개 파일을 올렸습니다.`);
+    void run(async () => { for (const f of list) await uploadPaFile(room.key, r.id, f, r.kind === 'pkg' ? await readPaPackage(f) : null); }, `${list.length}개 파일을 올렸습니다.`);
   };
   const canDelete = (f: PaRequest['files'][number]) => (staff ? !ro : canWrite && f.bySide === '회사' && r.status !== '확인');
 
@@ -194,6 +207,7 @@ function RequestDetail({ r, room, staff, ro, canWrite, busy, run, profileName }:
           <div key={f.id} style={{ display: 'flex', gap: 6, alignItems: 'baseline', padding: '2px 0' }}>
             <a href="#" onClick={(e) => { e.preventDefault(); void run(() => downloadPaFile(f)); }}>{f.name}</a>
             <span style={{ color: 'var(--ink-3)' }}>{mb(f.size)} · {f.byName ?? ''}({f.bySide}) · {when(f.at)}</span>
+            {f.parsed && <PkgBrief p={f.parsed} />}
             {canDelete(f) && (
               <button className="btn-sm" style={{ marginLeft: 'auto' }} disabled={busy}
                 onClick={() => { if (confirm(`「${f.name}」을 지울까요?`)) void run(() => deletePaFile(f), '파일을 지웠습니다.'); }}>지우기</button>
@@ -243,7 +257,7 @@ function RequestDetail({ r, room, staff, ro, canWrite, busy, run, profileName }:
 
         {staff && (
           <div style={{ marginTop: 12 }}>
-            <div style={{ fontWeight: 700 }}>🔒 내부 메모 <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>— 인덕만 봅니다(엑셀 「비고」)</span></div>
+            <div style={{ fontWeight: 700 }}>🔒 내부 메모 <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>— 인덕만 봅니다{r.kind === 'req' ? '(엑셀 「비고」)' : ''}</span></div>
             <textarea value={memo} onChange={(e) => setMemo(e.target.value)} rows={3} style={{ width: '100%' }} disabled={ro} />
             {memo !== r.memo && <button className="btn-sm" disabled={busy} onClick={() => void run(() => savePaMemo(room.key, r.id, memo), '내부 메모를 저장했습니다.')}>메모 저장</button>}
           </div>

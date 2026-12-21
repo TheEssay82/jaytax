@@ -114,3 +114,33 @@ test('공시목록 ↔ DSD 제목 잇기 — 같은 열쇠 먼저, 품는 후보
   assert.equal(m.get('법인세비용 및 이연법인세'), dsd[4]);
   assert.equal(m.has('사업결합'), false);
 });
+
+test('연결 정산표 — Cover · 검증 · 공시목록 없이 BS 머리 · 합계 칸 · 누적 칸 · 지배/비지배 귀속', () => {
+  const cbs = sheet('BS', {
+    2: [null, null, null, null, '연결 재무상태표'],
+    3: [null, null, null, null, '주식회사 가나와 그 종속기업', null, null, null, null, '(단위: 원)'],
+    4: [null, 'Element ID', null, null, '과               목', '주석', '제12(당)기 반기말', null, '제11(전)기말', null, null, null, '당기', 46203],
+    6: [null, null, null, null, 'Ⅰ. 유동자산', null, null, 70, null, 60],
+    7: [null, null, null, null, '   현금', '4', 70, null, 60],
+    30: [null, null, null, null, '자   산   총   계', null, null, 100, null, 90],
+    50: [null, null, null, null, '부   채   총   계', null, null, 30, null, 25],
+    64: [null, null, null, null, '자   본   총   계', null, null, 70, null, 65],
+    65: [null, null, null, null, '부채와 자본총계', null, null, 100, null, 90],
+  });
+  const cis = sheet('IS', {
+    4: [null, 'Element ID', null, null, '과      목', '주석', '제12(당)기 반기', null, '제11(전)기 반기'],
+    5: [null, null, null, null, null, null, '3개월', '누적', '3개월', '누적'],
+    8: [null, null, null, null, '영업이익(손실)', null, -3, 5, 1, 2],
+    17: [null, null, null, null, '반기순이익(손실)', null, -4, -6, 1, 2],
+    27: [null, null, null, null, '반기순이익(손실)의 귀속'],
+    28: [null, null, null, null, '　지배기업소유주지분 ', null, -1, 2, 1, 1],
+    29: [null, null, null, null, '　비지배주주지분 ', null, -3, -8, 0, 1],
+    30: [null, null, null, null, '총포괄손익의 귀속'],
+    31: [null, null, null, null, '　지배기업소유주지분 ', null, 99, 99],
+  });
+  const r = paWtbRead([cbs, cis, sheet('NCI', { 1: ['x'] })]);
+  assert.equal(r.consolidated, true);
+  assert.deepEqual(r.unread, [], '연결은 검증 · 공시목록이 없어도 「읽지 못함」이 아니다');
+  assert.deepEqual(r.cover, { company: '주식회사 가나와 그 종속기업', periodEnd: '2026-06-30', periodKind: '반기', unit: '원' });
+  assert.deepEqual(r.fs, { totalAssets: 100, totalLiabilities: 30, totalEquity: 70, operatingIncome: 5, netIncome: -6, ownersNetIncome: 2, nciNetIncome: -8 });
+});

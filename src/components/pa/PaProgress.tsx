@@ -36,6 +36,7 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
   const [snaps, setSnaps] = useState<PaSnapshot[] | null>(null);
   const [notices, setNotices] = useState<PaNotice[]>([]);
   const [reqSum, setReqSum] = useState<{ confirmed: number; total: number } | null>(null);
+  const [pkgSum, setPkgSum] = useState<{ got: number; confirmed: number; total: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,8 +47,10 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
     try {
       const [s, n, q] = await Promise.all([listPaSnapshots(room.key), listPaNotices(room.key), listPaRequests(room.key)]);
       setSnaps(s); setNotices(n);
-      const sum = paSummary(q, today());
+      const sum = paSummary(q.filter((r) => r.kind === 'req'), today());
       setReqSum({ confirmed: sum.confirmed, total: sum.total - sum.na });
+      const pk = q.filter((r) => r.kind === 'pkg' && !r.closed);
+      setPkgSum(pk.length ? { got: pk.filter((r) => r.files.length > 0).length, confirmed: pk.filter((r) => r.status === '확인').length, total: pk.length } : null);
       setErr(null);
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setSnaps([]); }
   }, [room.key]);
@@ -97,8 +100,11 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Card label="기준일" value={w?.cover?.periodEnd ?? '—'} sub={w?.cover ? `${w.cover.periodKind ?? ''} · 단위 ${w.cover.unit || '—'}` : undefined} />
             <Card label="최신 판 올린 때" value={latest ? when(latest.at).slice(5) : '—'} sub={latest ? `${latest.kind === 'wtb' ? '정산표' : 'DSD'} · ${latest.byName ?? ''}` : undefined} />
-            <Card label="검증 OK" value={w?.checks ? `${chk.ok} / ${chk.total}` : '—'} sub={chk.unknown ? `${chk.unknown}줄은 값 없음` : chk.issues.length ? `확인 ${chk.issues.length}줄` : w?.checks ? '모두 OK' : undefined} />
-            <Card label="주석 완료" value={w?.notes ? `${ns.done} / ${ns.total}` : '—'} sub="이번 기간 대상" />
+            {!w?.consolidated && <Card label="검증 OK" value={w?.checks ? `${chk.ok} / ${chk.total}` : '—'} sub={chk.unknown ? `${chk.unknown}줄은 값 없음` : chk.issues.length ? `확인 ${chk.issues.length}줄` : w?.checks ? '모두 OK' : undefined} />}
+            {w?.notes || !d
+              ? <Card label="주석 완료" value={w?.notes ? `${ns.done} / ${ns.total}` : '—'} sub="이번 기간 대상" />
+              : <Card label="주석 다 채움" value={`${d.notes.filter((n) => n.fill != null && n.fill >= 1).length} / ${d.notes.filter((n) => n.fill != null).length}`} sub="DSD 숫자 주석 기준" />}
+            {pkgSum && <Card label="패키지 확인" value={`${pkgSum.confirmed} / ${pkgSum.total}`} sub={`받음 ${pkgSum.got}곳`} />}
             <Card label="요청자료 확인" value={reqSum ? `${reqSum.confirmed} / ${reqSum.total}` : '—'} sub="해당 없음 제외" />
           </div>
         )}
@@ -116,7 +122,7 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
           <table style={{ borderCollapse: 'collapse', marginTop: 6 }}>
             <thead><tr><th style={th}>과목</th><th style={th}>최신 판</th>{prevW && <th style={th}>전 판</th>}{prevW && <th style={th}>변동</th>}</tr></thead>
             <tbody>
-              {FS_LINES.map(([k, label]) => {
+              {[...FS_LINES, ...(w.fs.ownersNetIncome !== undefined ? [['ownersNetIncome', ' ㄴ 지배기업 소유주'], ['nciNetIncome', ' ㄴ 비지배지분']] as [keyof PaFs, string][] : [])].map(([k, label]) => {
                 const cur = w.fs![k]; const prev = prevW?.fs?.[k] ?? null;
                 return (
                   <tr key={k}>
@@ -274,6 +280,7 @@ function History({ snaps, staff, canWrite, busy, run, roomKey }: { snaps: PaSnap
   const summary = (s: { kind: PaSnapKind; parsed: unknown }) => {
     if (s.kind === 'wtb') {
       const w = s.parsed as PaWtbResult; const c = paCheckScore(w.checks);
+      if (w.consolidated) return `연결 정산표 · ${w.cover?.periodEnd ?? ''} · 자산 ${won(w.fs?.totalAssets)}${w.uncached ? ' · ⚠ 계산값 없음' : ''}`;
       return `공시목록 ${w.notes?.length ?? '—'}줄 · 검증 ${w.checks ? `${c.ok}/${c.total}` : '—'}${w.uncached ? ' · ⚠ 계산값 없음' : ''}`;
     }
     const d = s.parsed as PaDsdResult;

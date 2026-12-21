@@ -3,9 +3,10 @@
 //   내부 메모(pa_request_note)는 회사 쪽에서 읽으면 빈 목록이 온다.
 import { unzipSync, strFromU8 } from 'fflate';
 import { supabase } from './supabase';
-import { readWorkbook } from './xlsxRead';
+import { readWorkbook, sheetNames } from './xlsxRead';
 import { paWtbRead, type PaWtbResult } from './paWtbRead';
 import { paDsdRead, type PaDsdResult } from './paDsdRead';
+import { paPkgRead, type PaPkgResult } from './paPkgRead';
 import {
   paRequestMerge, paFileExt,
   type PaRequestRow, type PaStatus, type PaPeriod, type PaScope,
@@ -18,10 +19,11 @@ export interface PaRoom {
   cpaId: string | null; cpaName: string | null; status: '진행' | '닫힘'; createdAt: string;
 }
 
-export interface PaFile { id: string; requestId: string; path: string; name: string; size: number; byName: string | null; bySide: '인덕' | '회사' | null; byId: string | null; at: string }
+export interface PaFile { id: string; requestId: string; path: string; name: string; size: number; byName: string | null; bySide: '인덕' | '회사' | null; byId: string | null; at: string;
+  /** 패키지 파일 — 올릴 때 읽은 요약(paPkgRead) */ parsed?: PaPkgResult | null }
 export interface PaMsg { id: string; requestId: string; body: string; byName: string | null; bySide: '인덕' | '회사' | null; at: string }
 export interface PaRequest {
-  id: string; roomKey: string; no: number; category: string; content: string; reason: string; target: string;
+  id: string; roomKey: string; kind: 'req' | 'pkg'; no: number; category: string; content: string; reason: string; target: string;
   dueText: string; dueDate: string | null; status: PaStatus; statusAt: string | null; statusBy: string | null; closed: boolean;
   /** 인덕만 — 회사 쪽에서는 늘 빈 글. */
   memo: string;
@@ -83,7 +85,7 @@ export async function listPaRequests(roomKey: string): Promise<PaRequest[]> {
   const files = new Map<string, PaFile[]>();
   for (const x of (f.data as any[]) ?? []) {
     const l = files.get(x.request_id) ?? [];
-    l.push({ id: x.id, requestId: x.request_id, path: x.path, name: x.name, size: Number(x.size) || 0, byName: x.by_name, bySide: x.by_side, byId: x.by_id, at: x.at });
+    l.push({ id: x.id, requestId: x.request_id, path: x.path, name: x.name, size: Number(x.size) || 0, byName: x.by_name, bySide: x.by_side, byId: x.by_id, at: x.at, parsed: x.parsed ?? null });
     files.set(x.request_id, l);
   }
   const msgs = new Map<string, PaMsg[]>();
@@ -93,7 +95,7 @@ export async function listPaRequests(roomKey: string): Promise<PaRequest[]> {
     msgs.set(x.request_id, l);
   }
   return ((q.data as any[]) ?? []).map((r) => ({
-    id: r.id, roomKey: r.room_key, no: r.no, category: r.category, content: r.content, reason: r.reason, target: r.target,
+    id: r.id, roomKey: r.room_key, kind: r.kind ?? 'req', no: r.no, category: r.category, content: r.content, reason: r.reason, target: r.target,
     dueText: r.due_text, dueDate: r.due_date, status: r.status, statusAt: r.status_at, statusBy: r.status_by, closed: r.closed,
     memo: memo.get(r.id) ?? '', files: files.get(r.id) ?? [], msgs: msgs.get(r.id) ?? [],
   }));
@@ -108,7 +110,7 @@ const textCols = (r: PaRequestRow) => ({
  * 새 No 는 넣고, 엑셀에서 빠진 No 는 닫는다.
  */
 export async function importPaRequests(roomKey: string, rows: PaRequestRow[]): Promise<{ added: number; updated: number; closed: number; reopened: number }> {
-  const { data: ex, error } = await supabase.from('pa_request').select('id, no, closed').eq('room_key', roomKey);
+  const { data: ex, error } = await supabase.from('pa_request').select('id, no, closed').eq('room_key', roomKey).eq('kind', 'req');
   if (error) throw error;
   const plan = paRequestMerge((ex ?? []).map((e: any) => ({ id: e.id, no: e.no, closed: e.closed })), rows);
   const now = new Date().toISOString();
@@ -175,13 +177,13 @@ export async function addPaMsg(requestId: string, body: string): Promise<void> {
 /** 파일당 상한 — 저장소 요금제(무료)의 파일당 한도와 같다. */
 export const PA_MAX_FILE = 50 * 1024 * 1024;
 
-export async function uploadPaFile(roomKey: string, requestId: string, file: File): Promise<void> {
+export async function uploadPaFile(roomKey: string, requestId: string, file: File, parsed?: PaPkgResult | null): Promise<void> {
   if (file.size > PA_MAX_FILE) throw new Error(`「${file.name}」은 ${(file.size / 1048576).toFixed(1)}MB 라 올릴 수 없습니다(한 파일 50MB 까지). 나누거나 압축해 주세요.`);
   const path = `${roomKey}/requests/${requestId}/${crypto.randomUUID()}.${paFileExt(file.name)}`;
   const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined });
   if (upErr) throw new Error(`파일을 올리지 못했습니다: ${upErr.message}`);
   const { data: u } = await supabase.auth.getUser();
-  const { error } = await supabase.from('pa_request_file').insert({ request_id: requestId, room_key: roomKey, path, name: file.name, size: file.size, by_id: u.user?.id });
+  const { error } = await supabase.from('pa_request_file').insert({ request_id: requestId, room_key: roomKey, path, name: file.name, size: file.size, by_id: u.user?.id, parsed: parsed ?? null });
   if (error) {
     await supabase.storage.from(BUCKET).remove([path]);
     throw error;
@@ -313,4 +315,29 @@ export async function addPaNotice(roomKey: string, body: string): Promise<void> 
 export async function deletePaNotice(id: string): Promise<void> {
   const { error } = await supabase.from('pa_notice').delete().eq('id', id);
   if (error) throw error;
+}
+
+// ── ③ 종속회사 연결 패키지 (0244) — 패키지 한 곳 = pa_request(kind 'pkg') 한 건 ─────────────
+
+/** 패키지 칸에 회사를 더한다 — 이미 있는 이름(닫힌 것 포함)은 건너뛴다. */
+export async function addPaPackages(roomKey: string, names: string[]): Promise<number> {
+  const { data: ex, error } = await supabase.from('pa_request').select('no, content').eq('room_key', roomKey).eq('kind', 'pkg');
+  if (error) throw error;
+  const have = new Set((ex ?? []).map((e) => String(e.content).replace(/\s+/g, '')));
+  let no = Math.max(0, ...(ex ?? []).map((e) => Number(e.no) || 0));
+  const add = [...new Set(names.map((n) => n.trim()).filter(Boolean))].filter((n) => !have.has(n.replace(/\s+/g, '')));
+  if (!add.length) return 0;
+  const { error: e } = await supabase.from('pa_request').insert(add.map((n) => ({ room_key: roomKey, kind: 'pkg', no: (no += 1), category: '연결 패키지', content: n })));
+  if (e) throw e;
+  return add.length;
+}
+
+/** 패키지 엑셀이면 읽어서 요약을 돌려준다 — 엑셀이 아니거나 읽다 실패하면 null(파일은 그대로 올린다). */
+export async function readPaPackage(file: File): Promise<PaPkgResult | null> {
+  if (!/\.xlsx$/i.test(file.name)) return null;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const names = sheetNames(bytes);
+    return paPkgRead(readWorkbook(bytes, (n) => ['cover', 'tb'].includes(n.replace(/\s+/g, '').toLowerCase())), names);
+  } catch { return null; }
 }

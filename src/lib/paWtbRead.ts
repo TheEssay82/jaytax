@@ -18,7 +18,10 @@ export interface PaNoteRow {
   /** 이번 기간 — 'O' 대상 · '작성제외' · '' 모름 */ thisPeriod: string;
   remark: string;
 }
-export interface PaFs { totalAssets: number | null; totalLiabilities: number | null; totalEquity: number | null; operatingIncome: number | null; netIncome: number | null }
+export interface PaFs {
+  totalAssets: number | null; totalLiabilities: number | null; totalEquity: number | null; operatingIncome: number | null; netIncome: number | null;
+  /** 연결 — 순이익의 지배기업 소유주 · 비지배 귀속 */ ownersNetIncome?: number | null; nciNetIncome?: number | null;
+}
 
 export interface PaWtbResult {
   cover: PaWtbCover | null;
@@ -29,6 +32,8 @@ export interface PaWtbResult {
   uncached: boolean;
   /** 읽지 못한 묶음과 까닭. */
   unread: string[];
+  /** 연결 정산표(BS 제목 「연결 재무상태표」) — 검증 · 공시목록이 원래 없다. */
+  consolidated?: boolean;
 }
 
 const squash = (s: string) => s.replace(/\s+/g, '');
@@ -149,33 +154,75 @@ function readNotes(s: SheetData, period: PaPeriodKind | null): PaNoteRow[] | nul
   return out;
 }
 
-/** BS · IS 에서 당기 열 — 머리 칸의 글이나 수식에 「(당)」·「당기」가 든 열. 없으면 과목 다음 첫 숫자 열. */
-function currentCol(g: Grid): { col: number; headRow: number } | null {
+/**
+ * BS · IS 에서 당기 칸 범위 — 「과목」 머리 줄에서 「(당)」·「당기」가 든 열부터 「(전)」·「전기」 열 앞까지.
+ * 별도 엔진은 당기 한 칸(F)이고, 연결 정산표는 두 칸이다 — BS 는 과목 칸(G) · 합계 칸(H), IS 는 3개월(G) · 누적(H).
+ * 그래서 범위 안에서 값이 든 가장 오른쪽 칸을 읽는다(합계 · 누적).
+ */
+function currentCols(g: Grid): { from: number; to: number; headRow: number; headText: string } | null {
   for (const r of rowsOf(g).slice(0, 15)) {
     const row = g.get(r)!;
     const hasTitle = [...row.values()].some((v) => /^과목$/.test(squash(txt(v))));
     if (!hasTitle) continue;
-    for (const [c, v] of [...row.entries()].sort((a, b) => a[0] - b[0])) {
-      const s = `${v.text ?? ''} ${v.formula ?? ''}`;
-      if (/\(당\)|당\s*기/.test(s)) return { col: c, headRow: r };
-    }
+    const cells = [...row.entries()].sort((a, b) => a[0] - b[0]);
+    const i = cells.findIndex(([, v]) => /\(당\)|당\s*기/.test(`${v.text ?? ''} ${v.formula ?? ''}`));
+    if (i < 0) continue;
+    const from = cells[i][0];
+    const prev = cells.slice(i + 1).find(([, v]) => /\(전\)|전\s*기/.test(`${v.text ?? ''} ${v.formula ?? ''}`));
+    return { from, to: prev ? prev[0] - 1 : from, headRow: r, headText: txt(cells[i][1]) };
   }
   return null;
 }
 
-function readFsLines(s: SheetData, labels: Record<string, RegExp>, miss: { hit: boolean }): Record<string, number | null> | null {
+/** 과목 이름 — 띄어쓰기 · 앞 번호(Ⅰ. 1.)를 뗀다. */
+const label = (v: CellValue | undefined) => squash(txt(v)).replace(/^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ\dIVX]+[.)]/, '');
+
+function readFsLines(s: SheetData, labels: Record<string, RegExp>, miss: { hit: boolean }): { values: Record<string, number | null>; headText: string } | null {
   const g = grid(s);
-  const cur = currentCol(g);
+  const cur = currentCols(g);
   if (!cur) return null;
+  const at = (row: Map<number, CellValue>) => {
+    const local = { hit: false };
+    for (let c = cur.to; c >= cur.from; c -= 1) {
+      const n = numOf(row.get(c), local);
+      if (n != null) return n;
+    }
+    if (local.hit) miss.hit = true;
+    return null;
+  };
   const out: Record<string, number | null> = {};
+  let attrib = false;   // 「…순이익(손실)의 귀속」 다음 줄들 — 지배 · 비지배
   for (const r of rowsOf(g).filter((x) => x > cur.headRow)) {
     const row = g.get(r)!;
     for (const v of row.values()) {
-      const t = squash(txt(v));
-      for (const [k, re] of Object.entries(labels)) if (!(k in out) && re.test(t)) out[k] = numOf(row.get(cur.col), miss);
+      const t = label(v);
+      if (!t) continue;
+      for (const [k, re] of Object.entries(labels)) if (!(k in out) && re.test(t)) out[k] = at(row);
+      if (/순(이익|손실|손익).*귀속/.test(t)) attrib = true;
+      else if (attrib && /^지배기업(의)?소유(주|자)지분$/.test(t) && !('owners' in out)) out.owners = at(row);
+      else if (attrib && /^비지배(주주)?지분$/.test(t) && !('nci' in out)) { out.nci = at(row); attrib = false; }
     }
   }
-  return out;
+  return { values: out, headText: cur.headText };
+}
+
+/** Cover 가 없는 정산표(연결) — BS 머리에서 회사 · 기준일 · 기간 · 단위를 찾는다. */
+function coverFromBs(s: SheetData, headText: string): PaWtbCover | null {
+  const g = grid(s);
+  let company = ''; let unit = ''; let periodEnd: string | null = null;
+  for (const r of rowsOf(g).slice(0, 8)) {
+    const cells = [...g.get(r)!.entries()].sort((a, b) => a[0] - b[0]);
+    cells.forEach(([, v], i) => {
+      const t = txt(v);
+      const u = /\(단위\s*:\s*([^)]+)\)/.exec(t);
+      if (u) unit = u[1].trim();
+      else if (!company && /종속기업|주식회사|㈜|\(주\)/.test(t) && !/재무상태표|과\s*목/.test(t)) company = t;
+      if (!periodEnd && squash(t) === '당기') { const n = cells[i + 1]?.[1]?.num; if (n != null && n > 30000) periodEnd = serialToIso(n); }
+    });
+  }
+  if (!company && !periodEnd) return null;
+  const periodKind: PaPeriodKind | null = /반기/.test(headText) ? '반기' : /분기/.test(headText) ? '분기' : headText ? '온기' : null;
+  return { company, periodEnd, periodKind, unit };
 }
 
 export function paWtbRead(sheets: SheetData[]): PaWtbResult {
@@ -183,30 +230,37 @@ export function paWtbRead(sheets: SheetData[]): PaWtbResult {
   const miss = { hit: false };
   const unread: string[] = [];
 
+  const bsS = by('BS');
+  const isS = by('IS');
+  const consolidated = !!bsS && [...bsS.cells.values()].slice(0, 40).some((v) => /^연결재무상태표$/.test(squash(txt(v))));
+
   const coverS = by('Cover');
-  const cover = coverS ? readCover(coverS) : null;
-  if (!cover) unread.push(coverS ? 'Cover — 「회사명」 칸을 찾지 못함' : 'Cover 시트가 없음');
+  let cover = coverS ? readCover(coverS) : null;
 
   const checkS = by('검증');
   const checks = checkS ? readChecks(checkS, miss) : null;
-  if (!checks) unread.push(checkS ? '검증 — 「항목 · 값」 머리를 찾지 못함' : '검증 시트가 없음');
+  if (!checks && (checkS || !consolidated)) unread.push(checkS ? '검증 — 「항목 · 값」 머리를 찾지 못함' : '검증 시트가 없음');
+
+  const bs = bsS ? readFsLines(bsS, { totalAssets: /^자산총계$/, totalLiabilities: /^부채총계$/, totalEquity: /^자본총계$/ }, miss) : null;
+  const is = isS ? readFsLines(isS, { operatingIncome: /^영업(이익|손실)(\((손실|이익)\))?$/, netIncome: /^(당기|반기|분기)순(이익|손실)(\((손실|이익)\))?$/ }, miss) : null;
+  if (!bs) unread.push(bsS ? 'BS — 당기 열을 찾지 못함' : 'BS 시트가 없음');
+  if (!is) unread.push(isS ? 'IS — 당기 열을 찾지 못함' : 'IS 시트가 없음');
+
+  if (!cover && bsS && bs) cover = coverFromBs(bsS, bs.headText);
+  if (!cover) unread.push(coverS ? 'Cover — 「회사명」 칸을 찾지 못함' : 'Cover 시트가 없음');
 
   const noteS = by('공시목록');
   const notes = noteS ? readNotes(noteS, cover?.periodKind ?? null) : null;
-  if (!notes) unread.push(noteS ? '공시목록 — 「No · 주석 제목」 머리를 찾지 못함' : '공시목록 시트가 없음');
+  if (!notes && (noteS || !consolidated)) unread.push(noteS ? '공시목록 — 「No · 주석 제목」 머리를 찾지 못함' : '공시목록 시트가 없음');
 
-  const bsS = by('BS');
-  const isS = by('IS');
-  const bs = bsS ? readFsLines(bsS, { totalAssets: /^자산총계$/, totalLiabilities: /^부채총계$/, totalEquity: /^자본총계$/ }, miss) : null;
-  const is = isS ? readFsLines(isS, { operatingIncome: /^영업(이익|손실)(\((손실|이익)\))?$/, netIncome: /^당기순(이익|손실)(\((손실|이익)\))?$/ }, miss) : null;
-  if (!bs) unread.push(bsS ? 'BS — 당기 열을 찾지 못함' : 'BS 시트가 없음');
-  if (!is) unread.push(isS ? 'IS — 당기 열을 찾지 못함' : 'IS 시트가 없음');
-  const fs: PaFs | null = bs || is ? {
-    totalAssets: bs?.totalAssets ?? null, totalLiabilities: bs?.totalLiabilities ?? null, totalEquity: bs?.totalEquity ?? null,
-    operatingIncome: is?.operatingIncome ?? null, netIncome: is?.netIncome ?? null,
+  const b = bs?.values; const i = is?.values;
+  const fs: PaFs | null = b || i ? {
+    totalAssets: b?.totalAssets ?? null, totalLiabilities: b?.totalLiabilities ?? null, totalEquity: b?.totalEquity ?? null,
+    operatingIncome: i?.operatingIncome ?? null, netIncome: i?.netIncome ?? null,
+    ...(i && ('owners' in i || 'nci' in i) ? { ownersNetIncome: i.owners ?? null, nciNetIncome: i.nci ?? null } : {}),
   } : null;
 
-  return { cover, checks, notes, fs, uncached: miss.hit, unread };
+  return { cover, checks, notes, fs, uncached: miss.hit, unread, consolidated };
 }
 
 // ── 화면에 쓰는 셈 ─────────────────────────────────────────────────────────
