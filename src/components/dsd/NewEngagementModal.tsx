@@ -61,6 +61,12 @@ export default function NewEngagementModal({ entities, auditIds, onClose, onDone
 
   useEffect(() => { setPeriod(defaultPeriod(fy)); }, [fy]);
 
+  // 찾기 칸에 이름을 쳐서 **한 줄만 남으면 그것을 고른 것으로** 한다 — 넵튠을 쳐 놓고 그 줄을 따로
+  // 누르지 않아 「만들기를 눌러도 안 된다」로 보였다(2026-12-22). 여러 줄이면 사람이 고른다.
+  useEffect(() => {
+    if (q.trim() && hits.length === 1 && entityId !== hits[0].id) setEntityId(hits[0].id);
+  }, [q, hits, entityId]);
+
   // 앞 해 건이 있으면 복제를 기본으로 — 그게 대응표가 쌓이는 길이다.
   useEffect(() => {
     let alive = true;

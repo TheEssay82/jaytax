@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.159.2',
+    date: '2026-12-22',
+    title: '🔧 새 작업 건 — 찾기 결과가 한 줄이면 바로 고름',
+    highlights: [
+      '거래처 찾기 칸에 이름을 쳐서 목록에 한 줄만 남으면 그 거래처를 고른 것으로 합니다 — 전에는 그 줄을 한 번 더 눌러야 해서 「만들기」가 「먼저 거래처를 고르세요」로 막혔습니다.',
+    ],
+  },
+  {
     version: '3.159.1',
     date: '2026-12-22',
     title: '🔧 새 작업 건 — 결산지원 거래처도 목록에',
