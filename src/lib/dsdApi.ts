@@ -105,7 +105,7 @@ export interface NewEngagement {
 }
 
 /**
- * **감사계약이 있는 거래처**만 — 이 시스템이 다루는 대상이다.
+ * **감사계약(또는 결산지원 계약)이 있는 거래처**만 — 이 시스템이 다루는 대상이다.
  *
  * 회계감사(AUD.AUDIT)는 감사team 의 leaf 하나뿐이라 코드로 가른다. 용역·평가 계약만 있는
  * 거래처는 감사보고서를 만들지 않으므로 목록에 내놓지 않는다.
@@ -115,7 +115,9 @@ export async function listAuditEntityIds(): Promise<Set<string>> {
     .from('biz_sales_contract')
     .select('entity_id')
     .eq('team', '감사team')
-    .eq('category_code', 'AUD.AUDIT');
+    // 결산지원(AUD.SVC.CON.CLOSE)도 주석·DSD 를 만든다 — 넵튠(결산지원 방)이 감사계약 없이 목록에서 빠져
+    // 「만들기를 눌러도 반응이 없다」로 보였다(2026-12-22).
+    .in('category_code', ['AUD.AUDIT', 'AUD.SVC.CON.CLOSE']);
   if (error) throw error;
   return new Set(((data ?? []) as { entity_id: string }[]).map((r) => r.entity_id));
 }

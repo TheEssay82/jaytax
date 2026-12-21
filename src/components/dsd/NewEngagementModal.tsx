@@ -110,7 +110,12 @@ export default function NewEngagementModal({ entities, auditIds, onClose, onDone
 
   async function submit() {
     setSay(null);
-    if (!entityId) return tell('먼저 거래처를 고르세요 — 아래 목록에서 한 줄을 누르면 됩니다.');
+    if (!entityId) {
+      document.getElementById('nem-entity')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return tell(auditOnly
+        ? '먼저 거래처를 고르세요 — 맨 위 거래처 목록에서 한 줄을 누르면 됩니다. 목록에 없으면 「감사계약만」 체크를 끄세요.'
+        : '먼저 거래처를 고르세요 — 맨 위 거래처 목록에서 한 줄을 누르면 됩니다.');
+    }
     if (seed === 'file' && !dsd) return tell('작년 감사보고서(.dsd) 파일을 고르거나, 다른 씨앗을 고르세요.');
     setBusy(true);
     try {
@@ -137,13 +142,13 @@ export default function NewEngagementModal({ entities, auditIds, onClose, onDone
       <div className="card" style={{ maxWidth: 580, width: '100%', maxHeight: '88vh', overflowY: 'auto', marginBottom: 0 }}>
         <div className="chdr">새 작업 건{gwp && <span style={{ fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--ink-3)' }}>일반조서 — 거래처·사업연도·재무제표 회계기준만 정합니다</span>}</div>
 
-        <div className="frow"><span className="fl">거래처<span className="req">*</span></span>
+        <div className="frow" id="nem-entity"><span className="fl">거래처<span className="req">*</span></span>
           <div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input className="btn-sm" style={{ flex: 1, textAlign: 'left' }} placeholder="이름이나 코드로 찾기"
                 value={q} onChange={(e) => setQ(e.target.value)} />
               <label style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)', whiteSpace: 'nowrap' }}
-                title="회계감사 계약이 있는 거래처만 봅니다">
+                title="회계감사·결산지원 계약이 있는 거래처만 봅니다">
                 <input type="checkbox" checked={auditOnly} onChange={(e) => setAuditOnly(e.target.checked)} />{' '}
                 감사계약만 ({auditIds.size})
               </label>
