@@ -245,3 +245,31 @@ export function parseNotifyEmails(text: string): { emails: string[]; bad: string
   }
   return { emails, bad };
 }
+
+// ── 결산지원 방 메일 결재(0248) ─────────────────────────────
+export const PA_MAIL_KIND_LABEL: Record<string, string> = { pa_supplement: '보완 요청', pa_msg: '인덕회계법인 메모', pa_notice: '공지' };
+const PA_MAIL_ORDER = ['pa_supplement', 'pa_msg', 'pa_notice'];
+export interface PaMailPayload {
+  recipientKey: string; emails?: string[];
+  rooms?: { key: string; name: string }[];
+  counts?: Record<string, number>;
+  items?: { kind: string; detail: string | null; roomKey: string; at: string }[];
+}
+
+/** 승인하면 나갈 메일의 제목 · 본문(Edge 함수 pa-mail 과 같은 글 — 요청 항목 · 메모 글은 없다). */
+export function paMailPreview(p: PaMailPayload, app = 'https://www.jaytax.co.kr'): { subject: string; text: string } {
+  const items = p.items ?? [];
+  const n = items.length;
+  const countText = PA_MAIL_ORDER.map((k) => [k, items.filter((i) => i.kind === k).length] as const)
+    .filter(([, c]) => c > 0).map(([k, c]) => `${PA_MAIL_KIND_LABEL[k]} ${c}건`).join(' · ');
+  const rooms = p.rooms ?? [];
+  const names = Array.from(new Set(rooms.map((r) => r.name.split(' FY')[0]))).join(', ');
+  return {
+    subject: `[인덕회계법인] 결산지원 방 — 새 알림 ${n}건 (${names})`,
+    text: [
+      `결산지원 방에 새 알림 ${n}건이 있습니다 (${countText}).`,
+      '아래 주소에서 로그인(2단계 인증) 후 확인해 주세요.',
+      ...rooms.map((r) => `· ${r.name}: ${app}/pa_${r.key}`),
+    ].join('\n'),
+  };
+}

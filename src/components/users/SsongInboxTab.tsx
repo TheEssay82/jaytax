@@ -7,6 +7,7 @@ import Guide from '../common/Guide';
 import { kstDateTime } from '../../lib/format';
 import { pathLabel } from '../../lib/salesContractTaxonomy';
 import { supabase } from '../../lib/supabase';
+import { paMailPreview, PA_MAIL_KIND_LABEL, type PaMailPayload } from '../../lib/paRequest';
 import {
   listSsongRequests, approveSsongRequest, rejectSsongRequest, checkContractPayload, checkDocSendPayload, checkInvoicePayload,
   SSONG_KIND_LABEL, type SsongRequest, type SsongContractPayload, type SsongDocSendPayload, type SsongInvoicePayload,
@@ -33,6 +34,17 @@ function rowsOf(r: SsongRequest, n: Names): [string, string][] {
       ['계약일 · 기간', `${p.contractDate ?? '—'} · ${p.startDate ?? '?'} ~ ${p.endDate ?? '계속'}`],
       ['계약확정', p.confirmed === false ? '미계약(예정)' : '확정'],
       ['비고', p.note || '—'],
+    ];
+  }
+  if (r.kind === 'pa_mail') {
+    const p = r.payload as unknown as PaMailPayload;
+    const roomName = new Map((p.rooms ?? []).map((x) => [x.key, x.name]));
+    const mail = paMailPreview(p);
+    return [
+      ['받는 사람', (p.emails ?? []).join(', ') || '—'],
+      ['방', (p.rooms ?? []).map((x) => x.name).join('\n') || '—'],
+      ['쌓인 일(인덕 내부)', (p.items ?? []).map((i) => `${kstDateTime(i.at)} · ${PA_MAIL_KIND_LABEL[i.kind] ?? i.kind}${(p.rooms ?? []).length > 1 ? ` · ${roomName.get(i.roomKey)?.split(' · ').pop() ?? ''}` : ''} — ${i.detail ?? ''}`).join('\n') || '—'],
+      ['나갈 메일(미리보기)', `${mail.subject}\n\n${mail.text}`],
     ];
   }
   if (r.kind === 'invoice_request') {
@@ -90,6 +102,7 @@ export default function SsongInboxTab() {
       const ent = new Set<string>(), pl = new Set<string>(), cl = new Set<string>(), ct = new Set<string>(), co = new Set<string>();
       for (const r of list) {
         const p = r.payload as Record<string, unknown>;
+        if (r.kind === 'pa_mail') continue;
         if (r.kind === 'sales_contract' || r.kind === 'invoice_request') {
           if (p.entityId) ent.add(String(p.entityId));
           if (p.placeId) pl.add(String(p.placeId));
@@ -118,7 +131,7 @@ export default function SsongInboxTab() {
     setConfirming(null); setBusy(r.id); setMsg(null);
     try {
       const made = await approveSsongRequest(r.id);
-      setMsg({ ok: !made.warn, text: `✅ 승인 — ${made.ids.length}건 만들었습니다.${made.warn ? ` ⚠️ ${made.warn}` : ''}` });
+      setMsg({ ok: !made.warn, text: r.kind === 'pa_mail' ? `✅ 승인 — 메일 한 통을 보냈습니다(알림 ${made.ids.length}건).` : `✅ 승인 — ${made.ids.length}건 만들었습니다.${made.warn ? ` ⚠️ ${made.warn}` : ''}` });
     } catch (e) { setMsg({ ok: false, text: `승인 실패(결재는 대기로 남음): ${e instanceof Error ? e.message : String(e)}` }); }
     finally { setBusy(null); void load(); }
   }
@@ -140,6 +153,7 @@ export default function SsongInboxTab() {
         <br />· 고칠 게 있으면 <b>반려</b>하고 사유를 적어 주세요. 쏭비서가 사유를 보고 다시 올립니다.
         <br />· 세금계산서 발행의뢰는 감사팀 「건별 등록」과 같은 코드로 들어가고, 받는 메일은 승인할 때 거래처정보에서 채웁니다(없으면 승인이 멈춥니다).
         <br />· 문서발송 수신자의 주소·전화는 쏭비서에게 주지 않고, 승인할 때 연락처에서 채웁니다. 첨부파일은 승인 뒤 문서발송관리에서 붙입니다.
+        <br />· <b>결산지원 방 메일</b>은 쏭비서가 아니라 JAYTAX 가 올립니다 — 회사에 알릴 일(보완 요청·인덕 메모·공지)을 받는 사람마다 모아 매일 11시·16시에 올리고, 결재 전에 또 생기면 같은 건에 더합니다. 승인하면 「새 알림 n건 + 방 주소」 한 통(내용 없음)이 인덕 웍스 메일로 나가고, 반려하면 보내지 않습니다.
         <br />· 쏭비서의 조회·요청과 대표님의 승인·반려는 모두 <b>접속기록</b>에 남습니다.
       </Guide>
 
@@ -155,7 +169,8 @@ export default function SsongInboxTab() {
 
       {view.map((r) => {
         const problems = r.status === '대기'
-          ? (r.kind === 'sales_contract' ? checkContractPayload(r.payload as unknown as SsongContractPayload)
+          ? (r.kind === 'pa_mail' ? ((r.payload as { items?: unknown[] }).items?.length ? [] : ['쌓인 일이 없습니다'])
+            : r.kind === 'sales_contract' ? checkContractPayload(r.payload as unknown as SsongContractPayload)
             : r.kind === 'invoice_request' ? checkInvoicePayload(r.payload as unknown as SsongInvoicePayload)
             : checkDocSendPayload(r.payload as unknown as SsongDocSendPayload))
           : [];
@@ -170,7 +185,7 @@ export default function SsongInboxTab() {
             {r.reason && <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)', margin: '6px 0' }}>💬 {r.reason}</div>}
             <table className="tbl" style={{ fontSize: 'var(--fs-1)', margin: '6px 0' }}>
               <tbody>
-                {rowsOf(r, names).map(([k, v]) => <tr key={k}><th style={{ width: 150, textAlign: 'left' }}>{k}</th><td>{v}</td></tr>)}
+                {rowsOf(r, names).map(([k, v]) => <tr key={k}><th style={{ width: 150, textAlign: 'left', verticalAlign: 'top' }}>{k}</th><td style={{ whiteSpace: 'pre-line' }}>{v}</td></tr>)}
               </tbody>
             </table>
             {problems.length > 0 && <div className="alert-e" style={{ fontSize: 'var(--fs-1)' }}>⚠️ {problems.join(' · ')}</div>}
@@ -179,7 +194,7 @@ export default function SsongInboxTab() {
               <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)' }}>
                 {r.status} · {r.decidedByName} · {kstDateTime(r.decidedAt)}
                 {r.decisionNote && <> · {r.decisionNote}</>}
-                {r.createdIds.length > 0 && <> · 만든 행 {r.createdIds.length}건 ({r.createdTable === 'biz_sales_contract' ? '매출계약' : r.createdTable === 'biz_invoice_request' ? '발행요청' : '발송요청'})</>}
+                {r.createdIds.length > 0 && <> · 만든 행 {r.createdIds.length}건 ({r.createdTable === 'biz_sales_contract' ? '매출계약' : r.createdTable === 'biz_invoice_request' ? '발행요청' : r.createdTable === 'pa_mail_item' ? '메일에 담은 알림' : '발송요청'})</>}
               </div>
             )}
             {r.status === '처리중' && <div style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>승인 처리 중입니다. 10분 넘게 이대로면 다시 승인할 수 있습니다.</div>}
@@ -193,9 +208,9 @@ export default function SsongInboxTab() {
                 </div>
               ) : confirming === r.id ? (
                 <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 'var(--fs-1)', fontWeight: 700 }}>승인하면 바로 {SSONG_KIND_LABEL[r.kind]}이(가) 만들어집니다.</span>
+                  <span style={{ fontSize: 'var(--fs-1)', fontWeight: 700 }}>{r.kind === 'pa_mail' ? '승인하면 바로 위 메일 한 통이 나갑니다.' : <>승인하면 바로 {SSONG_KIND_LABEL[r.kind]}이(가) 만들어집니다.</>}</span>
                   <button className="btn-p" disabled={busy !== null} onClick={() => void approve(r)}>
-                    {busy === r.id ? '등록 중…' : '승인 확정'}
+                    {busy === r.id ? (r.kind === 'pa_mail' ? '보내는 중…' : '등록 중…') : '승인 확정'}
                   </button>
                   <button className="btn-sm" disabled={busy !== null} onClick={() => setConfirming(null)}>그만</button>
                 </div>

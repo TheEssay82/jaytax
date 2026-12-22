@@ -169,7 +169,7 @@ function RoomHead({ room, onChanged }: { room: PaRoom; onChanged: () => void }) 
   );
 }
 
-/** 회사 담당자 알림 메일(0246) — 보완 요청 · 인덕 메모 · 공지가 생기면 「새 알림이 있습니다 + 방 주소」 한 통. 10분 안 여러 건은 한 통. */
+/** 회사 담당자 알림 메일(0246 · 0248) — 모았다가 대표님 결재(쏭비서 결재함) 뒤에만 한 통. */
 function MailRow({ room, readonly, onChanged }: { room: PaRoom; readonly: boolean; onChanged: () => void }) {
   const saved = room.notifyEmails.join(', ');
   const [text, setText] = useState(saved);
@@ -191,7 +191,7 @@ function MailRow({ room, readonly, onChanged }: { room: PaRoom; readonly: boolea
         placeholder="회사 담당자 실제 메일(여럿이면 쉼표) — 비우면 메일 안 감" style={{ minWidth: 340, flex: '1 1 340px' }} />
       {!readonly && <button className="btn-sm" disabled={busy || text.trim() === saved} onClick={() => void save()}>저장</button>}
       {msg && <span style={{ color: msg.err ? '#DC2626' : '#15803D' }}>{msg.t}</span>}
-      <span style={{ color: 'var(--ink-3)', width: '100%' }}>— 보완 요청 · 인덕 메모 · 공지가 생기면 「새 알림이 있습니다 + 방 주소」만 보냅니다(내용 없음, 10분 안 여러 건은 한 통). 보내는 계정: 인덕 네이버웍스.</span>
+      <span style={{ color: 'var(--ink-3)', width: '100%' }}>— 보완 요청 · 인덕 메모 · 공지를 받는 사람마다 모아 매일 11시 · 16시에 대표님께 결재를 올립니다(결재 전에 또 생기면 같은 건에 더함). 승인해야 「새 알림 n건 + 방 주소」 한 통이 인덕 웍스 메일로 나갑니다(내용 없음).</span>
     </div>
   );
 }

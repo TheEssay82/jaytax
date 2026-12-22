@@ -20,9 +20,9 @@ import { listEmailCandidates, joinEmails } from './taxEmailApi';
 import { notifyRequested } from './auditInvoiceApi';
 import { FINAL_APPROVER } from './invoiceMonthApi';
 
-export type SsongKind = 'sales_contract' | 'doc_send' | 'invoice_request';
+export type SsongKind = 'sales_contract' | 'doc_send' | 'invoice_request' | 'pa_mail';
 export type SsongStatus = '대기' | '처리중' | '승인' | '반려';
-export const SSONG_KIND_LABEL: Record<SsongKind, string> = { sales_contract: '매출계약 등록', doc_send: '문서발송 의뢰', invoice_request: '세금계산서 발행의뢰' };
+export const SSONG_KIND_LABEL: Record<SsongKind, string> = { sales_contract: '매출계약 등록', doc_send: '문서발송 의뢰', invoice_request: '세금계산서 발행의뢰', pa_mail: '결산지원 방 메일' };
 
 /** 쏭비서가 올리는 매출계약 내용(커넥터 submit_sales_contract 와 같은 모양). */
 export interface SsongContractPayload {
@@ -229,12 +229,25 @@ async function createInvoiceFrom(p: SsongInvoicePayload): Promise<Made> {
   return { ids: [id] };
 }
 
+/** 결산지원 방 메일 — 대표님 승인 때 Edge 함수 pa-mail 이 웍스 SMTP 로 한 통 보낸다(0248). 보낸 항목 id 를 돌려준다. */
+async function sendPaMail(requestId: string): Promise<Made> {
+  const { data, error } = await supabase.functions.invoke('pa-mail', { body: { requestId } });
+  if (error) {
+    let msg = error.message;
+    try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = j.error; } catch { /* 본문 없음 */ }
+    throw new Error(msg);
+  }
+  return { ids: (data?.itemIds as string[]) ?? [] };
+}
+
 /** 승인 — 실제 행을 만들고 결재를 닫는다. 만들어진 id 를 돌려준다. */
 export async function approveSsongRequest(id: string, note?: string): Promise<Made> {
   const claimed = toReq(await rpc('ssong_claim', { p_id: id }));
   let made: Made;
   try {
-    made = claimed.kind === 'sales_contract'
+    made = claimed.kind === 'pa_mail'
+      ? await sendPaMail(claimed.id)
+      : claimed.kind === 'sales_contract'
       ? await createContractFrom(claimed.payload as unknown as SsongContractPayload)
       : claimed.kind === 'invoice_request'
         ? await createInvoiceFrom(claimed.payload as unknown as SsongInvoicePayload)
@@ -245,7 +258,7 @@ export async function approveSsongRequest(id: string, note?: string): Promise<Ma
     await supabase.rpc('ssong_fail', { p_id: id, p_error: msg });
     throw new Error(msg);
   }
-  const table = claimed.kind === 'sales_contract' ? 'biz_sales_contract'
+  const table = claimed.kind === 'pa_mail' ? 'pa_mail_item' : claimed.kind === 'sales_contract' ? 'biz_sales_contract'
     : claimed.kind === 'invoice_request' ? 'biz_invoice_request' : 'doc_send_requests';
   const memo = [note?.trim(), made.warn].filter(Boolean).join(' / ') || null;
   await rpc('ssong_finish', { p_id: id, p_created_table: table, p_created_ids: made.ids, p_note: memo });
