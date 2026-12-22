@@ -17,7 +17,8 @@ import { readWorkbook } from '../../lib/xlsxRead';
 import { writeNotes, buildDsd, contentsOf } from '../../lib/dsdWrite';
 import { rollStatements, rollStatementAmounts, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
 import { halfStatements } from '../../lib/dsdHalf';
-import { borrowStatements, markPlaceholders, type BorrowOpts } from '../../lib/dsdBorrow';
+import { borrowStatements, markPlaceholders, alignUnitHeads, type BorrowOpts } from '../../lib/dsdBorrow';
+import type { XmlEdit } from '../../lib/dsdBlocks';
 import type { Engagement, NoteRow } from '../../lib/dsdApi';
 import { registerNoteBook, type NoteBook } from '../../lib/dsdBookApi';
 import { StepHead, Opt, type LoadedDsd, type NoteFrom } from './DsdShell';
@@ -73,6 +74,8 @@ export default function NoteDsdCard(
       // 재무제표 금액은 주석을 다 쓴 뒤에 민다(plain 이월만) — 먼저 옮기면 글자 길이가 바뀌어 줄 넣기·없애기 자리가 어긋난다(2026-12-22).
       const deferAmounts = roll && rollFs && !keepThis && !borrow && half == null;
       let rolled: { terms: number; amounts: number; leftovers: { text: string; why: string }[]; priorFilled?: number } | null = null;
+      // 재무제표·표지에 먼저 적용한 고침 — writeNotes 가 줄 넣기·없애기 자리를 그만큼 옮긴다(2026-12-22).
+      let before: XmlEdit[] = [];
       if (roll && rollFs && !keepThis) {
         const skip = new Set<number>();
         for (const p of plans) for (const b of p.back ?? []) skip.add(b.slot);
@@ -80,9 +83,10 @@ export default function NoteDsdCard(
         const rr = borrow ? borrowStatements(xml, borrow, skip, false, dsd.borrow.prior, new Map(dsd.fs.map((l) => [l.at, l.statement])))
           : half != null ? halfStatements(xml, half, skip) : rollStatements(xml, 1, skip, false, { amounts: false });
         xml = rr.xml;
+        before = rr.edits;
         rolled = { terms: rr.terms, amounts: rr.amounts, leftovers: [...rr.leftovers], priorFilled: 'priorFilled' in rr ? Number(rr.priorFilled) || 0 : 0 };
       }
-      const r = writeNotes(xml, plans, sheets);
+      const r = writeNotes(xml, plans, sheets, before);
 
       if (r.blank.length && !force) {
         setSay(
@@ -117,7 +121,7 @@ export default function NoteDsdCard(
         if (!borrow && half == null) r.xml = rollSceTables(r.xml, false).xml;
         r.xml = fixMeetingDates(r.xml, true).xml;
       }
-      download(buildDsd(dsd.bytes, borrow ? markPlaceholders(r.xml) : r.xml),
+      download(buildDsd(dsd.bytes, borrow ? markPlaceholders(alignUnitHeads(r.xml)) : r.xml),
         `${docFilePrefix(xml)}_${safeName(eng.entityName)}_FY${eng.fy}.DSD`, 'application/octet-stream');
       // **행을 짓거나 없앴으면 반드시 말해 준다.** 사람이 첫 열을 잘못 지워 줄이 사라지는
       // 일을 막을 유일한 방법이다 — 무엇이 없어졌는지 눈으로 보고 알아채야 한다.

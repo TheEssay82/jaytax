@@ -6,7 +6,7 @@
 // **본문 속 연도는 절대 건드리지 않는다.** 「2015년의 증자를 거쳐」를 2016년으로 바꾸면
 // 보고서를 망친다. 그래서 **칸 전체가 기수·날짜뿐인 것**만 민다 — 토큰을 빼고 남는 글자가
 // 몇 자 안 될 때다. 실측으로 정형과 서술이 깨끗하게 갈렸다(명진 35:5 · 알티스트 62:11).
-import { slots, unescapeXml, escapeXml, assignGrid, type TableCell } from './dsdBlocks';
+import { slots, unescapeXml, escapeXml, assignGrid, type TableCell, type XmlEdit } from './dsdBlocks';
 import { statementsSection } from './fsParse';
 import { periodOfHead, bumpTerm, TERM_RE } from './noteSheet';
 import { documentPeriod, auditeeName } from './dsdParse';
@@ -148,6 +148,7 @@ export function fixOpenTag(
 
 export interface RollResult {
   xml: string;
+  /** 적용한 고침(원본 자리) — writeNotes 가 줄 넣기 자리를 옮기는 데 쓴다 */ edits: XmlEdit[];
   /** 기수·연도를 민 칸 수 */ terms: number;
   /** 금액을 전기로 내린 칸 수 */ amounts: number;
   /** 손대지 않았으니 사람이 봐야 할 곳 */ leftovers: { text: string; why: string }[];
@@ -216,7 +217,7 @@ export function rollStatements(
   edits.sort((a, b) => b.start - a.start);
   let out = s;
   for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
-  return { xml: out, terms, amounts, leftovers };
+  return { xml: out, terms, amounts, leftovers, edits };
 }
 
 /** 금액을 하나도 못 내렸을 때 남기는 말 — 작년 숫자가 당기 칸에 그대로 남는다(00860 TD 표 사고 2026-12-22). */

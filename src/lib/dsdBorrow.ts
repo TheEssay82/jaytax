@@ -8,7 +8,7 @@
 //   · 주석 서술의 연도(「2017년 6월 설립」)는 그 회사 역사라 올리지 않는다 — 사람이 고쳐 쓴다.
 //
 // noteSheet 가 이 파일을 들이므로 dsdRoll·noteSheet 를 들이지 않는다(모듈 고리).
-import { slots, unescapeXml, assignGrid, hasInline, stripInline, type TableCell } from './dsdBlocks';
+import { slots, unescapeXml, assignGrid, hasInline, stripInline, type TableCell, type XmlEdit } from './dsdBlocks';
 import { statementsSection } from './fsParse';
 
 /** 붉은 글자(BGR) — dsdRoll.RED 와 같은 값. */
@@ -114,6 +114,7 @@ export interface PriorLine { statement: string; label: string; cur?: number }
 
 export interface BorrowResult {
   xml: string;
+  /** 적용한 고침(원본 자리) — writeNotes 가 줄 넣기 자리를 옮기는 데 쓴다 */ edits: XmlEdit[];
   /** 이름·기수·날짜를 바꾼 칸 */ terms: number;
   /** 비운 재무제표 금액 칸 */ amounts: number;
   /** 회사 제시 전기 금액을 넣은 칸 */ priorFilled: number;
@@ -216,8 +217,9 @@ export function borrowStatements(
   edits.sort((a, b) => b.start - a.start);
   let out = s;
   for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
-  out = alignUnitHeads(out);   // 이니셜 붉게(markPlaceholders)는 주석을 다 쓴 뒤 ②④ 가 — 사람이 엑셀에 실제 이름을 넣은 칸은 붉히지 않게
-  return { xml: out, terms, amounts, leftovers, priorFilled, priorLeft };
+  // 머리 표 너비 맞추기(alignUnitHeads)·이니셜 붉게(markPlaceholders)는 주석을 다 쓴 뒤 ②④ 가 한다 —
+  // 표를 통째로 다시 쓰면 writeNotes 의 줄 넣기 자리(원본 위치)를 옮길 수 없다(2026-12-22).
+  return { xml: out, terms, amounts, leftovers, priorFilled, priorLeft, edits };
 }
 
 /** 여는 태그에 붉은 글자 표시를 더한다(이미 있으면 그대로). */

@@ -10,7 +10,7 @@
 // 읽지 않는다 — 사람이 그 열을 건드렸어도 흔들리지 않는다.
 import { unzipSync, strFromU8, strToU8 } from 'fflate';
 import { repackZip } from './dsdZip';
-import { slots, escapeXml, unescapeXml, hasInline } from './dsdBlocks';
+import { slots, escapeXml, unescapeXml, hasInline, posMapper, type XmlEdit } from './dsdBlocks';
 import {
   asNumber, isDash, colName,
   type SheetPlan, type BackRef, type SpareRow,
@@ -146,7 +146,7 @@ function spareText(
  * 뒤에서부터 한꺼번에 적용한다.
  */
 function rowEdits(
-  xml: string, plan: SheetPlan, cells: Map<string, CellValue>,
+  xml: string, plan: SheetPlan, cells: Map<string, CellValue>, at: (p: number) => number = (p) => p,
 ): { edits: { start: number; end: number; raw: string }[]; added: string[]; removed: string[] } {
   const edits: { start: number; end: number; raw: string }[] = [];
   const added: string[] = [];
@@ -161,7 +161,7 @@ function rowEdits(
     const key = `${d.at[0]}`;
     if (gone.has(key)) continue;
     gone.add(key);
-    edits.push({ start: d.at[0], end: d.at[1], raw: '' });
+    edits.push({ start: at(d.at[0]), end: at(d.at[1]), raw: '' });
     removed.push(d.origLabel);
   }
 
@@ -172,10 +172,11 @@ function rowEdits(
     const label = spareText(sp.cells.find((c) => c.at === sp.labelAt) ?? sp.cells[0], cells);
     if (label == null || !label.trim()) continue;
     if (gone.has(`${sp.from[0]}`)) continue;           // 본보기를 지웠으면 베낄 것이 없다
-    let raw = xml.slice(sp.from[0], sp.from[1]);
+    const f0 = at(sp.from[0]);
+    let raw = xml.slice(f0, at(sp.from[1]));
     // 뒤에서부터 갈아 끼운다 — 앞을 먼저 바꾸면 뒤 자리가 밀린다.
     const inner = sp.cells
-      .map((c) => ({ ...c, rel0: c.start - sp.from[0], rel1: c.end - sp.from[0] }))
+      .map((c) => ({ ...c, rel0: at(c.start) - f0, rel1: at(c.end) - f0 }))
       .filter((c) => c.rel0 >= 0 && c.rel1 <= raw.length)
       .sort((a, b2) => b2.rel0 - a.rel0);
     for (const c of inner) {
@@ -191,7 +192,7 @@ function rowEdits(
     const sp = (plan.spares ?? []).find((x) => x.from[0] === from)!;
     list.sort((a, b2) => a.order - b2.order);
     // 본보기 **뒤**에 붙인다 — 합계 행 바로 위다.
-    edits.push({ start: sp.from[1], end: sp.from[1], raw: list.map((x) => x.raw).join('') });
+    edits.push({ start: at(sp.from[1]), end: at(sp.from[1]), raw: list.map((x) => x.raw).join('') });
   }
   return { edits, added, removed };
 }
@@ -204,7 +205,10 @@ function rowEdits(
  */
 export function writeNotes(
   xml: string, plans: SheetPlan[], sheets: SheetData[],
+  /** 배치를 지은 원본에 먼저 적용한 고침들(rollStatements·halfStatements·borrowStatements 의 edits) — 줄 넣기·없애기 자리를 옮긴다 */
+  before?: XmlEdit[],
 ): WriteResult {
+  const at = posMapper(before);
   const all = slots(xml);
   const bySheet = new Map(sheets.map((s) => [s.name, s]));
   const blank: BackRef[] = [];
@@ -220,7 +224,7 @@ export function writeNotes(
   for (const plan of plans) {
     const sheet = bySheet.get(plan.name);
     if (!sheet) { skipped.push({ at: plan.name, why: '엑셀에서 이 시트를 찾지 못했습니다.' }); continue; }
-    const rows = rowEdits(xml, plan, sheet.cells);
+    const rows = rowEdits(xml, plan, sheet.cells, at);
     rowOps.push(...rows.edits);
     added.push(...rows.added);
     removed.push(...rows.removed);

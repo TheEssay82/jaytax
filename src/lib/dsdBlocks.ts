@@ -14,6 +14,30 @@ export { unescapeXml, escapeXml, splitParts, joinParts, stripInline, hasInline }
 /** 글자가 든 자리 하나. start/end 는 원본 XML 안의 위치다. */
 export interface Slot { start: number; end: number; tag: string; raw: string; attrs: string }
 
+/** 본문 글자 고침 하나 — 원본 XML 의 [start, end) 를 raw 로. */
+export interface XmlEdit { start: number; end: number; raw: string }
+
+/**
+ * 고침 목록을 적용한 뒤의 자리 — 원본 자리 p 가 새 XML 에서 어디인가.
+ *
+ * ④ 의 줄 넣기·없애기(여분 줄·없앨 줄)는 **원본 글자 위치**로 기억돼 있다. 재무제표·표지를 먼저 고치면
+ * (금액 비우기·회사 이름·「반기」 말) 글자 길이가 바뀌어 그 위치가 어긋나 XML 이 깨졌다(넵튠 00860 2026-12-22).
+ * 고침들은 서로 겹치지 않는다. p 가 고침 끝이거나 뒤면 그 길이 차를 더하고, 고침 한가운데면 고침 시작으로 붙인다.
+ */
+export function posMapper(edits: XmlEdit[] | undefined): (p: number) => number {
+  if (!edits || !edits.length) return (p) => p;
+  const es = [...edits].sort((a, b) => a.start - b.start);
+  return (p) => {
+    let d = 0;
+    for (const e of es) {
+      if (e.end <= p && e.start < p) { d += e.raw.length - (e.end - e.start); continue; }
+      if (e.start < p && p < e.end) return e.start + d;
+      if (e.start >= p) break;
+    }
+    return p + d;
+  };
+}
+
 /** 칸(TD·TH) 하나 — 글자가 안쪽 `<P>` 에 들어 있어도 속성을 여기서 읽는다. */
 const CELL_RE = /<(T[DH])\b([^>]*)>[\s\S]*?<\/\1>/g;
 

@@ -14,7 +14,7 @@
 //   감사의견 글             손대지 않는다(사람이 고친다) — 긴 글은 건드리지 않는다
 //
 // 「분ㆍ반기검토」·「반기검토」·「반기보고서」 같은 말은 반기를 뜻하는 이름이라 바꾸지 않는다 — 아래 목록에 있는 말만 바꾼다.
-import { slots, unescapeXml, assignGrid, hasInline, type TableCell } from './dsdBlocks';
+import { slots, unescapeXml, assignGrid, hasInline, type TableCell, type XmlEdit } from './dsdBlocks';
 import { statementsSection } from './fsParse';
 
 /** 붉은 글자(BGR) — dsdRoll.RED 와 같은 값. dsdRoll 을 들이면 noteSheet 와 고리가 생겨 따로 둔다. */
@@ -87,6 +87,7 @@ function numAttr(attrs: string, name: string): number | null {
 
 export interface HalfResult {
   xml: string;
+  /** 적용한 고침(원본 자리) — writeNotes 가 줄 넣기 자리를 옮기는 데 쓴다 */ edits: XmlEdit[];
   /** 말·날짜를 바꾼 칸 수 */ terms: number;
   /** 비운 재무제표 금액 칸 수 */ amounts: number;
   /** 손대지 않았으니 사람이 봐야 할 곳 */ leftovers: { text: string; why: string }[];
@@ -189,7 +190,7 @@ export function halfStatements(xml: string, fy: number, skip?: Set<number>, mark
   edits.sort((a, b) => b.start - a.start);
   let out = s;
   for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
-  return { xml: out, terms, amounts, leftovers };
+  return { xml: out, terms, amounts, leftovers, edits };
 }
 
 /**

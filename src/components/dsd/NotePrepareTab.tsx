@@ -25,7 +25,7 @@ import { readWorkbook, sheetNames, type SheetData } from '../../lib/xlsxRead';
 import { removeSheets } from '../../lib/xlsxTransplant';
 import { wtbSources, linkToWtb, linkListSheet, leftoverSheets, wtbHalfSources, linkHalfToWtb } from '../../lib/noteWtbLink';
 import { halfStatements } from '../../lib/dsdHalf';
-import { borrowStatements, markPlaceholders, type BorrowOpts } from '../../lib/dsdBorrow';
+import { borrowStatements, markPlaceholders, alignUnitHeads, type BorrowOpts } from '../../lib/dsdBorrow';
 import { useCoach, CoachSpot, CoachBubble } from '../common/CoachBubble';
 import { readLayout } from '../../lib/wtbRoll';
 import { writeNotes, buildDsd, sheetsFromPlans, contentsOf } from '../../lib/dsdWrite';
@@ -245,7 +245,7 @@ export default function NotePrepareTab(
       const rolled = borrow ? borrowStatements(xml, borrow, skip, true, dsd.borrow.prior, new Map(dsd.fs.map((l) => [l.at, l.statement])))
         : half != null ? halfStatements(xml, half, skip, true) : rollStatements(xml, 1, skip, true, { amounts: false });
       xml = rolled.xml;
-      const r = writeNotes(xml, plans, sheetsFromPlans(plans));
+      const r = writeNotes(xml, plans, sheetsFromPlans(plans), rolled.edits);
       // 재무제표 금액은 주석을 다 쓴 뒤에 민다 — 먼저 옮기면 글자 길이가 바뀌어 줄 넣기·없애기 자리가 어긋난다(2026-12-22).
       let fsAmounts = rolled.amounts;
       const fsLeft = [...rolled.leftovers];
@@ -257,7 +257,7 @@ export default function NotePrepareTab(
       // 자본변동표는 주석을 다 쓴 뒤에 민다(줄이 늘어 칸 번호가 밀리므로). 반기·다른 회사 틀은 그쪽 규칙대로.
       if (!borrow && half == null) r.xml = rollSceTables(r.xml, true).xml;
       r.xml = fixMeetingDates(r.xml, true).xml;
-      download(buildDsd(dsd.bytes, borrow ? markPlaceholders(r.xml) : r.xml),
+      download(buildDsd(dsd.bytes, borrow ? markPlaceholders(alignUnitHeads(r.xml)) : r.xml),
         `${docFilePrefix(xml)}_${safeName(eng.entityName)}_FY${eng.fy}_사전작성.DSD`, 'application/octet-stream');
 
       const why = new Map<string, number>();
