@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { listEntityIndex, type EntityIndexRow } from '../../lib/bizRegistryApi';
 import EntityPicker from '../advisory/EntityPicker';
-import { PA_PERIODS, PA_SCOPES, PA_KEY_RE, paSuggestKey, type PaPeriod, type PaScope } from '../../lib/paRequest';
+import { PA_PERIODS, PA_SCOPES, PA_KEY_RE, paSuggestKey, parseNotifyEmails, type PaPeriod, type PaScope } from '../../lib/paRequest';
 import {
   listPaRooms, createPaRoom, updatePaRoom, listClientUsers, listPaAccess, grantPaAccess, revokePaAccess, listPaCpas,
   type PaRoom, type PaClientUser,
@@ -163,7 +163,35 @@ function RoomHead({ room, onChanged }: { room: PaRoom; onChanged: () => void }) 
         })}
         <span style={{ color: 'var(--ink-3)' }}>— 연결된 계정은 2단계 인증을 거친 뒤 이 방만 봅니다.</span>
       </div>
+      <MailRow room={room} readonly={readonly} onChanged={onChanged} />
       {err && <div style={{ color: '#DC2626' }}>{err}</div>}
+    </div>
+  );
+}
+
+/** 회사 담당자 알림 메일(0246) — 보완 요청 · 인덕 메모 · 공지가 생기면 「새 알림이 있습니다 + 방 주소」 한 통. 10분 안 여러 건은 한 통. */
+function MailRow({ room, readonly, onChanged }: { room: PaRoom; readonly: boolean; onChanged: () => void }) {
+  const saved = room.notifyEmails.join(', ');
+  const [text, setText] = useState(saved);
+  const [msg, setMsg] = useState<{ t: string; err?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setText(saved); setMsg(null); }, [room.key, saved]);
+  const save = async () => {
+    const { emails, bad } = parseNotifyEmails(text);
+    if (bad.length) { setMsg({ t: `메일 주소가 아닙니다: ${bad.join(', ')}`, err: true }); return; }
+    setBusy(true); setMsg(null);
+    try { await updatePaRoom(room.key, { notifyEmails: emails }); setMsg({ t: emails.length ? '저장했습니다.' : '비웠습니다 — 메일은 가지 않습니다.' }); onChanged(); }
+    catch (e) { setMsg({ t: e instanceof Error ? e.message : String(e), err: true }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span style={{ fontWeight: 700 }}>알림 메일</span>
+      <input value={text} onChange={(e) => setText(e.target.value)} disabled={readonly || busy}
+        placeholder="회사 담당자 실제 메일(여럿이면 쉼표) — 비우면 메일 안 감" style={{ minWidth: 340, flex: '1 1 340px' }} />
+      {!readonly && <button className="btn-sm" disabled={busy || text.trim() === saved} onClick={() => void save()}>저장</button>}
+      {msg && <span style={{ color: msg.err ? '#DC2626' : '#15803D' }}>{msg.t}</span>}
+      <span style={{ color: 'var(--ink-3)', width: '100%' }}>— 보완 요청 · 인덕 메모 · 공지가 생기면 「새 알림이 있습니다 + 방 주소」만 보냅니다(내용 없음, 10분 안 여러 건은 한 통). 보내는 계정: 인덕 네이버웍스.</span>
     </div>
   );
 }

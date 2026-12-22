@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PaFile, PaRequest } from './paApi.ts';
 import { paSafeName, paZipEntries, paZipRoot } from './paZip.ts';
+import { parseNotifyEmails } from './paRequest.ts';
 
 // 가짜 요청 건(실물 이름 없음).
 let seq = 0;
@@ -36,4 +37,9 @@ test('이름 다듬기 · 뿌리 폴더', () => {
   assert.equal(paSafeName('a/b:c*?.  '), 'a_b_c_');
   assert.equal(paSafeName('   '), '_');
   assert.equal(paZipRoot({ name: '㈜시험', fy: 2026, period: '온기', scope: '연결' }, '2026-12-22'), '㈜시험_FY2026_온기_연결_회사자료_20261222');
+});
+
+test('알림 메일 칸 나누기 — 쉼표·줄바꿈, 겹침 하나, 틀린 주소', () => {
+  assert.deepEqual(parseNotifyEmails('a@x.com, b@y.co.kr;\nA@X.com  oops'), { emails: ['a@x.com', 'b@y.co.kr'], bad: ['oops'] });
+  assert.deepEqual(parseNotifyEmails('  '), { emails: [], bad: [] });
 });

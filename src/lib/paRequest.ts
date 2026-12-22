@@ -234,3 +234,14 @@ export function paFileExt(name: string): string {
   const m = /\.([A-Za-z0-9]{1,8})$/.exec(name);
   return m ? m[1].toLowerCase() : 'bin';
 }
+
+/** 「알림 받을 메일」 칸 글 → 주소 목록. 쉼표 · 세미콜론 · 줄바꿈 · 칸띄움으로 나누고, 겹침은 하나로. 틀린 주소는 bad 로. */
+export function parseNotifyEmails(text: string): { emails: string[]; bad: string[] } {
+  const parts = text.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const emails: string[] = []; const bad: string[] = [];
+  for (const p of parts) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p)) { bad.push(p); continue; }
+    if (!emails.some((e) => e.toLowerCase() === p.toLowerCase())) emails.push(p);
+  }
+  return { emails, bad };
+}
