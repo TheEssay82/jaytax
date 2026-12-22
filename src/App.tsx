@@ -54,20 +54,23 @@ function EssayClosed() {
 
 /** 회사 전용 1118 월결산 주소(/kifrs1118_<회사키>) — 로그인 · 2단계 인증은 본 앱과 같고, 그 화면 하나만 보인다. */
 function Ifrs18Gate({ clientKey }: { clientKey: string }) {
-  const { session, loading, profileReady } = useAuth();
+  const { session, loading, profileReady, role } = useAuth();
   if (loading || (session && !profileReady)) {
     return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>;
   }
-  return session ? <MfaGate><Ifrs18Page clientKey={clientKey} /></MfaGate> : <Login />;
+  if (!session) return <Login />;
+  // 회사 계정은 한 화면(대분류 1118호 · PA)으로 — 2026-12-22.
+  return <MfaGate>{role === 'client_user' ? <ClientUserHome initial={{ kind: '1118', key: clientKey }} /> : <Ifrs18Page clientKey={clientKey} />}</MfaGate>;
 }
 
 /** 결산지원 방 회사 주소(/pa_<방키>) — 로그인 · 2단계 인증은 본 앱과 같고, 그 방 하나만 보인다. 회사 담당자는 인증 등록이 필수. */
 function PaGate({ roomKey }: { roomKey: string }) {
-  const { session, loading, profileReady } = useAuth();
+  const { session, loading, profileReady, role } = useAuth();
   if (loading || (session && !profileReady)) {
     return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>;
   }
-  return session ? <MfaGate><PaPage roomKey={roomKey} /></MfaGate> : <Login />;
+  if (!session) return <Login />;
+  return <MfaGate>{role === 'client_user' ? <ClientUserHome initial={{ kind: 'pa', key: roomKey }} /> : <PaPage roomKey={roomKey} />}</MfaGate>;
 }
 
 /** 습작 관리: 로그인은 필요하지만 좌측 메뉴에는 노출하지 않는 숨김 URL(/essay/admin). */

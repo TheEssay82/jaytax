@@ -1,46 +1,100 @@
-// 넵튠이용자(client_user) 가 jaytax.co.kr 첫 화면으로 들어오면 본 앱(메뉴) 대신 자기 회사 화면으로 보낸다.
-// 연결된 것이 하나면 바로 연다 — 1118 월결산(/kifrs1118_<회사키>) 또는 결산지원 방(/pa_<방키>).
-// 둘 이상이면 고르는 화면을 보인다(결산지원 방 설계 §2, 2026-12-20).
-import { useEffect, useState } from 'react';
+// 회사 화면 — 넵튠이용자(client_user) 가 어느 주소로 들어오든(첫 화면 · /kifrs1118_<회사키> · /pa_<방키>) 이 한 화면.
+// 대분류 탭 「📐 1118호」 · 「📦 결산지원(PA)」, PA 안에 방마다 작은 탭(별도 · 연결)(대표님 2026-12-22).
+// 고른 탭은 주소에 남긴다(새로고침 · 알림 메일의 방 주소가 그 탭을 연다). 본 앱 메뉴는 보이지 않는다.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { listIfrs18Clients } from '../../lib/ifrs18Api';
-import { listPaRooms, myPaAccessKeys } from '../../lib/paApi';
+import { listPaRooms, myPaAccessKeys, type PaRoom } from '../../lib/paApi';
+import NotificationBell from '../NotificationBell';
 import Ifrs18Page from './Ifrs18Page';
 import PaPage from '../pa/PaPage';
 
-interface Dest { kind: '1118' | 'pa'; key: string; label: string; href: string }
+type Kind = '1118' | 'pa';
+interface Dest { kind: Kind; key: string; label: string; href: string; group?: string }
 
-export default function ClientUserHome() {
-  const { signOut } = useAuth();
+/** 방 열쇠 끝(-sep · -con)으로 별도 · 연결 — 2단계 인증 전엔 방 이름을 못 읽어서. */
+const scopeOfKey = (k: string) => (/-sep$/.test(k) ? '별도' : /-con$/.test(k) ? '연결' : k);
+
+export default function ClientUserHome({ initial }: { initial?: { kind: Kind; key: string } }) {
+  const { signOut, profileName } = useAuth();
   const [dests, setDests] = useState<Dest[] | null>(null);
-  useEffect(() => {
-    void (async () => {
-      const [k18, paKeys, paRooms] = await Promise.all([
-        listIfrs18Clients().catch(() => []),
-        myPaAccessKeys(),
-        listPaRooms().catch(() => []),   // 2단계 인증 전에는 빈 목록 — 이름 대신 열쇠로 보인다
-      ]);
-      const pa = paKeys.map((k) => {
-        const r = paRooms.find((x) => x.key === k);
-        return { kind: 'pa' as const, key: k, label: r ? `📦 결산지원 방 — ${r.name} FY${r.fy} ${r.period} ${r.scope}` : `📦 결산지원 방 (${k})`, href: `/pa_${k}` };
-      });
-      setDests([...k18.map((r) => ({ kind: '1118' as const, key: r.key, label: `📐 K-IFRS 1118 월결산 — ${r.name}`, href: `/kifrs1118_${r.key}` })), ...pa]);
-    })();
+  const [cur, setCur] = useState<{ kind: Kind; key: string } | null>(initial ?? null);
+  const [tick, setTick] = useState(0);
+
+  const load = useCallback(async () => {
+    const [k18, paKeys, paRooms] = await Promise.all([
+      listIfrs18Clients().catch(() => []),
+      myPaAccessKeys().catch(() => [] as string[]),
+      listPaRooms().catch(() => [] as PaRoom[]),   // 2단계 인증 전에는 빈 목록 — 열쇠로 이름을 짐작
+    ]);
+    const rooms = paKeys.map((k) => ({ k, r: paRooms.find((x) => x.key === k) }));
+    // 한 회사 · 한 기간이면 「별도 · 연결」만, 여럿이면 회사 · 기간까지.
+    const sameGroup = new Set(rooms.map(({ k, r }) => (r ? `${r.name}|${r.fy}|${r.period}` : k.replace(/-(sep|con)$/, '')))).size <= 1;
+    const pa: Dest[] = rooms
+      .sort((a, b) => (a.r?.scope ?? scopeOfKey(a.k)).localeCompare(b.r?.scope ?? scopeOfKey(b.k)) || a.k.localeCompare(b.k))
+      .map(({ k, r }) => ({
+        kind: 'pa', key: k, href: `/pa_${k}`, group: sameGroup && r ? `${r.name} · FY${r.fy} ${r.period}` : undefined,
+        label: r ? (sameGroup ? r.scope : `${r.name} FY${r.fy} ${r.period} · ${r.scope}`) : (sameGroup ? scopeOfKey(k) : k),
+      }));
+    const i18: Dest[] = k18.map((r) => ({ kind: '1118', key: r.key, label: r.name, href: `/kifrs1118_${r.key}` }));
+    setDests([...i18, ...pa]);
   }, []);
-  useEffect(() => {
-    if (dests?.length === 1) history.replaceState(null, '', dests[0].href);
-  }, [dests]);
-  if (dests === null) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>;
-  if (dests.length === 1) return dests[0].kind === 'pa' ? <PaPage roomKey={dests[0].key} /> : <Ifrs18Page clientKey={dests[0].key} />;
+  useEffect(() => { void load(); }, [load]);
+
+  // 고른 것이 없거나 내 것이 아니면 첫 것으로.
+  const sel = useMemo(() => {
+    if (!dests?.length) return null;
+    return dests.find((d) => d.kind === cur?.kind && d.key === cur?.key)
+      ?? dests.find((d) => d.kind === cur?.kind)
+      ?? dests[0];
+  }, [dests, cur]);
+  useEffect(() => { if (sel && window.location.pathname !== sel.href) history.replaceState(null, '', sel.href); }, [sel]);
+
+  const has18 = !!dests?.some((d) => d.kind === '1118');
+  const hasPa = !!dests?.some((d) => d.kind === 'pa');
+  const subs = dests?.filter((d) => d.kind === sel?.kind) ?? [];
+  const go = (kind: Kind, key?: string) => setCur({ kind, key: key ?? dests?.find((d) => d.kind === kind)?.key ?? '' });
+
+  const bigTab = (kind: Kind, text: string) => (
+    <button key={kind} onClick={() => go(kind)}
+      style={{ padding: '8px 18px', border: 'none', borderBottom: sel?.kind === kind ? '3px solid var(--navy)' : '3px solid transparent',
+        background: 'none', fontWeight: sel?.kind === kind ? 700 : 500, fontSize: 'var(--fs-2)', cursor: 'pointer', color: 'inherit' }}>
+      {text}
+    </button>
+  );
+
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
-      <div className="card" style={{ minWidth: 360 }}>
+    <div style={{ minHeight: '100vh', background: 'var(--bg, #F8FAFC)' }}>
+      <header style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: 'var(--navy)', color: '#fff' }}>
         <b>인덕회계법인 · jaytax</b>
-        {dests.length === 0
-          ? <p style={{ color: 'var(--ink-3)' }}>연결된 화면이 없습니다. 인덕회계법인에 연결을 요청해 주세요.</p>
-          : <ul style={{ lineHeight: 2 }}>{dests.map((d) => <li key={d.href}><a href={d.href}>{d.label}</a></li>)}</ul>}
+        <span style={{ marginLeft: 'auto' }}><NotificationBell onNavigate={() => setTick((t) => t + 1)} /></span>
+        <span style={{ fontSize: 'var(--fs-1)' }}>{profileName}</span>
         <button className="btn-sm" onClick={() => { void signOut(); }}>로그아웃</button>
-      </div>
+      </header>
+      {dests === null ? <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>
+        : !sel ? (
+          <div className="card" style={{ maxWidth: 480, margin: '40px auto', color: 'var(--ink-3)' }}>연결된 화면이 없습니다. 인덕회계법인에 연결을 요청해 주세요.</div>
+        ) : (
+          <>
+            <nav style={{ display: 'flex', gap: 4, padding: '0 20px', background: '#fff', borderBottom: '1px solid var(--line)' }}>
+              {has18 && bigTab('1118', '📐 1118호')}
+              {hasPa && bigTab('pa', '📦 결산지원(PA)')}
+            </nav>
+            <main style={{ maxWidth: 1280, margin: '0 auto', padding: 16 }}>
+              {(subs.length > 1 || sel.group) && (
+                <div style={{ display: 'flex', gap: 6, marginBottom: 12, alignItems: 'center' }}>
+                  {sel.group && <b style={{ marginRight: 6 }}>{sel.group}</b>}
+                  {subs.length > 1 && subs.map((d) => (
+                    <button key={d.key} className={d.key === sel.key ? 'btn-p' : 'btn-sm'} onClick={() => go(d.kind, d.key)}>{d.label}</button>
+                  ))}
+                </div>
+              )}
+              {sel.kind === '1118'
+                ? <Ifrs18Page key={sel.key} clientKey={sel.key} bare />
+                : <PaPage key={sel.key} roomKey={sel.key} bare reloadSignal={tick} onAuthChanged={() => void load()} />}
+            </main>
+          </>
+        )}
     </div>
   );
 }

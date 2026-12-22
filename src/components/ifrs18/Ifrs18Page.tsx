@@ -3,8 +3,10 @@
 import { useAuth } from '../../context/AuthContext';
 import Ifrs18Tab from './Ifrs18Tab';
 
-export default function Ifrs18Page({ clientKey }: { clientKey: string }) {
+/** bare — 회사 화면(ClientUserHome) 탭 안에 넣을 때: 머리줄 없이 본문만. */
+export default function Ifrs18Page({ clientKey, bare }: { clientKey: string; bare?: boolean }) {
   const { profileName, signOut } = useAuth();
+  if (bare) return <Ifrs18Tab fixedKey={clientKey} />;
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg, #F8FAFC)' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: 'var(--navy)', color: '#fff' }}>

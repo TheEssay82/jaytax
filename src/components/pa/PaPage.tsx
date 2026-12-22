@@ -9,7 +9,8 @@ import MfaModal from '../MfaModal';
 import NotificationBell from '../NotificationBell';
 import PaRoomViews from './PaRoomViews';
 
-export default function PaPage({ roomKey }: { roomKey: string }) {
+/** bare — 회사 화면(ClientUserHome) 탭 안에 넣을 때: 머리줄 · 바깥 틀 없이 본문만(종 · 로그아웃은 회사 화면 머리줄에). */
+export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged }: { roomKey: string; bare?: boolean; reloadSignal?: number; onAuthChanged?: () => void }) {
   const { profileName, signOut, role } = useAuth();
   const staff = role !== 'client_user' && role !== 'external';
   const [aal, setAal] = useState<string | null | undefined>(undefined);
@@ -28,18 +29,8 @@ export default function PaPage({ roomKey }: { roomKey: string }) {
   useEffect(() => { void check(); }, [check]);
 
   const needMfa = !staff && aal !== undefined && aal !== 'aal2';
-
-  return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg, #F8FAFC)' }}>
-      <header style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: 'var(--navy)', color: '#fff' }}>
-        <b>📦 결산지원 방</b>
-        {room && <span>{room.name} · FY{room.fy} {room.period} · {room.scope}</span>}
-        <span style={{ opacity: 0.75, fontSize: 'var(--fs-1)' }}>인덕회계법인 · jaytax</span>
-        <span style={{ marginLeft: 'auto' }}><NotificationBell onNavigate={() => setTick((t) => t + 1)} /></span>
-        <span style={{ fontSize: 'var(--fs-1)' }}>{profileName}</span>
-        <button className="btn-sm" onClick={() => { void signOut(); }}>로그아웃</button>
-      </header>
-      <main style={{ maxWidth: 1280, margin: '0 auto', padding: 16 }}>
+  const content = (
+    <>
         {aal === undefined ? <div style={{ color: 'var(--ink-3)' }}>불러오는 중…</div>
           : needMfa ? (
             <div className="card" style={{ maxWidth: 520, margin: '40px auto' }}>
@@ -62,11 +53,27 @@ export default function PaPage({ roomKey }: { roomKey: string }) {
                   요청 건을 누르면 파일을 올리고 메모를 남길 수 있습니다. 파일을 올리면 「제출」이 되고, 인덕이 받은 것을 확인하면 「확인」이 됩니다.
                   해당 사항이 없는 요청은 「해당 없음」을 눌러 주세요.{room.cpaName && <> 담당 회계사: <b>{room.cpaName}</b></>}</>}
                 </div>
-                <PaRoomViews room={room} staff={staff} reloadSignal={tick} />
+                <PaRoomViews room={room} staff={staff} reloadSignal={tick + (reloadSignal ?? 0)} />
               </>
             )}
+    </>
+  );
+  if (bare) return <>{content}{mfa && <MfaModal onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}</>;
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--bg, #F8FAFC)' }}>
+      <header style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: 'var(--navy)', color: '#fff' }}>
+        <b>📦 결산지원 방</b>
+        {room && <span>{room.name} · FY{room.fy} {room.period} · {room.scope}</span>}
+        <span style={{ opacity: 0.75, fontSize: 'var(--fs-1)' }}>인덕회계법인 · jaytax</span>
+        <span style={{ marginLeft: 'auto' }}><NotificationBell onNavigate={() => setTick((t) => t + 1)} /></span>
+        <span style={{ fontSize: 'var(--fs-1)' }}>{profileName}</span>
+        <button className="btn-sm" onClick={() => { void signOut(); }}>로그아웃</button>
+      </header>
+      <main style={{ maxWidth: 1280, margin: '0 auto', padding: 16 }}>
+        {content}
       </main>
-      {mfa && <MfaModal onClose={() => { setMfa(false); void check(); }} />}
+      {mfa && <MfaModal onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}
     </div>
   );
 }
