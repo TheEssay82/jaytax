@@ -12,7 +12,7 @@
 //
 // 만들고 나면 그 엑셀을 **표준주석엑셀로 등록**할 수 있다 — 완성본을 낸 파일이 곧 최종본이다.
 import { useState } from 'react';
-import { pickAll, pickNotes, planNotes, fitSpare, isNoteSheet, LAYOUT_LABEL, type SheetLayout } from '../../lib/notePick';
+import { pickAll, pickNotes, planNotes, fitSpare, RULES_LABEL, isNoteSheet, LAYOUT_LABEL, type SheetLayout } from '../../lib/notePick';
 import { readWorkbook } from '../../lib/xlsxRead';
 import { writeNotes, buildDsd, contentsOf } from '../../lib/dsdWrite';
 import { rollStatements, rollStatementAmounts, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
@@ -67,10 +67,10 @@ export default function NoteDsdCard(
           : '이 엑셀에 주석 시트(N01 … 꼴)가 없습니다. ② 준비에서 만든 파일인지 보십시오.');
       }
       // 여분 행 수는 엑셀에서 알아낸다 — 화면 값과 다르면 행이 밀려 표가 깨진다(notePick.fitSpare).
-      const fit = fitSpare((n, legacy) => planNotes(picked, roll, n, layout, half, borrow, keepThis, legacy), sheets, spare);
+      const fit = fitSpare((n, rules) => planNotes(picked, roll, n, layout, half, borrow, keepThis, rules), sheets, spare);
       const plans = fit.plans;
       const spareTold = (fit.changed
-        ? ` 이 엑셀은 ${fit.legacy ? '예전 배치(v3.160.6 까지)·' : ''}여분 행 ${fit.spare}로 만들어져 그 배치로 읽었습니다(화면 값 ${spare}).`
+        ? ` 이 엑셀은 ${RULES_LABEL[fit.rules]}여분 행 ${fit.spare}로 만들어져 그 배치로 읽었습니다(화면 값 ${spare}).`
         : '')
         + (fit.rowsOk ? '' : ' ⚠ 엑셀의 줄 자리(A열 번호)가 DSD 와 다른 곳이 있습니다 — ② 에서 뜬 뒤 행을 끼우거나 지웠으면 그 아래 표가 깨집니다. ③ 검증으로 먼저 보십시오.');
 

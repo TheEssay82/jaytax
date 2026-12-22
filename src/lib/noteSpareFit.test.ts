@@ -59,11 +59,28 @@ test('예전 배치(v3.160.6 까지)로 뜬 엑셀은 예전 배치로 읽는다
     ],
   } as unknown as NoteBlocks;
   const pk = [{ note: M, title: '이연법인세' }];
-  const mk = (n: number, legacy: boolean) => planNotes(pk, true, n, 'sheets', null, null, false, legacy);
-  assert.notDeepEqual(mk(3, false), mk(3, true), '배치가 실제로 다르다');
-  const fit = fitSpare(mk, asSheets(mk(3, true)), 3);
-  assert.equal(fit.legacy, true);
+  const mk = (n: number, rules: 1 | 2 | 3) => planNotes(pk, true, n, 'sheets', null, null, false, rules);
+  assert.notDeepEqual(mk(3, 3), mk(3, 1), '배치가 실제로 다르다');
+  const fit = fitSpare(mk, asSheets(mk(3, 1)), 3);
+  assert.equal(fit.rules, 1);
   assert.equal(fit.spare, 3);
   assert.equal(fit.rowsOk, true);
-  assert.deepEqual(fit.plans, mk(3, true));
+  assert.deepEqual(fit.plans, mk(3, 1));
+});
+
+test('v3.161.1 로 뜬 엑셀은 그 판으로 읽는다 — 글머리 「-」 표에 여분 줄이 깔렸던 때', () => {
+  const B: NoteBlocks = {
+    no: 3, title: '회계정책', blocks: [
+      { kind: 'table', unit: '원', rows: [line('TD', 300, '-', '가 자산'), line('TD', 302, '-', '나 부채')], rowAt: [[300, 310], [310, 320]] },
+      { kind: 'para', slot: 330, from: 0, parts: ['뒤 문단'] },
+      { kind: 'table', unit: '원', rows: [line('TH', 340, '구분', '당기', '전기'), line('TD', 343, '가', '1', '2'), line('TD', 346, '나', '1', '2'), line('TD', 349, '합계', '2', '4')],
+        rowAt: [[340, 350], [350, 360], [360, 370], [370, 380]] },
+    ],
+  } as unknown as NoteBlocks;
+  const pk = [{ note: B, title: '회계정책' }];
+  const mk = (n: number, rules: 1 | 2 | 3) => planNotes(pk, true, n, 'sheets', null, null, false, rules);
+  assert.notDeepEqual(mk(3, 3), mk(3, 2), '배치가 실제로 다르다');
+  const fit = fitSpare(mk, asSheets(mk(3, 2)), 3);
+  assert.equal(fit.rules, 2);
+  assert.equal(fit.rowsOk, true);
 });

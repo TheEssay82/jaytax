@@ -142,3 +142,39 @@ test('7 — 합계 없는 표: 첫 열을 지우면 줄이 사라지고, 여분 
   const first = tableRows(r.xml, '기초').map((x) => x[0]);
   assert.deepEqual(first, ['구 분', '기초', '주식선택권의 행사', '기말', '신규']);
 });
+
+//  8. 첫 열이 글머리 「-」인 표가 통째로 비어 DART 편집기에서 안 열림(7번의 회귀).
+const BULLET = doc(`<P>2. 중요한 회계정책</P><P>재무제표는 다음을 제외하고 역사적 원가로 작성되었습니다.</P>
+<TABLE><TBODY><TR><TD>-</TD><TD>특정 금융자산과 금융부채</TD></TR>
+<TR><TD>-</TD><TD>확정급여제도와 공정가치로 측정되는 사외적립자산</TD></TR></TBODY></TABLE>
+<P>뒤 문단</P>`);
+
+const noEmptyTable = (xml: string) => {
+  assert.doesNotMatch(xml, /<TBODY>\s*<\/TBODY>/, '빈 TBODY');
+  for (const t of xml.match(/<TABLE\b[\s\S]*?<\/TABLE>/g) ?? []) assert.match(t, /<TR\b/, '줄 없는 TABLE');
+};
+
+test('8 — 첫 열의 글머리 「-」는 비우지 않고, 지울 줄도 아니다', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(BULLET)), true, 3);
+  const dash = p.back!.filter((b) => b.orig === '-');
+  assert.equal(dash.length, 2);
+  assert.ok(dash.every((b) => !b.blanked), '이월해도 비우지 않는다');
+  assert.ok(dash.every((b) => cell(p, b.at)?.kind !== 'input'), '노란 칸이 아니다');
+  assert.equal(p.drops!.length, 0, '붙임표만 있는 줄은 지울 줄이 아니다');
+  assert.equal(p.spares!.length, 0);
+  const r = writeNotes(BULLET, [p], sheetsFromPlans([p]));
+  assert.equal(r.removed.length, 0);
+  assert.equal((r.xml.match(/<TD>-<\/TD>/g) ?? []).length, 2, '글머리 그대로');
+  noEmptyTable(r.xml);
+});
+
+test('8 — 한 표의 몸통 줄을 모두 지우게 되면 지우지 않고 알린다', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(NOTOTAL)), true, 0);
+  const { sheets, sh } = fill(p);
+  for (const d of p.drops!) sh.cells.set(d.labelAt, { text: '' });
+  const r = writeNotes(NOTOTAL, [p], sheets);
+  assert.equal(r.removed.length, 0);
+  assert.ok(r.skipped.some((x) => /모두 지우게/.test(x.why)));
+  noEmptyTable(r.xml);
+  assert.equal(tableRows(r.xml, '구 분').length, 5);
+});

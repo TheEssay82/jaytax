@@ -12,7 +12,7 @@
 //
 // ⚠️ **파일은 서버로 올라가지 않는다.** 브라우저 안에서 읽고 결과만 화면에 낸다.
 import { useState } from 'react';
-import { pickAll, pickNotes, planNotes, fitSpare, isNoteSheet, type SheetLayout } from '../../lib/notePick';
+import { pickAll, pickNotes, planNotes, fitSpare, RULES_LABEL, isNoteSheet, type SheetLayout } from '../../lib/notePick';
 import { layoutReport } from '../../lib/noteVerify';
 import {
   verifyAll, tieOut, checkLinks, sheetsOfPlans,
@@ -79,17 +79,17 @@ export default function NoteVerifyCard(
     // 다 적힌 DSD 를 그대로 볼 때는 여분 행이 뜻이 없다 — 채울 자리가 아니라 읽을 파일이다.
     // 엑셀을 볼 때는 여분 행 수를 엑셀에서 알아낸다 — 화면 값과 다르면 행이 밀린다(notePick.fitSpare).
     const fit = mode === 'dsd' || !sheets
-      ? { spare: 0, plans: planNotes(picked, false, 0, layout, null, null, false), changed: false, legacy: false, rowsOk: true }
-      : fitSpare((n, legacy) => planNotes(picked, roll, n, layout, half, borrow, keep, legacy), sheets, spare);
+      ? { spare: 0, plans: planNotes(picked, false, 0, layout, null, null, false), changed: false, rules: 3 as const, rowsOk: true }
+      : fitSpare((n, rules) => planNotes(picked, roll, n, layout, half, borrow, keep, rules), sheets, spare);
     const made = fit.plans;
     const useSpare = mode === 'dsd' ? spare : fit.spare;
-    const useLegacy = mode !== 'dsd' && fit.legacy;
+    const useRules = mode === 'dsd' ? 3 : fit.rules;
     // 맞아야 하는 숫자 짝은 **작년 값이 든 배치**에서 배운다 — 자리는 이월한 것과 같다.
     // DSD 를 그대로 볼 때는 짝을 배울 작년이 없다. 같은 파일에서 배워 같은 파일에 대 보면
     // 언제나 맞으므로 아무것도 말해 주지 않는다 — 그래서 하지 않는다.
-    const links = mode === 'dsd' ? [] : findLinks(roll ? planNotes(picked, false, useSpare, layout, null, null, false, useLegacy) : made, dsd.fs);
+    const links = mode === 'dsd' ? [] : findLinks(roll ? planNotes(picked, false, useSpare, layout, null, null, false, useRules) : made, dsd.fs);
     const spareFit = !fit.changed && fit.rowsOk ? null
-      : (fit.changed ? `이 엑셀은 ${fit.legacy ? '예전 배치(v3.160.6 까지)·' : ''}여분 행 ${fit.spare}로 만들어져 그 배치로 읽었습니다(화면 값 ${spare}). ④ 도 같은 배치로 읽습니다.` : '')
+      : (fit.changed ? `이 엑셀은 ${RULES_LABEL[fit.rules]}여분 행 ${fit.spare}로 만들어져 그 배치로 읽었습니다(화면 값 ${spare}). ④ 도 같은 배치로 읽습니다.` : '')
         + (fit.rowsOk ? '' : ' ⚠ 엑셀의 줄 자리(A열 번호)가 DSD 와 다른 곳이 있습니다 — ② 에서 뜬 뒤 행을 끼우거나 지웠으면 그 아래 표가 깨집니다.');
     return { refs: made.map((plan, i) => ({ plan, dsdNo: picked[i].note?.no ?? null })), links, spareFit };
   }

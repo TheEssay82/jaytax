@@ -118,6 +118,9 @@ export function isTotalLabel(text: string): boolean {
   return /^(합계|소계|총계|계)$/.test((text ?? '').replace(/\s/g, ''));
 }
 
+/** 배치 판 — {@link LayoutOptions.rules} */
+export type LayoutRules = 1 | 2 | 3;
+
 export interface SheetPlan {
   name: string;
   /**
@@ -192,6 +195,8 @@ export interface DropRow {
   /** 없앨 `<TR>` 의 원본 범위 */ at: [number, number];
   /** 첫 열 엑셀 주소 */ labelAt: string;
   /** 원본의 첫 열 글자 — 보고할 때 쓴다 */ origLabel: string;
+  /** 이 시트에서 몇 번째 표인가 — 한 표의 몸통 줄이 다 지워지는지 볼 때 */ table?: number;
+  /** 그 표의 몸통 줄 수(머리 제외) — 지울 줄이 이만큼이면 지우지 않는다(빈 표는 DART 편집기가 못 연다) */ body?: number;
 }
 
 /**
@@ -288,10 +293,13 @@ export interface LayoutOptions {
    */
   spare?: number;
   /**
-   * **v3.160.6 까지의 배치**로 — 그때 뜬 엑셀을 ③④ 가 읽을 때만 켠다(notePick.fitSpare 가 알아서 고른다).
-   * 그때는 줄 넣기·없애기를 합계가 꼭 하나인 표에서만 했고(여분 줄도 그런 표에만), 천원 표의 주식수 열도 ÷1000 했다.
+   * **배치 판** — 그때 뜬 엑셀을 ③④ 가 읽을 때만 바꾼다(notePick.fitSpare 가 알아서 고른다). 기본 3(지금).
+   *  1 = v3.160.6 까지: 줄 넣기·없애기는 합계가 꼭 하나인 표에서만, 천원 표의 주식수 열도 ÷1000.
+   *  2 = v3.161.1: 붙임표뿐인 줄도 여분 줄의 본보기로 썼다(넵튠 2. 글머리 표).
+   * 판은 **줄 자리**(여분 줄)와 원 단위 칸만 가른다 — 첫 열을 비우지 않는 것·지울 줄 고르기처럼 자리가 안 바뀌는 고침은 모든 판에 쓴다.
+   *  3 = 지금.
    */
-  legacy?: boolean;
+  rules?: LayoutRules;
   /**
    * **같은 해 반기 보고서를 틀로** — 그 해(사업연도). roll 과 함께 켠다(dsdHalf 의 규칙).
    * 당기 칸은 비우고 전기로 밀지 않는다. 전기말 칸은 그대로, 전반기 칸은 비운다. 머리·서술의 반기 말을 기말 말로 바꾼다.
@@ -444,7 +452,9 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
         }
       }
     });
-    for (const [col, only] of dashOnly) if (only && !numericCol.includes(col)) numericCol.push(col);
+    // 단, **첫 열(이름 열)의 「-」는 글머리**다 — 「- 특정 금융자산과 …」 같은 2열 글머리 표. 숫자 열로 보면
+    // 이월할 때 비워져, ④ 가 「첫 열을 지웠다」로 읽고 줄을 다 지워 빈 표가 된다(넵튠 2., 2026-12-22).
+    for (const [col, only] of dashOnly) if (only && col !== 0 && !numericCol.includes(col)) numericCol.push(col);
     numericCol.sort((a, x) => a - x);
 
     // **소수가 든 열은 천원 환산에서 뺀다.** 환율·배수·비율이 그렇다 — 원으로 부풀렸다가
@@ -463,13 +473,13 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     b.rows.forEach((line, i) => {
       if (!isHeadRow[i]) return;
       for (const c of line) {
-        if (opts.legacy || !isShareLabel(c.text)) continue;
+        if ((opts.rules ?? 3) === 1 || !isShareLabel(c.text)) continue;
         for (let k = 0; k < c.colspan; k += 1) shareCols.add(c.col + k);
       }
     });
     const srcCols = numericCol.filter((c) => !hasFrac.has(c) && !shareCols.has(c));
     // 행으로 놓인 주식수(「발행주식수」 줄)도 원 단위 칸을 두지 않는다 — 표시 칸에 바로 적는다.
-    const shareRow = b.rows.map((line, i) => !opts.legacy && !isHeadRow[i] && isShareLabel(line[0]?.text ?? ''));
+    const shareRow = b.rows.map((line, i) => (opts.rules ?? 3) !== 1 && !isHeadRow[i] && isShareLabel(line[0]?.text ?? ''));
 
     // ── 이월: 당기 열과 전기 열을 격자에서 찾아 짝짓는다 ──────────────
     // 머리가 두 줄인 표(「당기」가 COLSPAN 으로 두 열을 덮고 그 아래 장부가액·공시지가)도
@@ -514,9 +524,10 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
         for (let k = 0; k < c.colspan; k += 1) looseCur.add(c.col + k);
       }
     });
+    // 첫 열은 비우지 않는다 — 비어 있으면 ④ 가 「사람이 지웠다」로 읽어 줄을 없앤다.
     const blankCols = new Set<number>(
       roll
-        ? [...new Set([...numericCol, ...looseCur])].filter((c) => !priSet.has(c))
+        ? [...new Set([...numericCol, ...looseCur])].filter((c) => !priSet.has(c) && c !== 0)
         : [],
     );
     // **전기 열이 하나도 없는 표는 통째로 올해 자료다.** 담보제공·보증 내역이 그렇다 —
@@ -584,23 +595,25 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
       if (run.length) sections.push({ items: run, total: null });
     }
     const withNum = (i: number) => b.rows[i].some((c) => asNumber(c.text) != null || isDash(c.text));
+    // 붙임표 말고 **실제 숫자**가 있는 줄 — 합계가 하나가 아닌 표에서 지울 줄·본보기를 고를 때(넵튠 2. 글머리 표).
+    const withRealNum = (i: number) => b.rows[i].slice(1).some((c) => asNumber(c.text) != null);
     const models: number[] = [];
-    if (opts.legacy) {
+    if ((opts.rules ?? 3) === 1) {
       const m = items.length ? items[items.length - 1] : (bodyIdx.length >= 2 ? bodyIdx[bodyIdx.length - 1] : -1);
       if (m >= 0) models.push(m);
     } else if (sumAt >= 0) {
       if (items.length) models.push(items[items.length - 1]);
       else if (bodyIdx.length >= 2) models.push(bodyIdx[bodyIdx.length - 1]);
     } else if (totalIdx.length === 0) {
-      if (bodyIdx.length >= 2) models.push(bodyIdx[bodyIdx.length - 1]);
+      if (bodyIdx.length >= 2 && ((opts.rules ?? 3) < 3 || withRealNum(bodyIdx[bodyIdx.length - 1]))) models.push(bodyIdx[bodyIdx.length - 1]);
     } else {
       for (const sec of sections) {
         if (sec.total == null || !sec.items.length) continue;
         const m = sec.items[sec.items.length - 1];
-        if (withNum(m)) models.push(m);
+        if ((opts.rules ?? 3) === 2 ? withNum(m) : withRealNum(m)) models.push(m);
       }
     }
-    const modelOk = models.filter((m) => b.rowAt?.[m] && (opts.legacy || !spanned.has(m)));
+    const modelOk = models.filter((m) => b.rowAt?.[m] && ((opts.rules ?? 3) === 1 || !spanned.has(m)));
     const spareN = !b.isUnitMark && modelOk.length && (opts.spare ?? 0) > 0 ? Math.floor(opts.spare!) : 0;
     // 본보기 **뒤**에 깔린다. 그 아래 행은 그만큼 밀린다.
     const rowNo = b.rows.map((_, i) => r + i + spareN * modelOk.filter((m) => m < i).length);
@@ -762,7 +775,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     //
     // 합계가 없거나 소계가 여럿인 표도 지울 수 있다(넵튠 25. 자본금 변동표·24.·38., 2026-12-22) —
     // 예전에는 합계가 꼭 하나일 때만 지워, 첫 열을 지워도 작년 이름이 남고 금액만 빈 줄이 나갔다.
-    const dropFrom = sumAt >= 0 || opts.legacy ? items : bodyIdx.filter((i) => !totalIdx.includes(i));
+    const dropFrom = sumAt >= 0 || (opts.rules ?? 3) === 1 ? items : bodyIdx.filter((i) => !totalIdx.includes(i));
     if (!b.isUnitMark && dropFrom.length >= 2) {
       const hasNum = numericCol.length > 0;
       for (const i of dropFrom) {
@@ -772,8 +785,10 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
         // 그 행의 첫 칸이 위 행에 붙어 있으면 b.rows[i][0] 은 금액 칸이다 — 이월하면 비므로 「지웠다」로 오인한다.
         if (first.col !== 0 || spanned.has(i)) continue;
         if (hasNum && !withNum(i)) continue;
+        if (sumAt < 0 && !withRealNum(i)) continue;
         drops.push({
           at, labelAt: `${colName(3 + first.col)}${rowNo[i]}`, origLabel: first.text,
+          table: tables.length, body: bodyIdx.length,
         });
       }
     }

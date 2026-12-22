@@ -4,7 +4,7 @@
 // 다시 지어내서 엑셀과 대 보는 방식이라, 규칙이 한 줄이라도 다르면 온 자리가 어긋난 것처럼 보인다.
 // 그래서 고르는 규칙을 한곳에 둔다.
 import type { NoteBlocks } from './dsdBlocks';
-import { colName, layoutNote, layoutNewNote, sheetName, shiftPlan, type SheetPlan } from './noteSheet';
+import { colName, layoutNote, layoutNewNote, sheetName, shiftPlan, type LayoutRules, type SheetPlan } from './noteSheet';
 import type { SheetData } from './xlsxRead';
 import type { BorrowOpts } from './dsdBorrow';
 
@@ -96,12 +96,12 @@ export function planNotes(
   /** 같은 해 반기 보고서를 틀로 — 그 해. ②③④ 가 같은 값을 써야 한다(dsdHalf). */ half: number | null = null,
   /** 다른 회사 보고서를 틀로(dsdBorrow) — ②③④ 가 같은 값을 써야 한다. */ borrow: BorrowOpts | null = null,
   /** 올해 사전작성본을 틀로 — roll 을 끄고 빈 칸만 노랗게. ②③④ 가 같은 값을 써야 한다. */ keep = false,
-  /** v3.160.6 까지의 배치 — 그때 뜬 엑셀을 읽을 때만(fitSpare). */ legacy = false,
+  /** 배치 판(noteSheet.LayoutRules) — 예전에 뜬 엑셀을 읽을 때만 바꾼다(fitSpare). */ rules: LayoutRules = 3,
 ): SheetPlan[] {
   const used = new Set<string>();
   const plans = picked.map(({ note, title }, i) => {
     const name = sheetName(`N${String(i + 1).padStart(2, '0')} ${title}`, used);
-    return note ? layoutNote({ ...note, title }, name, { roll: keep ? false : roll, spare, half, borrow, keep, legacy }) : layoutNewNote(i + 1, title, name);
+    return note ? layoutNote({ ...note, title }, name, { roll: keep ? false : roll, spare, half, borrow, keep, rules }) : layoutNewNote(i + 1, title, name);
   });
   if (layout !== 'long') return plans;
   let base = 0;
@@ -114,6 +114,9 @@ export function planNotes(
 
 /** 여분 행으로 고를 수 있는 값 — 화면(DsdShell)의 칸과 같다. */
 export const SPARE_MAX = 10;
+
+/** 예전 배치 판의 이름 — ③④ 가 알릴 때 */
+export const RULES_LABEL: Record<LayoutRules, string> = { 1: '예전 배치(v3.160.6 까지)·', 2: '예전 배치(v3.161.1)·', 3: '' };
 
 /**
  * 배치가 엑셀과 얼마나 맞나 — **A열 자리표**(「700#1」「702 703」 꼴)를 같은 주소에서 몇 개 찾나.
@@ -148,7 +151,7 @@ export function planFit(plans: SheetPlan[], sheets: SheetData[]): { hit: number;
 }
 
 /**
- * **엑셀이 어떤 배치로 만들어졌나** — 여분 행 0 ~ {@link SPARE_MAX}, 그리고 예전 배치(legacy)까지
+ * **엑셀이 어떤 배치로 만들어졌나** — 여분 행 0 ~ {@link SPARE_MAX}, 그리고 예전 배치 판(rules 1·2)까지
  * 다 대 보고 가장 잘 맞는 것.
  *
  * 여분 행 수는 화면에만 있고 저장되지 않는다(새로 열면 3). ② 에서 10 으로 뜬 엑셀을 ③④ 에서
@@ -157,23 +160,23 @@ export function planFit(plans: SheetPlan[], sheets: SheetData[]): { hit: number;
  * 지금 값이 다른 값만큼 맞으면 지금 값을 둔다.
  */
 export function fitSpare(
-  make: (spare: number, legacy: boolean) => SheetPlan[], sheets: SheetData[], current: number,
-): { spare: number; plans: SheetPlan[]; changed: boolean; legacy: boolean; rowsOk: boolean } {
-  const cur = make(current, false);
+  make: (spare: number, rules: LayoutRules) => SheetPlan[], sheets: SheetData[], current: number,
+): { spare: number; plans: SheetPlan[]; changed: boolean; rules: LayoutRules; rowsOk: boolean } {
+  const cur = make(current, 3);
   const base = planFit(cur, sheets);
-  if (base.hit === base.of) return { spare: current, plans: cur, changed: false, legacy: false, rowsOk: true };
-  let best = { spare: current, plans: cur, hit: base.hit, rowsOk: base.rowsOk, legacy: false };
-  for (const legacy of [false, true]) {
+  if (base.hit === base.of) return { spare: current, plans: cur, changed: false, rules: 3, rowsOk: true };
+  let best = { spare: current, plans: cur, hit: base.hit, rowsOk: base.rowsOk, rules: 3 as LayoutRules };
+  for (const rules of [3, 2, 1] as LayoutRules[]) {
     for (let n = 0; n <= SPARE_MAX; n++) {
-      if (n === current && !legacy) continue;
-      const plans = make(n, legacy);
+      if (n === current && rules === 3) continue;
+      const plans = make(n, rules);
       const { hit, rowsOk } = planFit(plans, sheets);
-      if (hit > best.hit) best = { spare: n, plans, hit, rowsOk, legacy };
+      if (hit > best.hit) best = { spare: n, plans, hit, rowsOk, rules };
     }
   }
   return {
-    spare: best.spare, plans: best.plans, changed: best.spare !== current || best.legacy,
-    legacy: best.legacy, rowsOk: best.rowsOk,
+    spare: best.spare, plans: best.plans, changed: best.spare !== current || best.rules !== 3,
+    rules: best.rules, rowsOk: best.rowsOk,
   };
 }
 

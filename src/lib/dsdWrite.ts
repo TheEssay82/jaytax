@@ -204,17 +204,32 @@ export function negStyles(plans: SheetPlan[]): Map<SheetPlan, (row: number) => N
 function rowEdits(
   xml: string, plan: SheetPlan, cells: Map<string, CellValue>, at: (p: number) => number = (p) => p,
   neg: (row: number) => NegStyle | null = () => null,
-): { edits: { start: number; end: number; raw: string }[]; added: string[]; removed: string[] } {
+): { edits: { start: number; end: number; raw: string }[]; added: string[]; removed: string[]; skipped: { at: string; why: string }[] } {
   const edits: { start: number; end: number; raw: string }[] = [];
   const added: string[] = [];
   const removed: string[] = [];
+  const skipped: { at: string; why: string }[] = [];
 
   // ── 지우기 ────────────────────────────────────────────────
   const gone = new Set<string>();
-  for (const d of plan.drops ?? []) {
+  const want = (plan.drops ?? []).filter((d) => {
     const t = (cells.get(d.labelAt)?.text ?? '').trim();
-    if (t || cells.get(d.labelAt)?.num != null) continue;
-    if (!d.origLabel.trim()) continue;                 // 원래 비어 있던 줄은 건드리지 않는다
+    if (t || cells.get(d.labelAt)?.num != null) return false;
+    return d.origLabel.trim() !== '';                  // 원래 비어 있던 줄은 건드리지 않는다
+  });
+  // **한 표의 몸통 줄을 다 지우게 되면 지우지 않는다** — 빈 표는 DART 편집기가 못 연다(넵튠 2., 2026-12-22).
+  const perTable = new Map<number, number>();
+  for (const d of want) if (d.table != null) perTable.set(d.table, (perTable.get(d.table) ?? 0) + 1);
+  const whole = new Set<number>();
+  for (const d of want) {
+    if (d.table == null || d.body == null || whole.has(d.table)) continue;
+    if ((perTable.get(d.table) ?? 0) >= d.body) {
+      whole.add(d.table);
+      skipped.push({ at: `${plan.name}!${d.labelAt}`, why: '이 표의 줄을 모두 지우게 되어 지우지 않았습니다 — 표를 통째로 없애려면 편집기에서 지우십시오.' });
+    }
+  }
+  for (const d of want) {
+    if (d.table != null && whole.has(d.table)) continue;
     const key = `${d.at[0]}`;
     if (gone.has(key)) continue;
     gone.add(key);
@@ -251,7 +266,7 @@ function rowEdits(
     // 본보기 **뒤**에 붙인다 — 합계 행 바로 위다.
     edits.push({ start: at(sp.from[1]), end: at(sp.from[1]), raw: list.map((x) => x.raw).join('') });
   }
-  return { edits, added, removed };
+  return { edits, added, removed, skipped };
 }
 
 /**
@@ -287,6 +302,7 @@ export function writeNotes(
     rowOps.push(...rows.edits);
     added.push(...rows.added);
     removed.push(...rows.removed);
+    skipped.push(...rows.skipped);
     for (const e of rows.edits) if (e.raw === '') dead.push([e.start, e.end]);
     for (const ref of plan.back ?? []) {
       if (isBlank(ref, sheet.cells)) blank.push({ ...ref, at: `${plan.name}!${ref.at}` });
