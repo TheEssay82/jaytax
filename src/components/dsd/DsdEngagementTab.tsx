@@ -87,6 +87,9 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
   // ②③④ 공통 설정 — 셋이 같아야 자리가 맞는다(DsdShell.WorkSettings).
   const [from, setFrom] = useState<NoteFrom>('list');
   const [spare, setSpare] = useState(3);
+  /** 표 아래 여분 문단 칸 — 각주 자리(2026-12-22) */
+  const [paraSpare, setParaSpare] = useState(2);
+  const spareSet = useMemo(() => ({ rows: spare, paras: paraSpare }), [spare, paraSpare]);
   const [roll, setRoll] = useState(true);
   // 고른 건에 등록된 표준주석엑셀 — ④ 가 보여 주고 등록한다.
   const [book, setBook] = useState<NoteBook | null>(null);
@@ -354,21 +357,21 @@ export default function DsdEngagementTab({ onNavigate }: { onNavigate?: (tab: st
           {at !== '1' && !dsdFile.dsd && <NeedDsd goFirst={() => setAt('1')} />}
           {at !== '1' && dsdFile.dsd && (
             <WorkSettings
-              dsd={dsdFile.dsd} from={useFrom} set={setFrom} spare={spare} setSpare={setSpare}
+              dsd={dsdFile.dsd} from={useFrom} set={setFrom} spare={spare} setSpare={setSpare} paraSpare={paraSpare} setParaSpare={setParaSpare}
               listCount={notes.length} fileCount={dsdFile.dsd.blocks.length}
               layout={picked.sheetLayout} roll={roll} setRoll={setRoll} goFirst={() => setAt('1')}
             />
           )}
           {at === '2' && dsdFile.dsd && (
-            <NotePrepareTab onWtb={() => { pickEngagementFor(picked.id); onNavigate?.('wtb'); }} eng={picked} notes={notes} dsd={dsdFile.dsd} from={useFrom} spare={spare} layout={picked.sheetLayout} roll={roll} half={half} borrow={borrow} keep={keep}
+            <NotePrepareTab onWtb={() => { pickEngagementFor(picked.id); onNavigate?.('wtb'); }} eng={picked} notes={notes} dsd={dsdFile.dsd} from={useFrom} spare={spareSet} layout={picked.sheetLayout} roll={roll} half={half} borrow={borrow} keep={keep}
               canWrite={!lockWrite} onStarted={() => void listEngagements().then(setEngs).catch(() => undefined)} />
           )}
           {at === '3' && dsdFile.dsd && (
-            <NoteVerifyCard notes={notes} dsd={dsdFile.dsd} xl={filled} setXl={setFilled} from={useFrom} spare={spare} layout={picked.sheetLayout} roll={roll} half={half} borrow={borrow} keep={keep} />
+            <NoteVerifyCard notes={notes} dsd={dsdFile.dsd} xl={filled} setXl={setFilled} from={useFrom} spare={spareSet} layout={picked.sheetLayout} roll={roll} half={half} borrow={borrow} keep={keep} />
           )}
           {at === '4' && dsdFile.dsd && (
             <>
-              <NoteDsdCard eng={picked} notes={notes} dsd={dsdFile.dsd} xl={filled} setXl={setFilled} from={useFrom} spare={spare}
+              <NoteDsdCard eng={picked} notes={notes} dsd={dsdFile.dsd} xl={filled} setXl={setFilled} from={useFrom} spare={spareSet}
                 layout={picked.sheetLayout} book={book} onBook={setBook} readOnly={lockWrite} roll={roll} half={half} borrow={borrow} keep={keep} />
               <div className="card">
                 <StepHead no="+" title="내년 준비 · 표준주석엑셀" when="완성 뒤"

@@ -288,10 +288,11 @@ export type NoteFrom = 'list' | 'file';
 
 /** ②③④ 공통 작업 설정 — 평소엔 한 줄, 「설정 바꾸기」로 펼친다. */
 export function WorkSettings(
-  { dsd, from, set, listCount, fileCount, spare, setSpare, layout, roll, setRoll, goFirst }:
+  { dsd, from, set, listCount, fileCount, spare, setSpare, paraSpare, setParaSpare, layout, roll, setRoll, goFirst }:
   {
     dsd: LoadedDsd; from: NoteFrom; set: (v: NoteFrom) => void; listCount: number; fileCount: number;
     spare: number; setSpare: (v: number) => void;
+    /** 표 아래 여분 문단 칸 수 */ paraSpare: number; setParaSpare: (v: number) => void;
     /** 작업 건에 적힌 시트 구성 — 여기서는 보여만 준다. ① 에서 바꾼다. */ layout: SheetLayout;
     roll: boolean; setRoll: (v: boolean) => void; goFirst: () => void;
   },
@@ -306,7 +307,7 @@ export function WorkSettings(
         <span>틀 <b>{dsd.name}</b></span>{dot}
         <span>주석 <b>{n}개</b>{from === 'file' ? '(파일 전부)' : ''}</span>{dot}
         <span>{LAYOUT_LABEL[layout]}</span>{dot}
-        <span>여분 행 {spare}</span>{dot}
+        <span>여분 행 {spare}·문단 {paraSpare}</span>{dot}
         {dsd.keep
           ? <span style={{ color: 'var(--good)', fontWeight: 600 }}>✓ 올해 사전작성본 그대로(빈 칸만 노랑)</span>
           : roll && dsd.borrow.on
@@ -335,6 +336,11 @@ export function WorkSettings(
             <input type="number" min={0} max={10} value={spare}
               onChange={(e) => setSpare(Math.max(0, Math.min(10, Math.floor(Number(e.target.value) || 0))))}
               className="btn-sm" style={{ width: 56, textAlign: 'right' }} /> 줄 <span style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>— 거래처가 늘 표에 미리 깔 빈 줄</span>
+          </Opt>
+          <Opt label="여분 문단" hint="표마다 바로 아래에 빈 문단 칸(노랑)을 깔아 둡니다. 각주 「(*) …」처럼 글을 적으면 ④ 가 그 표 바로 뒤에 문단을 넣고, 비워 두면 아무것도 넣지 않습니다. 있던 문단은 칸을 비우면 ④ 가 뺍니다.">
+            <input type="number" min={0} max={5} value={paraSpare}
+              onChange={(e) => setParaSpare(Math.max(0, Math.min(5, Math.floor(Number(e.target.value) || 0))))}
+              className="btn-sm" style={{ width: 56, textAlign: 'right' }} /> 칸 <span style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)' }}>— 표 아래 각주 자리</span>
           </Opt>
           <div style={{ fontSize: 'var(--fs-1)', color: 'var(--bad)', paddingTop: 6 }}>② 로 엑셀을 만든 뒤에는 바꾸지 마십시오 — ③④ 가 같은 설정으로 자리를 찾습니다.</div>
         </div>

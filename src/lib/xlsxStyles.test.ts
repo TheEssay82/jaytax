@@ -35,7 +35,7 @@ test('개수(count)를 함께 올린다 — 안 올리면 엑셀이 못 연다',
   assert.equal(count('fonts'), 7);          // 3 + 4(보통·굵게·제목·링크)
   assert.equal(count('fills'), 5);          // 2 + 3(머리 음영·입력 노랑·연결 파랑)
   assert.equal(count('borders'), 3);        // 2 + 1
-  assert.equal(count('cellXfs'), 13);       // 4 + 9
+  assert.equal(count('cellXfs'), 14);       // 4 + 10(여분 문단 칸 추가)
 });
 
 test('숫자꼴 번호가 이미 쓰는 것과 겹치지 않는다', () => {

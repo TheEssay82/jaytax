@@ -15,7 +15,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { layoutIndex, INDEX_SHEET } from '../../lib/noteSheet';
 import {
   pickAll, pickNotes, planNotes, sheetsToInject, isAnyNoteSheet, LONG_SHEET,
-  type SheetLayout,
+  type SheetLayout, type Spare,
 } from '../../lib/notePick';
 import { findLinks, layoutTieSheet } from '../../lib/noteLink';
 import { inheritFormulas } from '../../lib/noteInherit';
@@ -39,7 +39,7 @@ import { docFilePrefix } from '../../lib/dsdParse';
 export default function NotePrepareTab(
   { eng, notes, dsd, from, spare, layout, roll, half, borrow, keep, canWrite, onStarted, onWtb }:
   {
-    eng: Engagement; notes: NoteRow[]; dsd: LoadedDsd; from: NoteFrom; spare: number;
+    eng: Engagement; notes: NoteRow[]; dsd: LoadedDsd; from: NoteFrom; spare: Spare;
     layout: SheetLayout;
     /** 다음 해로 이월 — ②③④ 공통(DsdShell.WorkSettings) */ roll: boolean;
     /** 같은 해 반기 보고서를 틀로 — 그 해(dsdHalf). ③④ 와 같아야 자리가 맞는다. */ half: number | null;

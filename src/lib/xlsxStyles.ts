@@ -18,6 +18,7 @@ export interface StyleIds {
   /** **채워 넣어야 하는 칸** — 노란 바탕. 감사조서에서 쓰는 표시다. */ input: number;
   /** 시트 사이를 오가는 링크 — 파란 밑줄. 엑셀의 하이퍼링크 모양 그대로. */ link: number;
   /** 노란 칸을 정산표에 미리 연결한 것 — 옅은 파랑(손으로 채울 노란 칸과 가른다, 2026-10-05). */ linked: number;
+  /** 글을 적는 노란 칸(여분 문단) — 왼쪽 맞춤, 숫자꼴 없음(2026-12-22). */ paraInput: number;
 }
 
 const THIN = '<left style="thin"><color rgb="FFB7BDC6"/></left>'
@@ -110,6 +111,7 @@ export function addNoteStyles(stylesXml: string): { xml: string; ids: StyleIds }
     xf(fontBase, fillInput, borderThin, fmtId, '<alignment horizontal="right" vertical="center"/>'), // input
     xf(fontLink, 0, 0, 0),                                                              // link
     xf(fontBase, fillLinked, borderThin, fmtId, '<alignment horizontal="right" vertical="center"/>'), // linked
+    xf(fontBase, fillInput, borderThin, 0, '<alignment vertical="top"/>'),               // paraInput
   ]);
   xml = c.xml;
 
@@ -118,7 +120,7 @@ export function addNoteStyles(stylesXml: string): { xml: string; ids: StyleIds }
     ids: {
       label: c.first, title: c.first + 1, para: c.first + 2,
       head: c.first + 3, text: c.first + 4, num: c.first + 5, input: c.first + 6,
-      link: c.first + 7, linked: c.first + 8,
+      link: c.first + 7, linked: c.first + 8, paraInput: c.first + 9,
     },
   };
 }

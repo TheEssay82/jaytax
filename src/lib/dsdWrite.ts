@@ -162,6 +162,31 @@ function spareText(
 
 const rowOf = (addr: string) => Number(/\d+$/.exec(addr)?.[0] ?? 0);
 
+/** 자리 p 를 둘러싼 `<TABLE>…</TABLE>` 의 범위(뒤따르는 줄바꿈 하나까지). 못 찾으면 null. */
+function tableAround(xml: string, p: number): [number, number] | null {
+  let s0 = p;
+  for (;;) {
+    s0 = xml.lastIndexOf('<TABLE', s0 - 1);
+    if (s0 < 0) return null;
+    if (/^<TABLE[\s>]/.test(xml.slice(s0, s0 + 7))) break;
+  }
+  const close = xml.indexOf('</TABLE>', p);
+  if (close < 0) return null;
+  let e0 = close + '</TABLE>'.length;
+  if (xml[e0] === '\n') e0 += 1;
+  return [s0, e0];
+}
+
+/** 자리(글자 범위)를 둘러싼 `<P>…</P>` 의 범위(뒤따르는 줄바꿈 하나까지). */
+function paraAround(xml: string, start: number, end: number): [number, number] | null {
+  const s0 = xml.lastIndexOf('<P', start);
+  if (s0 < 0 || !/^<P[\s>]/.test(xml.slice(s0, s0 + 3))) return null;
+  if (xml.slice(end, end + 4) !== '</P>') return null;
+  let e0 = end + 4;
+  if (xml[e0] === '\n') e0 += 1;
+  return [s0, e0];
+}
+
 /**
  * 칸마다 쓸 **음수 꼴** — 원본 칸이 양수였거나 새로 지은 줄이면 원본에서 꼴을 알 수 없다.
  * 같은 표 → 같은 주석 → 문서 전체에서 가장 많이 쓴 꼴을 쓴다. 작년에 양수였던 「주식선택권의 행사」
@@ -210,9 +235,27 @@ function rowEdits(
   const removed: string[] = [];
   const skipped: { at: string; why: string }[] = [];
 
+  // ── 표 통째로 빼기 ─────────────────────────────────────────
+  // 단위 칸(없으면 머리 첫 칸)과 몸통 첫 열이 모두 비면 표째(앞 단위 줄 표까지) 뺀다(넵튠 2.15, 2026-12-22).
+  const emptyAt = (a: string) => { const v = cells.get(a); return !v || (v.num == null && !(v.text ?? '').trim()); };
+  const wholeGone = new Set<number>();
+  for (const w of plan.wholes ?? []) {
+    if (!w.signal.every(emptyAt) || !w.labels.every(emptyAt)) continue;
+    const ranges: [number, number][] = [];
+    for (const tr of [w.tr, w.unitTr]) {
+      if (!tr) continue;
+      const r = tableAround(xml, at(tr[0]));
+      if (r) ranges.push(r);
+    }
+    if (!ranges.length) continue;
+    wholeGone.add(w.table);
+    for (const [s0, e0] of ranges) edits.push({ start: s0, end: e0, raw: '' });
+    removed.push(`표 「${w.name}」`);
+  }
+
   // ── 지우기 ────────────────────────────────────────────────
   const gone = new Set<string>();
-  const want = (plan.drops ?? []).filter((d) => {
+  const want = (plan.drops ?? []).filter((d) => d.table == null || !wholeGone.has(d.table)).filter((d) => {
     const t = (cells.get(d.labelAt)?.text ?? '').trim();
     if (t || cells.get(d.labelAt)?.num != null) return false;
     return d.origLabel.trim() !== '';                  // 원래 비어 있던 줄은 건드리지 않는다
@@ -241,6 +284,7 @@ function rowEdits(
   // 한 본보기에 여럿이 붙을 수 있다. **차례대로 이어 붙여야** 순서가 맞는다.
   const made = new Map<number, { order: number; raw: string }[]>();
   for (const sp of plan.spares ?? []) {
+    if (sp.table != null && wholeGone.has(sp.table)) continue;
     const label = spareText(sp.cells.find((c) => c.at === sp.labelAt) ?? sp.cells[0], cells);
     if (label == null || !label.trim()) continue;
     if (gone.has(`${sp.from[0]}`)) continue;           // 본보기를 지웠으면 베낄 것이 없다
@@ -259,6 +303,23 @@ function rowEdits(
     list.push({ order: sp.order, raw });
     made.set(sp.from[0], list);
     added.push(label.trim());
+  }
+  // ── 여분 문단 — 표 바로 뒤에 `<P>` 를 넣는다(각주 자리) ─────────────
+  const paras = new Map<number, { order: number; raw: string; label: string }[]>();
+  for (const ps of plan.paraSpares ?? []) {
+    if (wholeGone.has(ps.table)) continue;
+    const t = clean(cells.get(ps.at)?.text ?? (cells.get(ps.at)?.num != null ? String(cells.get(ps.at)!.num) : '')).trim();
+    if (!t) continue;
+    const r = tableAround(xml, at(ps.tr[0]));
+    if (!r) { skipped.push({ at: `${plan.name}!${ps.at}`, why: '이 여분 문단을 넣을 표를 찾지 못했습니다.' }); continue; }
+    const list = paras.get(r[1]) ?? [];
+    list.push({ order: ps.order, raw: `<P>${escapeXml(t)}</P>\n`, label: t });
+    paras.set(r[1], list);
+  }
+  for (const [end, list] of paras) {
+    list.sort((a2, b2) => a2.order - b2.order);
+    edits.push({ start: end, end, raw: (xml[end - 1] === '\n' ? '' : '\n') + list.map((x) => x.raw).join('') });
+    for (const x of list) added.push(`문단 「${x.label.replace(/\n/g, ' ').slice(0, 20)}…」`);
   }
   for (const [from, list] of made) {
     const sp = (plan.spares ?? []).find((x) => x.from[0] === from)!;
@@ -283,7 +344,9 @@ export function writeNotes(
   const at = posMapper(before);
   const all = slots(xml);
   const bySheet = new Map(sheets.map((s) => [s.name, s]));
-  const blank: BackRef[] = [];
+  const blankAll: BackRef[] = [];
+  /** 비워서 뺀 문단 칸 — 「안 채운 칸」이 아니다 */
+  const deleted = new Set<string>();
   const skipped: { at: string; why: string }[] = [];
   const rowOps: { start: number; end: number; raw: string }[] = [];
   const added: string[] = [];
@@ -305,7 +368,7 @@ export function writeNotes(
     skipped.push(...rows.skipped);
     for (const e of rows.edits) if (e.raw === '') dead.push([e.start, e.end]);
     for (const ref of plan.back ?? []) {
-      if (isBlank(ref, sheet.cells)) blank.push({ ...ref, at: `${plan.name}!${ref.at}` });
+      if (isBlank(ref, sheet.cells)) blankAll.push({ ...ref, at: `${plan.name}!${ref.at}` });
       const text = textFor(ref, sheet.cells, neg(rowOf(ref.at)));
       const list = bag.get(ref.slot) ?? [];
       list.push({ ref: { ...ref, at: `${plan.name}!${ref.at}` }, text });
@@ -342,9 +405,26 @@ export function writeNotes(
     const pieces = splitRaw(sl.raw);
     const at = bodyIndexes(pieces);
     let hit = false;
+    // **칸을 비운 문단은 뺀다**(넵튠 2.15 계정재분류, 2026-12-22). 제목이 붙은 조각은 빼지 않는다.
+    const cut = new Set<number>();
     for (const it of items) {
       const p = it.ref.part ?? 0;
-      if (it.text == null || p >= at.length) continue;
+      if (p >= at.length || it.ref.lead || it.ref.blanked || !it.ref.orig.trim()) continue;
+      if (it.text == null || !it.text.trim()) { cut.add(at[p]); deleted.add(it.ref.at); }
+    }
+    if (cut.size && cut.size === at.length) {
+      const r = paraAround(xml, sl.start, sl.end);
+      if (r) {
+        edits.push({ start: r[0], end: r[1], raw: '' });
+        removed.push(`문단 「${items.find((x) => x.ref.orig.trim())!.ref.orig.trim().slice(0, 20)}…」`);
+        continue;
+      }
+      for (const it of items) deleted.delete(it.ref.at);
+      cut.clear();
+    }
+    for (const it of items) {
+      const p = it.ref.part ?? 0;
+      if (it.text == null || p >= at.length || cut.has(at[p])) continue;
       const body = clean(it.ref.lead ? `${it.ref.lead}${it.text}` : it.text);
       const i = at[p];
       // 앞뒤의 공백과 **홑 줄바꿈(`&cr;`)까지** 원본 그대로 둔다. 홑 줄바꿈은 문단 경계가
@@ -361,15 +441,29 @@ export function writeNotes(
       hit = true;
       changed += 1;
     }
+    if (cut.size) {
+      // 뺀 조각은 앞의 빈 줄(구분자)과 함께 없앤다. 맨 앞 조각이면 다음 조각의 구분자를 없앤다.
+      const toks: { sep: string; text: string; i: number }[] = [];
+      for (let i = 0; i < pieces.length; i += 2) toks.push({ sep: i > 0 ? pieces[i - 1] : '', text: pieces[i], i });
+      const kept = toks.filter((t) => !cut.has(t.i));
+      if (kept.length && cut.has(0)) kept[0] = { ...kept[0], sep: '' };
+      for (const t of toks) if (cut.has(t.i)) removed.push(`문단 「${unescapeXml(t.text).replace(/&cr;/g, '').trim().slice(0, 20)}…」`);
+      edits.push({ start: sl.start, end: sl.end, raw: kept.map((t) => t.sep + t.text).join('') });
+      changed += cut.size;
+      continue;
+    }
     if (!hit) continue;
     edits.push({ start: sl.start, end: sl.end, raw: pieces.join('') });
   }
 
   // 없앤 행 안의 칸 편집은 버린다 — 행째로 사라지니 겹쳐 쓰면 자리가 어긋난다.
   const inDead = (p: number) => dead.some(([a2, b2]) => a2 <= p && p < b2);
+  // 뺀 표·줄·문단 안의 칸은 「안 채운 칸」이 아니다.
+  const blank = blankAll.filter((b) => !deleted.has(b.at) && !(all[b.slot] && inDead(all[b.slot].start)));
   const all2 = [...edits.filter((e) => !inDead(e.start)), ...rowOps];
-  // 뒤에서부터. 같은 자리면 **넣기를 먼저** 해야 지우기와 겹치지 않는다.
-  all2.sort((a2, b2) => b2.start - a2.start || (a2.end - a2.start) - (b2.end - b2.start));
+  // 뒤에서부터. 같은 자리면 **지우기(바꾸기)를 먼저**, 넣기를 나중에 — 넣기를 먼저 하면 바로 뒤의
+  // 지우기가 넣은 글까지 지운다(표 뒤 여분 문단 + 다음 문단 빼기, 2026-12-22).
+  all2.sort((a2, b2) => b2.start - a2.start || (b2.end - b2.start) - (a2.end - a2.start));
   let out = xml;
   for (const e of all2) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
   return { xml: out, changed, blank, skipped, added, removed };

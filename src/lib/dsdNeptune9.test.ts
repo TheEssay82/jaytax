@@ -1,0 +1,119 @@
+// 넵튠 FY2026 별도 시험(2026-12-22) 추가 요청 9·10 — 숫자·글은 모두 지어낸 것.
+//  9. 문단 칸을 비우면 그 문단을, 단위 칸과 몸통 첫 열을 모두 비우면 표째(단위 줄까지) 뺀다.
+// 10. 표 아래 여분 문단 칸에 글을 적으면 그 표 바로 뒤에 문단을 넣는다.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseNoteBlocks } from './dsdBlocks.ts';
+import { pickAll, planNotes, fitSpare } from './notePick.ts';
+import { writeNotes, sheetsFromPlans } from './dsdWrite.ts';
+import { verifyAll } from './noteVerify.ts';
+import { colName, type SheetPlan } from './noteSheet.ts';
+
+const doc = (notes: string) => `<DOCUMENT><BODY><SECTION-2><TITLE>주석</TITLE>${notes}</SECTION-2></BODY></DOCUMENT>`;
+
+function fill(p: SheetPlan) {
+  const sheets = sheetsFromPlans([p]);
+  const sh = sheets[0];
+  for (const c of p.cells) if (c.kind === 'input' && c.formula == null) sh.cells.set(`${colName(c.col)}${c.row}`, { num: 5 });
+  return { sheets, sh };
+}
+const noEmptyTable = (xml: string) => {
+  assert.doesNotMatch(xml, /<TBODY>\s*<\/TBODY>/, '빈 TBODY');
+  for (const t of xml.match(/<TABLE\b[\s\S]*?<\/TABLE>/g) ?? []) assert.match(t, /<TR\b/, '줄 없는 TABLE');
+};
+
+const POLICY = doc(`<P>2. 중요한 회계정책</P>
+<P>&amp;cr;2.1 영업부문&amp;cr;&amp;cr;영업부문 정보는 내부 보고 방식에 따릅니다.&amp;cr;&amp;cr;2.2 계정재분류&amp;cr;&amp;cr;전기 계정 일부를 재분류하였습니다.</P>
+<TABLE><TBODY><TR><TD>(단위:천원)</TD></TR></TBODY></TABLE>
+<TABLE><THEAD><TR><TH>구분</TH><TH>수정 전</TH><TH>수정 후</TH></TR></THEAD>
+<TBODY><TR><TD>가 비용</TD><TD>100</TD><TD>-</TD></TR>
+<TR><TD>나 비용</TD><TD>-</TD><TD>100</TD></TR></TBODY></TABLE>
+<P>뒤 문단은 남는다.</P>`);
+
+test('9 — 문단 칸을 비우면 그 조각만 빠지고 앞뒤 문단은 남는다', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(POLICY)), true, 0);
+  const { sheets, sh } = fill(p);
+  const refs = p.back!.filter((b) => b.part != null && /2\.2 계정재분류|재분류하였습니다/.test(b.orig));
+  assert.equal(refs.length, 2);
+  for (const b of refs) sh.cells.set(b.at, { text: '' });
+  const r = writeNotes(POLICY, [p], sheets);
+  assert.doesNotMatch(r.xml, /계정재분류|재분류하였습니다/);
+  assert.match(r.xml, /2\.1 영업부문&amp;cr;&amp;cr;영업부문 정보는 내부 보고 방식에 따릅니다\.<\/P>/, '앞 문단 그대로, 빈 줄도 안 남김');
+  assert.ok(r.removed.filter((x) => x.startsWith('문단')).length === 2);
+  assert.ok(!r.blank.some((b) => refs.some((x) => b.at.endsWith(`!${x.at}`))), '뺀 칸은 「안 채운 칸」이 아니다');
+});
+
+test('9 — 한 문단짜리 <P> 를 비우면 <P> 째 빠진다', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(POLICY)), true, 0);
+  const { sheets, sh } = fill(p);
+  sh.cells.set(p.back!.find((b) => b.orig === '뒤 문단은 남는다.')!.at, { text: '' });
+  const r = writeNotes(POLICY, [p], sheets);
+  assert.doesNotMatch(r.xml, /뒤 문단은/);
+  assert.doesNotMatch(r.xml, /<P>\s*<\/P>/, '빈 P 를 남기지 않는다');
+  assert.match(r.xml, /<\/TABLE>\n?<\/SECTION-2>/);
+});
+
+test('9 — 단위 칸과 몸통 첫 열을 모두 비우면 표째(단위 줄까지) 빠진다', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(POLICY)), true, 0);
+  assert.equal(p.wholes!.length, 1);
+  const w = p.wholes![0];
+  const { sheets, sh } = fill(p);
+  for (const a of [...w.signal, ...w.labels]) sh.cells.set(a, { text: '' });
+  const r = writeNotes(POLICY, [p], sheets);
+  assert.doesNotMatch(r.xml, /단위:천원|가 비용|수정 전/);
+  assert.equal((r.xml.match(/<TABLE\b/g) ?? []).length, 0);
+  assert.match(r.xml, /뒤 문단은 남는다/);
+  assert.ok(r.removed.some((x) => x.startsWith('표')));
+  assert.ok(!r.skipped.some((x) => /모두 지우게/.test(x.why)), '안전장치 대신 표째 뺀다');
+  noEmptyTable(r.xml);
+  // ③ 도 뺄 표의 노란 칸을 「안 채움」으로 세지 않는다
+  const v = verifyAll([p], sheets);
+  assert.ok(!v.findings.some((f) => f.level === '안 채움' && w.labels.some((a) => +a.slice(1) === +f.where.slice(1))));
+});
+
+test('9 — 단위 칸이 남아 있으면 표를 빼지 않고 예전 안전장치대로', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(POLICY)), true, 0);
+  const { sheets, sh } = fill(p);
+  for (const a of p.wholes![0].labels) sh.cells.set(a, { text: '' });
+  const r = writeNotes(POLICY, [p], sheets);
+  assert.match(r.xml, /가 비용/);
+  assert.ok(r.skipped.some((x) => /모두 지우게/.test(x.why)));
+  noEmptyTable(r.xml);
+});
+
+const COST = doc(`<P>31. 영업비용</P>
+<TABLE><TBODY><TR><TD>(단위:천원)</TD></TR></TBODY></TABLE>
+<TABLE><TBODY><TR><TH>구분</TH><TH>당기</TH><TH>전기</TH></TR>
+<TR><TD>급여</TD><TD>300</TD><TD>200</TD></TR>
+<TR><TD>합 계</TD><TD>300</TD><TD>200</TD></TR></TBODY></TABLE>
+<P>32. 금융수익</P>`);
+
+test('10 — 표 아래 여분 문단: 적으면 표 바로 뒤에, 비우면 아무것도', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(COST)), true, { rows: 1, paras: 2 });
+  assert.equal(p.paraSpares!.length, 2, '단위 줄 표에는 깔지 않는다');
+  for (const ps of p.paraSpares!) {
+    const c = p.cells.find((x) => `${colName(x.col)}${x.row}` === ps.at)!;
+    assert.equal(c.kind, 'paraInput');
+  }
+  const { sheets, sh } = fill(p);
+  const empty = writeNotes(COST, [p], sheets);
+  assert.equal((empty.xml.match(/<P>/g) ?? []).length, 2, '비우면 넣지 않는다');
+  sh.cells.set(p.paraSpares![0].at, { text: '(*) 지어낸 각주입니다.' });
+  sh.cells.set(p.paraSpares![1].at, { text: '(*2) 둘째 각주.' });
+  const r = writeNotes(COST, [p], sheets);
+  assert.match(r.xml, /<\/TABLE>\n<P>\(\*\) 지어낸 각주입니다\.<\/P>\n<P>\(\*2\) 둘째 각주\.<\/P>\n\n?<P>32\. 금융수익/);
+  assert.equal(r.added.filter((x) => x.startsWith('문단')).length, 2);
+  // ③ — 여분 문단은 비어 있어도 「안 채움」이 아니다
+  const v = verifyAll([p], sheetsFromPlans([p]));
+  assert.ok(!v.findings.some((f) => p.paraSpares!.some((ps) => ps.at === f.where)));
+});
+
+test('10 — 여분 문단 수도 엑셀에서 알아낸다', () => {
+  const pk = pickAll(parseNoteBlocks(COST));
+  const mk = (s: { rows: number; paras: number }, rules: 1 | 2 | 3) => planNotes(pk, true, s, 'sheets', null, null, false, rules);
+  for (const paras of [0, 1, 3]) {
+    const sheets = sheetsFromPlans(mk({ rows: 2, paras }, 3));
+    const fit = fitSpare(mk, sheets, { rows: 3, paras: 2 });
+    assert.deepEqual([fit.spare, fit.paras, fit.rules, fit.rowsOk], [2, paras, 3, true], `여분 문단 ${paras}`);
+  }
+});

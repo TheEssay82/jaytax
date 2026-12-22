@@ -12,7 +12,7 @@
 //
 // 만들고 나면 그 엑셀을 **표준주석엑셀로 등록**할 수 있다 — 완성본을 낸 파일이 곧 최종본이다.
 import { useState } from 'react';
-import { pickAll, pickNotes, planNotes, fitSpare, RULES_LABEL, isNoteSheet, LAYOUT_LABEL, type SheetLayout } from '../../lib/notePick';
+import { pickAll, pickNotes, planNotes, fitSpare, RULES_LABEL, isNoteSheet, LAYOUT_LABEL, spareRows, spareParas, type SheetLayout, type Spare } from '../../lib/notePick';
 import { readWorkbook } from '../../lib/xlsxRead';
 import { writeNotes, buildDsd, contentsOf } from '../../lib/dsdWrite';
 import { rollStatements, rollStatementAmounts, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
@@ -30,7 +30,7 @@ export default function NoteDsdCard(
   { eng, notes, dsd, xl, setXl, from, spare, layout, book, onBook, readOnly, roll, half, borrow, keep: keepThis }:
   {
     eng: Engagement; notes: NoteRow[]; dsd: LoadedDsd;
-    xl: Filled | null; setXl: (v: Filled | null) => void; from: NoteFrom; spare: number;
+    xl: Filled | null; setXl: (v: Filled | null) => void; from: NoteFrom; spare: Spare;
     layout: SheetLayout; book: NoteBook | null; onBook: (b: NoteBook) => void; readOnly: boolean;
     /** 다음 해로 이월 — ②③④ 공통(DsdShell.WorkSettings) */ roll: boolean;
     /** 같은 해 반기 보고서를 틀로 — 그 해(dsdHalf). ② 와 같아야 자리가 맞는다. */ half: number | null;
@@ -70,7 +70,7 @@ export default function NoteDsdCard(
       const fit = fitSpare((n, rules) => planNotes(picked, roll, n, layout, half, borrow, keepThis, rules), sheets, spare);
       const plans = fit.plans;
       const spareTold = (fit.changed
-        ? ` 이 엑셀은 ${RULES_LABEL[fit.rules]}여분 행 ${fit.spare}로 만들어져 그 배치로 읽었습니다(화면 값 ${spare}).`
+        ? ` 이 엑셀은 ${RULES_LABEL[fit.rules]}여분 행 ${fit.spare}·여분 문단 ${fit.paras}로 만들어져 그 배치로 읽었습니다(화면 값 ${spareRows(spare)}·${spareParas(spare)}).`
         : '')
         + (fit.rowsOk ? '' : ' ⚠ 엑셀의 줄 자리(A열 번호)가 DSD 와 다른 곳이 있습니다 — ② 에서 뜬 뒤 행을 끼우거나 지웠으면 그 아래 표가 깨집니다. ③ 검증으로 먼저 보십시오.');
 

@@ -203,6 +203,18 @@ export function verifyAll(plans: SheetPlan[], sheets: SheetData[]): VerifyResult
     const spareRows = new Set(
       (plan.spares ?? []).map((sp) => Number(/\d+$/.exec(sp.labelAt)?.[0] ?? 0)),
     );
+    // **④ 가 빼는 표·줄도 세지 않는다** — 단위 칸·몸통 첫 열을 모두 비운 표, 첫 열을 지운 줄(2026-12-22).
+    const rowOf = (a: string) => Number(/\d+$/.exec(a)?.[0] ?? 0);
+    const emptyAt = (a: string) => isEmpty(sheet.cells.get(a));
+    const goneTables = new Set((plan.wholes ?? []).filter((w) => w.signal.every(emptyAt) && w.labels.every(emptyAt)).map((w) => w.table));
+    for (const i of goneTables) {
+      const t = plan.tables?.[i];
+      if (t) for (const r of [...t.headRows, ...t.bodyRows]) spareRows.add(r);
+    }
+    for (const sp of plan.spares ?? []) if (sp.table != null && goneTables.has(sp.table)) spareRows.add(rowOf(sp.labelAt));
+    // 여분 문단도 비어 있는 것이 정상이다.
+    for (const ps of plan.paraSpares ?? []) spareRows.add(rowOf(ps.at));
+    for (const d of plan.drops ?? []) if (d.origLabel.trim() && emptyAt(d.labelAt)) spareRows.add(rowOf(d.labelAt));
 
     // 노란 칸을 채웠는가 — 잘못이 아니라 남은 일이다.
     for (const c of plan.cells) {
@@ -215,7 +227,7 @@ export function verifyAll(plans: SheetPlan[], sheets: SheetData[]): VerifyResult
         says: '채워 넣을 칸이 비어 있습니다.',
       });
     }
-    findings.push(...verifySheet(plan, sheet, note));
+    findings.push(...verifySheet(goneTables.size ? { ...plan, tables: plan.tables?.filter((_, i) => !goneTables.has(i)) } : plan, sheet, note));
   }
 
   const rank: Record<Level, number> = { 틀림: 0, '살펴볼 것': 1, '안 채움': 2 };

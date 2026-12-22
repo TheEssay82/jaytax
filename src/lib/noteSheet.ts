@@ -18,7 +18,9 @@ import { borrowText, type BorrowOpts } from './dsdBorrow';
 /** 어떤 서식으로 그릴 칸인가 — xlsxStyles 의 이름과 같다. */
 export type CellKind = 'label' | 'title' | 'para' | 'head' | 'text' | 'num' | 'input' | 'link'
   /** 노란 칸인데 정산표에 미리 연결한 것(noteWtbLink) — 파란 바탕 */
-  | 'linked';
+  | 'linked'
+  /** 글을 적는 노란 칸 — 표 아래 여분 문단(2026-12-22) */
+  | 'paraInput';
 
 export interface SheetCell {
   /** 1부터 */ row: number;
@@ -134,6 +136,8 @@ export interface SheetPlan {
   /** 표마다의 구조 — ③ 검증과 ④ 되돌리기가 이걸 보고 일한다. */ tables?: TablePlan[];
   /** 되돌릴 자리 — 엑셀 칸 하나가 DSD 의 어느 글자칸인가. */ back?: BackRef[];
   /** 미리 깔아 둔 빈 줄 — 첫 열에 적으면 ④ 가 행을 하나 짓는다. */ spares?: SpareRow[];
+  /** 통째로 뺄 수 있는 표 */ wholes?: WholeTable[];
+  /** 표 아래 여분 문단 칸 — 적으면 ④ 가 표 뒤에 문단을 넣는다 */ paraSpares?: ParaSpare[];
   /** 첫 열을 지우면 없앨 행 — ④ 가 `<TR>` 을 지운다. */ drops?: DropRow[];
 }
 
@@ -176,6 +180,7 @@ export interface SpareRow {
   /** 베낄 본보기 `<TR>` 의 원본 범위 */ from: [number, number];
   /** 첫 열 엑셀 주소 — 여기에 글자가 있어야 행을 짓는다 */ labelAt: string;
   /** 이 표의 몇 번째 여분인가 — 차례대로 붙여야 순서가 맞는다 */ order: number;
+  /** 이 시트에서 몇 번째 표인가 — 표를 통째로 뺄 때 같이 뺀다 */ table?: number;
   /** 본보기 칸마다 어디를 무엇으로 바꿀지 */
   cells: {
     /** 본보기 칸 글자의 원본 범위 */ start: number; end: number;
@@ -197,6 +202,29 @@ export interface DropRow {
   /** 원본의 첫 열 글자 — 보고할 때 쓴다 */ origLabel: string;
   /** 이 시트에서 몇 번째 표인가 — 한 표의 몸통 줄이 다 지워지는지 볼 때 */ table?: number;
   /** 그 표의 몸통 줄 수(머리 제외) — 지울 줄이 이만큼이면 지우지 않는다(빈 표는 DART 편집기가 못 연다) */ body?: number;
+}
+
+/** **여분 문단 칸** — 표 바로 아래. 글이 있으면 ④ 가 그 표의 `</TABLE>` 뒤에 `<P>` 로 넣는다. */
+export interface ParaSpare {
+  /** 엑셀 주소(C열) */ at: string;
+  /** 표 안의 아무 `<TR>` 원본 범위 — 둘러싼 `<TABLE>` 을 찾는 열쇠 */ tr: [number, number];
+  /** 몇 번째 여분 문단인가 — 차례대로 넣는다 */ order: number;
+  /** 이 시트에서 몇 번째 표인가 — 표를 통째로 빼면 같이 버린다 */ table: number;
+}
+
+/**
+ * **통째로 뺄 수 있는 표** — 단위 줄(없으면 머리 첫 칸)과 몸통 줄 첫 열을 모두 비우면 ④ 가 표를 뺀다.
+ *
+ * 해당 없는 주석 단락(넵튠 2.15 계정재분류)을 빼려는 자리다. 몸통 첫 열만 비우면 빈 표가 되므로
+ * (DART 편집기가 못 연다) 「표째 뺀다」는 표시로 단위 줄까지 비우게 한다(2026-12-22).
+ */
+export interface WholeTable {
+  /** 이 시트에서 몇 번째 표인가 */ table: number;
+  /** 표 안의 아무 `<TR>` 원본 범위 — 둘러싼 `<TABLE>` 을 찾는 열쇠 */ tr: [number, number];
+  /** 바로 앞 단위 줄 표의 `<TR>` — 같이 뺀다 */ unitTr?: [number, number];
+  /** 비어 있어야 하는 표시 칸(단위 칸, 없으면 머리 첫 칸) */ signal: string[];
+  /** 비어 있어야 하는 몸통 줄 첫 열 */ labels: string[];
+  /** 보고할 이름 */ name: string;
 }
 
 /**
@@ -293,6 +321,11 @@ export interface LayoutOptions {
    */
   spare?: number;
   /**
+   * **여분 문단** — 표마다 바로 아래에 깔 빈 문단 칸 수. 글을 적으면 ④ 가 표 바로 뒤에 `<P>` 를 넣는다
+   * (각주 「(*) …」 자리, 넵튠 31. 영업비용 2026-12-22). 판 3 에서만 깐다.
+   */
+  paraSpare?: number;
+  /**
    * **배치 판** — 그때 뜬 엑셀을 ③④ 가 읽을 때만 바꾼다(notePick.fitSpare 가 알아서 고른다). 기본 3(지금).
    *  1 = v3.160.6 까지: 줄 넣기·없애기는 합계가 꼭 하나인 표에서만, 천원 표의 주식수 열도 ÷1000.
    *  2 = v3.161.1: 붙임표뿐인 줄도 여분 줄의 본보기로 썼다(넵튠 2. 글머리 표).
@@ -364,6 +397,8 @@ export function shiftPlan(plan: SheetPlan, by: number, name = plan.name): SheetP
       cells: s.cells.map((c) => ({ ...c, at: sh(c.at), ...(c.srcAt ? { srcAt: sh(c.srcAt) } : {}) })),
     })),
     drops: plan.drops?.map((d) => ({ ...d, labelAt: sh(d.labelAt) })),
+    wholes: plan.wholes?.map((w) => ({ ...w, signal: w.signal.map(sh), labels: w.labels.map(sh) })),
+    paraSpares: plan.paraSpares?.map((x) => ({ ...x, at: sh(x.at) })),
   };
 }
 
@@ -399,9 +434,14 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
   const prevOf = opts.roll === true && half == null && !bw ? pairCurrentTables(note) : new Map<Block, Map<number, string>[]>();
   let r = 3;
   let prevWasTable = false;
+  const wholes: WholeTable[] = [];
+  const paraSpares: ParaSpare[] = [];
+  /** 바로 앞이 단위 줄 표였으면 그 칸과 자리 */
+  let pendingUnit: { at: string; tr: [number, number] } | null = null;
 
   for (const b of note.blocks) {
     if (b.kind === 'para') {
+      pendingUnit = null;
       if (prevWasTable) r += 1;                       // 표 뒤에는 한 줄 띄운다
       // 자리표는 **원문 `<P>` 안의 몇 번째 문단인가**를 가리킨다. 제목이 붙어 있던 문단이면
       // 그 자리를 그대로 쓰고(되돌릴 때 제목을 앞에 도로 붙인다), 아니면 다음 문단부터다.
@@ -752,6 +792,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
           from: modelAt,
           labelAt: colAt(model[0]?.col ?? 0),
           order: k,
+          table: tables.length,
           cells: modelCells.map((cell) => {
             const isNum = numericCol.includes(cell.col);
             const k2 = dual ? srcCols.indexOf(cell.col) : -1;
@@ -793,6 +834,25 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
       }
     }
 
+    // ── 통째로 뺄 수 있는 표 ──────────────────────────────────
+    if (b.isUnitMark) {
+      const u = b.rows[0]?.[0];
+      pendingUnit = u && u.text.trim() && b.rowAt?.[0] ? { at: `${colName(3 + u.col)}${rowNo[0]}`, tr: b.rowAt[0] } : null;
+    } else {
+      const anyTr = b.rowAt?.find((x) => x != null) ?? null;
+      const labelRows = bodyIdx.filter((i) => b.rows[i][0]?.col === 0);
+      const headFirst = b.rows.findIndex((line, i) => isHeadRow[i] && line[0]?.col === 0 && line[0].text.trim() !== '');
+      const signal = pendingUnit ? [pendingUnit.at] : headFirst >= 0 ? [`${colName(3)}${rowNo[headFirst]}`] : [];
+      if (anyTr && labelRows.length && signal.length) {
+        wholes.push({
+          table: tables.length, tr: anyTr, unitTr: pendingUnit?.tr, signal,
+          labels: labelRows.map((i) => `${colName(3)}${rowNo[i]}`),
+          name: (headFirst >= 0 ? b.rows[headFirst].map((c) => c.text.trim()).filter(Boolean).slice(0, 3).join(' · ') : b.rows[labelRows[0]][0].text.trim()).slice(0, 40),
+        });
+      }
+      pendingUnit = null;
+    }
+
     tables.push({
       headRows: b.rows.map((_, i) => i).filter((i) => isHeadRow[i]).map((i) => rowNo[i]),
       bodyRows: bodyIdx.map((i) => rowNo[i]),
@@ -808,9 +868,20 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     });
 
     r += b.rows.length + spareN * modelOk.length;
+    // ── 여분 문단 — 표 바로 아래(각주 자리) ──────────────────────
+    const paraN = !b.isUnitMark && (opts.rules ?? 3) >= 3 ? Math.max(0, Math.floor(opts.paraSpare ?? 0)) : 0;
+    const trAny = b.rowAt?.find((x) => x != null) ?? null;
+    if (paraN && trAny) {
+      for (let k = 0; k < paraN; k += 1) {
+        cells.push({ row: r, col: 2, text: '여분 문단', kind: 'label' });
+        cells.push({ row: r, col: 3, text: '', kind: 'paraInput' });
+        paraSpares.push({ at: `${colName(3)}${r}`, tr: trAny, order: k, table: tables.length - 1 });
+        r += 1;
+      }
+    }
     prevWasTable = true;
   }
-  return { name, note: note.title, cells, merges, lastRow: Math.max(2, r - 1), tables, back, spares, drops };
+  return { name, note: note.title, cells, merges, lastRow: Math.max(2, r - 1), tables, back, spares, drops, wholes, paraSpares };
 }
 
 /**
