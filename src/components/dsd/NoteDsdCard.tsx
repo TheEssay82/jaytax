@@ -14,7 +14,7 @@
 import { useState } from 'react';
 import { pickAll, pickNotes, planNotes, fitSpare, RULES_LABEL, isNoteSheet, LAYOUT_LABEL, spareRows, spareParas, type SheetLayout, type Spare } from '../../lib/notePick';
 import { readWorkbook } from '../../lib/xlsxRead';
-import { writeNotes, buildDsd, contentsOf } from '../../lib/dsdWrite';
+import { writeNotes, isBlockLog, buildDsd, contentsOf } from '../../lib/dsdWrite';
 import { rollStatements, rollStatementAmounts, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
 import { halfStatements } from '../../lib/dsdHalf';
 import { borrowStatements, markPlaceholders, alignUnitHeads, type BorrowOpts } from '../../lib/dsdBorrow';
@@ -42,6 +42,8 @@ export default function NoteDsdCard(
   const [force, setForce] = useState(false);
   const [say, setSay] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  /** 지은·없앤 줄, 넣은·뺀 문단·표 — 완료 문구 아래에 다 보여 준다(2026-12-22: 5개만 보이고 숨던 것). */
+  const [log, setLog] = useState<{ added: string[]; removed: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [madeWith, setMadeWith] = useState<Filled | null>(null);
   const [saving, setSaving] = useState(false);
@@ -49,13 +51,13 @@ export default function NoteDsdCard(
 
   async function takeXl(f: File | undefined) {
     if (!f) return;
-    setSay(null); setDone(null); setMadeWith(null); setSaved(null);
+    setSay(null); setDone(null); setLog(null); setMadeWith(null); setSaved(null);
     setXl({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
   }
 
   function make() {
     if (!xl) return setSay('채워 넣은 엑셀(.xlsx)을 고르세요.');
-    setBusy(true); setSay(null); setDone(null); setMadeWith(null); setSaved(null);
+    setBusy(true); setSay(null); setDone(null); setLog(null); setMadeWith(null); setSaved(null);
     try {
       // ② 와 **같은 규칙으로** 골라야 시트 이름이 맞는다(DsdShell.NoteFrom · 작업 건의 시트 구성).
       const picked = from === 'file' ? pickAll(dsd.blocks) : pickNotes(dsd.blocks, notes, { byNo: !borrow && !keepThis });
@@ -131,12 +133,13 @@ export default function NoteDsdCard(
         `${docFilePrefix(xml)}_${safeName(eng.entityName)}_FY${eng.fy}.DSD`, 'application/octet-stream');
       // **행을 짓거나 없앴으면 반드시 말해 준다.** 사람이 첫 열을 잘못 지워 줄이 사라지는
       // 일을 막을 유일한 방법이다 — 무엇이 없어졌는지 눈으로 보고 알아채야 한다.
-      const rowTold = (r.added.length || r.removed.length)
-        ? ` 행을 ${r.added.length ? `${r.added.length}줄 지었고(${r.added.slice(0, 5).join(' · ')}${r.added.length > 5 ? ' …' : ''})` : ''}`
-          + `${r.added.length && r.removed.length ? ',' : ''}`
-          + `${r.removed.length ? ` ${r.removed.length}줄 없앴습니다(${r.removed.slice(0, 5).join(' · ')}${r.removed.length > 5 ? ' …' : ''})` : ''}.`
-          + ' 없앤 줄이 뜻밖이면 엑셀에서 첫 열이 지워졌는지 보십시오.'
+      // 목록은 아래 상자에 다 보여 준다(log) — 여기서는 개수만.
+      const rowsAdded = r.added.filter((x) => !isBlockLog(x)).length;
+      const rowsGone = r.removed.filter((x) => !isBlockLog(x)).length;
+      const rowTold = (rowsAdded || rowsGone)
+        ? ` 행을 ${rowsAdded ? `${rowsAdded}줄 지었고` : ''}${rowsAdded && rowsGone ? ',' : ''}${rowsGone ? ` ${rowsGone}줄 없앴습니다` : ''} — 아래 목록을 보십시오.`
         : '';
+      setLog(r.added.length || r.removed.length ? { added: r.added, removed: r.removed } : null);
       setDone(
         `주석 ${r.changed}칸을 갈아끼워 새 DSD 를 만들었습니다.` + spareTold + fsTold + rowTold
         + (r.blank.length ? ` 안 채운 칸 ${r.blank.length}개는 작년 글자가 그대로 남았습니다.` : '')
@@ -206,6 +209,7 @@ export default function NoteDsdCard(
           background: 'var(--good-bg)', color: 'var(--good)', fontSize: 'var(--fs-2)', lineHeight: 1.7,
         }}>
           {done}
+          {log && <ChangeLog log={log} />}
           <div style={{ marginTop: 7, paddingTop: 7, borderTop: '1px solid currentColor', opacity: 0.85 }}>
             <b>다음에 할 일</b> — 내려받은 .dsd 를 <b>DART 편집기에서 열어</b> 확인하십시오.
             감사보고서 본문(의견·기간)은 손대지 않았으니 거기서 고치시면 됩니다.
@@ -235,6 +239,46 @@ export default function NoteDsdCard(
           {busy ? '만드는 중…' : 'DSD 내려받기'}
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * ④ 가 지은·없앤 것의 목록 — **문단·표는 하나도 줄이지 않고**, 줄(행)은 5개씩 보이고 「전체 보기」로 다.
+ *
+ * 사람이 첫 열·문단 칸을 잘못 지워 무엇이 사라졌는지 알아챌 유일한 자리다. 예전엔 완료 문구에
+ * 5개씩만 적어 넵튠 v24 의 각주·2.15 가 「…」 안에 숨었다(2026-12-22).
+ */
+function ChangeLog({ log }: { log: { added: string[]; removed: string[] } }) {
+  const [all, setAll] = useState(false);
+  const blocksIn = log.added.filter(isBlockLog);
+  const blocksOut = log.removed.filter(isBlockLog);
+  const rowsIn = log.added.filter((x) => !isBlockLog(x));
+  const rowsOut = log.removed.filter((x) => !isBlockLog(x));
+  const more = rowsIn.length > 5 || rowsOut.length > 5;
+  const cut = (xs: string[]) => (all ? xs : xs.slice(0, 5));
+  const line = (label: string, xs: string[], full = false) => xs.length > 0 && (
+    <div style={{ marginTop: 4 }}>
+      <b>{label} {xs.length}</b> — {(full ? xs : cut(xs)).join(' · ')}{!full && !all && xs.length > 5 ? ' …' : ''}
+    </div>
+  );
+  return (
+    <div style={{ marginTop: 7, paddingTop: 7, borderTop: '1px solid currentColor' }}>
+      <b>줄 추가·삭제 기록</b>
+      {(blocksIn.length > 0 || blocksOut.length > 0) && (
+        <div style={{ marginTop: 4, padding: '5px 8px', background: '#fff', borderRadius: 'var(--r-sm)', color: 'var(--ink-1)' }}>
+          {blocksOut.map((x) => <div key={`o${x}`}>➖ 뺀 {x}</div>)}
+          {blocksIn.map((x) => <div key={`i${x}`}>➕ 넣은 {x}</div>)}
+        </div>
+      )}
+      {line('지은 줄', rowsIn)}
+      {line('없앤 줄', rowsOut)}
+      {more && (
+        <button className="btn-sm" style={{ marginTop: 5 }} onClick={() => setAll(!all)}>
+          {all ? '접기 ▲' : '전체 보기 ▼'}
+        </button>
+      )}
+      {rowsOut.length > 0 && <div style={{ marginTop: 4, opacity: 0.85 }}>없앤 줄이 뜻밖이면 엑셀에서 첫 열이 지워졌는지 보십시오.</div>}
     </div>
   );
 }

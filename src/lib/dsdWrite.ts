@@ -18,13 +18,16 @@ import {
 import type { SheetData, CellValue } from './xlsxRead';
 import { numOf } from './noteVerify';
 
+/** 기록 한 줄이 줄(행)이 아니라 문단·표인가 — ④ 가 따로 다 보여 준다. */
+export const isBlockLog = (s: string) => / — (문단|표) 「/.test(s);
+
 export interface WriteResult {
   /** 새 본문 XML */ xml: string;
   /** 글자를 바꾼 칸 수 */ changed: number;
   /** 아직 안 채운 칸 */ blank: BackRef[];
   /** 손대지 못한 칸과 그 까닭 */ skipped: { at: string; why: string }[];
-  /** 새로 지은 행의 첫 열 글자 — 거래처가 늘었을 때 */ added: string[];
-  /** 없앤 행의 첫 열 글자 — 거래처가 줄었을 때 */ removed: string[];
+  /** 새로 지은 행의 첫 열 글자 — 거래처가 늘었을 때. 넣은 문단은 「시트 — 문단 「…」」(isBlockLog). */ added: string[];
+  /** 없앤 행의 첫 열 글자 — 거래처가 줄었을 때. 뺀 문단·표는 「시트 — 문단·표 「…」」(isBlockLog). */ removed: string[];
 }
 
 /**
@@ -250,7 +253,7 @@ function rowEdits(
     if (!ranges.length) continue;
     wholeGone.add(w.table);
     for (const [s0, e0] of ranges) edits.push({ start: s0, end: e0, raw: '' });
-    removed.push(`표 「${w.name}」`);
+    removed.push(`${plan.name} — 표 「${w.name}」`);
   }
 
   // ── 지우기 ────────────────────────────────────────────────
@@ -328,7 +331,7 @@ function rowEdits(
   for (const [end, list] of paras) {
     list.sort((a2, b2) => a2.order - b2.order);
     edits.push({ start: end, end, raw: (xml[end - 1] === '\n' ? '' : '\n') + list.map((x) => x.raw).join('') });
-    for (const x of list) added.push(`문단 「${x.label.replace(/\n/g, ' ').slice(0, 20)}…」`);
+    for (const x of list) added.push(`${plan.name} — 문단 「${x.label.replace(/\n/g, ' ').slice(0, 20)}…」`);
   }
   for (const [from, list] of made) {
     const sp = (plan.spares ?? []).find((x) => x.from[0] === from)!;
@@ -425,7 +428,7 @@ export function writeNotes(
       const r = paraAround(xml, sl.start, sl.end);
       if (r) {
         edits.push({ start: r[0], end: r[1], raw: '' });
-        removed.push(`문단 「${items.find((x) => x.ref.orig.trim())!.ref.orig.trim().slice(0, 20)}…」`);
+        removed.push(`${items[0].ref.at.split('!')[0]} — 문단 「${items.find((x) => x.ref.orig.trim())!.ref.orig.trim().slice(0, 20)}…」`);
         continue;
       }
       for (const it of items) deleted.delete(it.ref.at);
@@ -456,7 +459,7 @@ export function writeNotes(
       for (let i = 0; i < pieces.length; i += 2) toks.push({ sep: i > 0 ? pieces[i - 1] : '', text: pieces[i], i });
       const kept = toks.filter((t) => !cut.has(t.i));
       if (kept.length && cut.has(0)) kept[0] = { ...kept[0], sep: '' };
-      for (const t of toks) if (cut.has(t.i)) removed.push(`문단 「${unescapeXml(t.text).replace(/&cr;/g, '').trim().slice(0, 20)}…」`);
+      for (const t of toks) if (cut.has(t.i)) removed.push(`${items[0].ref.at.split('!')[0]} — 문단 「${unescapeXml(t.text).replace(/&cr;/g, '').trim().slice(0, 20)}…」`);
       edits.push({ start: sl.start, end: sl.end, raw: kept.map((t) => t.sep + t.text).join('') });
       changed += cut.size;
       continue;

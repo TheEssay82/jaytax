@@ -39,7 +39,7 @@ test('9 — 문단 칸을 비우면 그 조각만 빠지고 앞뒤 문단은 남
   const r = writeNotes(POLICY, [p], sheets);
   assert.doesNotMatch(r.xml, /계정재분류|재분류하였습니다/);
   assert.match(r.xml, /2\.1 영업부문&amp;cr;&amp;cr;영업부문 정보는 내부 보고 방식에 따릅니다\.<\/P>/, '앞 문단 그대로, 빈 줄도 안 남김');
-  assert.ok(r.removed.filter((x) => x.startsWith('문단')).length === 2);
+  assert.ok(r.removed.filter((x) => / — 문단 「/.test(x)).length === 2);
   assert.ok(!r.blank.some((b) => refs.some((x) => b.at.endsWith(`!${x.at}`))), '뺀 칸은 「안 채운 칸」이 아니다');
 });
 
@@ -63,7 +63,7 @@ test('9 — 단위 칸과 몸통 첫 열을 모두 비우면 표째(단위 줄�
   assert.doesNotMatch(r.xml, /단위:천원|가 비용|수정 전/);
   assert.equal((r.xml.match(/<TABLE\b/g) ?? []).length, 0);
   assert.match(r.xml, /뒤 문단은 남는다/);
-  assert.ok(r.removed.some((x) => x.startsWith('표')));
+  assert.ok(r.removed.some((x) => / — 표 「/.test(x)));
   assert.ok(!r.skipped.some((x) => /모두 지우게/.test(x.why)), '안전장치 대신 표째 뺀다');
   noEmptyTable(r.xml);
   // ③ 도 뺄 표의 노란 칸을 「안 채움」으로 세지 않는다
@@ -102,7 +102,7 @@ test('10 — 표 아래 여분 문단: 적으면 표 바로 뒤에, 비우면 �
   sh.cells.set(p.paraSpares![1].at, { text: '(*2) 둘째 각주.' });
   const r = writeNotes(COST, [p], sheets);
   assert.match(r.xml, /<\/TABLE>\n<P>\(\*\) 지어낸 각주입니다\.<\/P>\n<P>\(\*2\) 둘째 각주\.<\/P>\n\n?<P>32\. 금융수익/);
-  assert.equal(r.added.filter((x) => x.startsWith('문단')).length, 2);
+  assert.equal(r.added.filter((x) => / — 문단 「/.test(x)).length, 2);
   // ③ — 여분 문단은 비어 있어도 「안 채움」이 아니다
   const v = verifyAll([p], sheetsFromPlans([p]));
   assert.ok(!v.findings.some((f) => p.paraSpares!.some((ps) => ps.at === f.where)));
