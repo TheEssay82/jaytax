@@ -202,6 +202,30 @@ export async function downloadPaFile(f: PaFile): Promise<void> {
   window.location.href = data.signedUrl;
 }
 
+/** 회사가 올린 파일 전부를 요청 번호 · 패키지 폴더로 묶어 압축 한 개로 내려받는다(인덕 직원, 900_PBC 용). 받은 개수를 돌려준다. */
+export async function downloadPaZip(room: PaRoom, onProgress?: (done: number, total: number) => void): Promise<number> {
+  const { paZipEntries, paZipRoot } = await import('./paZip');
+  const { zipSync } = await import('fflate');
+  const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  const root = paZipRoot(room, today);
+  const entries = paZipEntries(await listPaRequests(room.key), root);
+  if (entries.length === 0) return 0;
+  const parts: Record<string, Uint8Array> = {};
+  for (let i = 0; i < entries.length; i += 1) {
+    onProgress?.(i, entries.length);
+    const { data, error } = await supabase.storage.from(BUCKET).download(entries[i].path);
+    if (error || !data) throw new Error(`「${entries[i].zipPath.split('/').pop()}」을 받지 못했습니다: ${error?.message ?? ''}`);
+    parts[entries[i].zipPath] = new Uint8Array(await data.arrayBuffer());
+  }
+  onProgress?.(entries.length, entries.length);
+  const zip = zipSync(parts, { level: 0 });
+  const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `${root}.zip`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return entries.length;
+}
+
 // ── 회사 계정 연결 ─────────────────────────────────────────────────────────
 
 export interface PaClientUser { id: string; name: string; email: string }
