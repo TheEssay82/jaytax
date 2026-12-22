@@ -42,6 +42,7 @@ function rowsOf(r: SsongRequest, n: Names): [string, string][] {
     const mail = paMailPreview(p);
     return [
       ['받는 사람', (p.emails ?? []).join(', ') || '—'],
+      ['참조', (p.cc ?? []).join(', ') || '—'],
       ['방', (p.rooms ?? []).map((x) => x.name).join('\n') || '—'],
       ['쌓인 일(인덕 내부)', (p.items ?? []).map((i) => `${kstDateTime(i.at)} · ${PA_MAIL_KIND_LABEL[i.kind] ?? i.kind}${(p.rooms ?? []).length > 1 ? ` · ${roomName.get(i.roomKey)?.split(' · ').pop() ?? ''}` : ''} — ${i.detail ?? ''}`).join('\n') || '—'],
       ['나갈 메일(미리보기)', `${mail.subject}\n\n${mail.text}`],

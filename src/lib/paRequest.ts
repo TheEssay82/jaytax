@@ -237,7 +237,11 @@ export function paFileExt(name: string): string {
 
 /** 「알림 받을 메일」 칸 글 → 주소 목록. 쉼표 · 세미콜론 · 줄바꿈 · 칸띄움으로 나누고, 겹침은 하나로. 틀린 주소는 bad 로. */
 export function parseNotifyEmails(text: string): { emails: string[]; bad: string[] } {
-  const parts = text.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  // 메일 프로그램에서 그대로 붙인 「이름<주소>, 이름<주소>」 꼴도 받는다 — 꺾쇠 안만 쓴다(2026-12-22).
+  const parts = text.split(/[,;\n]+/).flatMap((seg) => {
+    const inBr = [...seg.matchAll(/<([^<>]*)>/g)].map((m) => m[1].trim());
+    return inBr.length ? inBr : seg.split(/\s+/);
+  }).map((x) => x.trim()).filter(Boolean);
   const emails: string[] = []; const bad: string[] = [];
   for (const p of parts) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p)) { bad.push(p); continue; }
@@ -250,7 +254,7 @@ export function parseNotifyEmails(text: string): { emails: string[]; bad: string
 export const PA_MAIL_KIND_LABEL: Record<string, string> = { pa_supplement: '보완 요청', pa_msg: '인덕회계법인 메모', pa_notice: '공지' };
 const PA_MAIL_ORDER = ['pa_supplement', 'pa_msg', 'pa_notice'];
 export interface PaMailPayload {
-  recipientKey: string; emails?: string[];
+  recipientKey: string; emails?: string[]; cc?: string[];
   rooms?: { key: string; name: string }[];
   counts?: Record<string, number>;
   items?: { kind: string; detail: string | null; roomKey: string; at: string }[];

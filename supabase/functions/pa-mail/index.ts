@@ -42,11 +42,13 @@ Deno.serve(async (req) => {
   if (!q || q.kind !== 'pa_mail') return json({ error: '결산지원 방 메일 결재가 아닙니다' }, 404);
   if (q.status !== '처리중') return json({ error: '승인 처리중인 결재가 아닙니다' }, 409);
 
-  const { data: items } = await sb.from('pa_mail_item').select('id, emails, room_key, kind, sent_at').eq('request_id', q.id);
+  const { data: items } = await sb.from('pa_mail_item').select('id, emails, cc, room_key, kind, sent_at').eq('request_id', q.id);
   const open = (items ?? []).filter((i) => !i.sent_at);
   if (open.length === 0) return json({ error: '보낼 항목이 없습니다(이미 보냄)' }, 409);
   const to = Array.from(new Set(open.flatMap((i) => i.emails as string[]))).filter(isEmail);
   if (to.length === 0) return json({ error: '받는 주소가 없습니다' }, 400);
+  const toLow = new Set(to.map((e) => e.toLowerCase()));
+  const cc = Array.from(new Set(open.flatMap((i) => (i.cc as string[] | null) ?? []))).filter((e) => isEmail(e) && !toLow.has(e.toLowerCase()));
   const keys = Array.from(new Set(open.map((i) => i.room_key)));
   const { data: rooms } = await sb.from('pa_room').select('key, name, fy, period, scope').in('key', keys);
 
@@ -81,7 +83,7 @@ Deno.serve(async (req) => {
     auth: { user: user.trim(), pass: pass.trim() },
   });
   try {
-    await transport.sendMail({ from: { name: '인덕회계법인 결산지원 방', address: user.trim() }, to, subject, text, html });
+    await transport.sendMail({ from: { name: '인덕회계법인 결산지원 방', address: user.trim() }, to, ...(cc.length ? { cc } : {}), subject, text, html });
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).replaceAll(pass, '***');
     console.error('pa-mail send failed', q.id, msg);
@@ -91,6 +93,6 @@ Deno.serve(async (req) => {
   }
   const ids = open.map((i) => i.id);
   await sb.from('pa_mail_item').update({ sent_at: new Date().toISOString() }).in('id', ids);
-  console.log('pa-mail sent', q.id, to.length, ids.length);
-  return json({ sent: to.length, itemIds: ids });
+  console.log('pa-mail sent', q.id, to.length, cc.length, ids.length);
+  return json({ sent: to.length, cc: cc.length, itemIds: ids });
 });

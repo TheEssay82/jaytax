@@ -169,29 +169,45 @@ function RoomHead({ room, onChanged }: { room: PaRoom; onChanged: () => void }) 
   );
 }
 
-/** 회사 담당자 알림 메일(0246 · 0248) — 모았다가 대표님 결재(쏭비서 결재함) 뒤에만 한 통. */
+/** 회사 담당자 알림 메일(0246 · 0248 · 0249) — 받는 사람 · 참조. 모았다가 대표님 결재(쏭비서 결재함) 뒤에만 한 통. */
 function MailRow({ room, readonly, onChanged }: { room: PaRoom; readonly: boolean; onChanged: () => void }) {
-  const saved = room.notifyEmails.join(', ');
-  const [text, setText] = useState(saved);
+  const savedTo = room.notifyEmails.join(', ');
+  const savedCc = room.notifyCc.join(', ');
+  const [to, setTo] = useState(savedTo);
+  const [cc, setCc] = useState(savedCc);
   const [msg, setMsg] = useState<{ t: string; err?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setText(saved); setMsg(null); }, [room.key, saved]);
+  useEffect(() => { setTo(savedTo); setCc(savedCc); setMsg(null); }, [room.key, savedTo, savedCc]);
   const save = async () => {
-    const { emails, bad } = parseNotifyEmails(text);
+    const a = parseNotifyEmails(to), b = parseNotifyEmails(cc);
+    const bad = [...a.bad, ...b.bad];
     if (bad.length) { setMsg({ t: `메일 주소가 아닙니다: ${bad.join(', ')}`, err: true }); return; }
+    if (!a.emails.length && b.emails.length) { setMsg({ t: '받는 사람이 없으면 참조만으로는 보내지 않습니다 — 받는 사람을 넣어 주세요.', err: true }); return; }
+    const toLow = new Set(a.emails.map((e) => e.toLowerCase()));
+    const ccList = b.emails.filter((e) => !toLow.has(e.toLowerCase()));
     setBusy(true); setMsg(null);
-    try { await updatePaRoom(room.key, { notifyEmails: emails }); setMsg({ t: emails.length ? '저장했습니다.' : '비웠습니다 — 메일은 가지 않습니다.' }); onChanged(); }
-    catch (e) { setMsg({ t: e instanceof Error ? e.message : String(e), err: true }); }
+    try {
+      await updatePaRoom(room.key, { notifyEmails: a.emails, notifyCc: ccList });
+      setMsg({ t: a.emails.length ? `저장했습니다 — 받는 사람 ${a.emails.length} · 참조 ${ccList.length}` : '비웠습니다 — 메일은 가지 않습니다.' });
+      onChanged();
+    } catch (e) { setMsg({ t: e instanceof Error ? e.message : String(e), err: true }); }
     finally { setBusy(false); }
   };
+  const dirty = to.trim() !== savedTo || cc.trim() !== savedCc;
   return (
-    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-      <span style={{ fontWeight: 700 }}>알림 메일</span>
-      <input value={text} onChange={(e) => setText(e.target.value)} disabled={readonly || busy}
-        placeholder="회사 담당자 실제 메일(여럿이면 쉼표) — 비우면 메일 안 감" style={{ minWidth: 340, flex: '1 1 340px' }} />
-      {!readonly && <button className="btn-sm" disabled={busy || text.trim() === saved} onClick={() => void save()}>저장</button>}
-      {msg && <span style={{ color: msg.err ? '#DC2626' : '#15803D' }}>{msg.t}</span>}
-      <span style={{ color: 'var(--ink-3)', width: '100%' }}>— 보완 요청 · 인덕 메모 · 공지를 받는 사람마다 모아 매일 11시 · 16시에 대표님께 결재를 올립니다(결재 전에 또 생기면 같은 건에 더함). 승인해야 「새 알림 n건 + 방 주소」 한 통이 인덕 웍스 메일로 나갑니다(내용 없음).</span>
+    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 8px', alignItems: 'center' }}>
+      <span style={{ fontWeight: 700 }}>알림 메일 받는 사람</span>
+      <input value={to} onChange={(e) => setTo(e.target.value)} disabled={readonly || busy}
+        placeholder="회사 담당자 메일 — 비우면 메일 안 감" />
+      <span style={{ fontWeight: 700, textAlign: 'right' }}>참조</span>
+      <input value={cc} onChange={(e) => setCc(e.target.value)} disabled={readonly || busy}
+        placeholder="여럿이면 쉼표 — 메일 프로그램의 「이름<주소>, …」를 그대로 붙여도 됩니다" />
+      <span />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        {!readonly && <button className="btn-sm" disabled={busy || !dirty} onClick={() => void save()}>저장</button>}
+        {msg && <span style={{ color: msg.err ? '#DC2626' : '#15803D' }}>{msg.t}</span>}
+        <span style={{ color: 'var(--ink-3)' }}>— 보완 요청 · 인덕 메모 · 공지를 받는 사람마다 모아 매일 11시 · 16시에 대표님께 결재를 올립니다(결재 전에 또 생기면 같은 건에 더함). 승인해야 「새 알림 n건 + 방 주소」 한 통이 인덕 웍스 메일로 나갑니다(내용 없음). 별도 · 연결 방에 받는 사람 · 참조를 똑같이 넣으면 한 통으로 합쳐집니다.</span>
+      </div>
     </div>
   );
 }

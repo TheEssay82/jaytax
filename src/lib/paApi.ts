@@ -18,6 +18,7 @@ export interface PaRoom {
   key: string; entityId: string | null; name: string; fy: number; period: PaPeriod; scope: PaScope;
   cpaId: string | null; cpaName: string | null; status: '진행' | '닫힘'; createdAt: string;
   /** 회사 담당자 알림 메일 받는 주소(0246) — 비면 메일 안 감 */ notifyEmails: string[];
+  /** 알림 메일 참조(0249) — 받는 사람이 있을 때만 */ notifyCc: string[];
 }
 
 export interface PaFile { id: string; requestId: string; path: string; name: string; size: number; byName: string | null; bySide: '인덕' | '회사' | null; byId: string | null; at: string;
@@ -34,7 +35,7 @@ export interface PaRequest {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const roomOf = (r: any): PaRoom => ({
   key: r.key, entityId: r.entity_id, name: r.name, fy: r.fy, period: r.period, scope: r.scope,
-  cpaId: r.cpa_id, cpaName: r.cpa_name, status: r.status, createdAt: r.created_at, notifyEmails: r.notify_emails ?? [],
+  cpaId: r.cpa_id, cpaName: r.cpa_name, status: r.status, createdAt: r.created_at, notifyEmails: r.notify_emails ?? [], notifyCc: r.notify_cc ?? [],
 });
 
 export async function listPaRooms(): Promise<PaRoom[]> {
@@ -64,13 +65,14 @@ export async function createPaRoom(i: PaRoomInput): Promise<void> {
   }
 }
 
-export async function updatePaRoom(key: string, patch: Partial<Pick<PaRoom, 'status' | 'name' | 'cpaId' | 'cpaName' | 'notifyEmails'>>): Promise<void> {
+export async function updatePaRoom(key: string, patch: Partial<Pick<PaRoom, 'status' | 'name' | 'cpaId' | 'cpaName' | 'notifyEmails' | 'notifyCc'>>): Promise<void> {
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (patch.status) row.status = patch.status;
   if (patch.name) row.name = patch.name;
   if ('cpaId' in patch) row.cpa_id = patch.cpaId;
   if ('cpaName' in patch) row.cpa_name = patch.cpaName;
   if (patch.notifyEmails) row.notify_emails = patch.notifyEmails;
+  if (patch.notifyCc) row.notify_cc = patch.notifyCc;
   const { error } = await supabase.from('pa_room').update(row).eq('key', key);
   if (error) throw error;
 }

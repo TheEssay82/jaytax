@@ -42,6 +42,10 @@ test('이름 다듬기 · 뿌리 폴더', () => {
 test('알림 메일 칸 나누기 — 쉼표·줄바꿈, 겹침 하나, 틀린 주소', () => {
   assert.deepEqual(parseNotifyEmails('a@x.com, b@y.co.kr;\nA@X.com  oops'), { emails: ['a@x.com', 'b@y.co.kr'], bad: ['oops'] });
   assert.deepEqual(parseNotifyEmails('  '), { emails: [], bad: [] });
+  // 메일 프로그램에서 붙인 꼴(가짜 주소)
+  assert.deepEqual(parseNotifyEmails('홍길동님_가나<hong@gana.kr>, 가나재무팀<fin@gana.kr>, 김갑동 <kim@induk.kr>'),
+    { emails: ['hong@gana.kr', 'fin@gana.kr', 'kim@induk.kr'], bad: [] });
+  assert.deepEqual(parseNotifyEmails('이름만<>, 이상한<abc>'), { emails: [], bad: ['abc'] });
 });
 
 test('메일 결재 미리보기 — 건수 · 종류 · 방 주소만, 메모 글 없음', async () => {
