@@ -14,8 +14,8 @@
  *
  * **글자만** 바꾼다 — 태그·속성·순서는 그대로(무손실 왕복 원칙).
  */
-import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { buildDsd } from './dsdWrite.ts';
+import { unzipSync, strFromU8, strToU8 } from 'fflate';
+import { repackZip } from './dsdZip';
 
 /** 틀의 회사 이름 자리 — 쓸 때 ① 「바꿀 회사 이름」에 이 글자를 넣는다 */
 export const PLACEHOLDER = '○○○';
@@ -154,16 +154,17 @@ function sanitizeMeta(meta: string): string {
   return meta.replace(/(regname=")[^"]*(")/i, '$1$2').replace(/(regcik=")[^"]*(")/i, '$1$2');
 }
 
-/** 편집기가 쓰는 ZIP 항목 속성 — 편집기로 저장한 원본이 모두 이 값이다(dsdWrite.zipMeta). */
+/** 편집기가 쓰는 ZIP 항목 속성 — 편집기로 저장한 원본이 모두 이 값이다. */
 const DSD_ATTRS = 0x81B40020;
 /** 우리 법인의 DART 감사인 고유번호 — 우리가 낸 감사보고서 머리 「AUDIT_CIK」 에 모두 이 값 */
 export const FIRM_AUDIT_CIK = '00260277';
 
-/** 지운 결과를 편집기가 여는 모양으로 묶는다 — 항목 속성은 원본 편집기 값으로. */
-function packDsd(files: Record<string, Uint8Array>): Uint8Array {
-  const packed: Record<string, [Uint8Array, { level: 6; attrs: number; os: number }]> = {};
-  for (const [name, b] of Object.entries(files)) packed[name] = [b, { level: 6, attrs: DSD_ATTRS, os: 0 }];
-  return zipSync(packed);
+/**
+ * 지운 결과를 편집기가 여는 모양으로 묶는다 — 항목 속성은 원본 편집기 값으로.
+ * 바꾼 항목(본문·meta)만 새로 적고 그림 등은 **이름 바이트까지** 원본 그대로(dsdZip.repackZip, 0x0078 사고 2026-12-22).
+ */
+function packDsd(src: Uint8Array, replace: Record<string, Uint8Array>): Uint8Array {
+  return repackZip(src, replace, { attrs: DSD_ATTRS });
 }
 
 /**
@@ -184,9 +185,9 @@ export function repairTemplate(src: Uint8Array): Uint8Array {
   const meta = files['meta.xml'] ? strFromU8(files['meta.xml']) : '';
   const metaFixed = meta.replace(/regcik="0{8}"/i, 'regcik=""').replace(new RegExp(`regname="${PLACEHOLDER}"`), 'regname=""');
   if (fixed === xml && metaFixed === meta) return src;
-  files['contents.xml'] = strToU8(fixed);
-  if (files['meta.xml']) files['meta.xml'] = strToU8(metaFixed);
-  return packDsd(files);
+  const replace: Record<string, Uint8Array> = { 'contents.xml': strToU8(fixed) };
+  if (files['meta.xml']) replace['meta.xml'] = strToU8(metaFixed);
+  return packDsd(src, replace);
 }
 
 /** .dsd 바이트 → 지운 .dsd 바이트 */
@@ -194,7 +195,8 @@ export function sanitizeDsd(src: Uint8Array, o: SanitizeOpts): { bytes: Uint8Arr
   const body = unzipSync(src)['contents.xml'];
   if (!body) throw new Error('DSD 안에 본문(contents.xml)이 없습니다.');
   const r = sanitizeXml(strFromU8(body), o);
-  const files = unzipSync(buildDsd(src, r.xml));
-  if (files['meta.xml']) files['meta.xml'] = strToU8(sanitizeMeta(strFromU8(files['meta.xml'])));
-  return { bytes: packDsd(files), named: r.named, zeroed: r.zeroed, partyMap: r.partyMap };
+  const meta = unzipSync(src, { filter: (f) => f.name === 'meta.xml' })['meta.xml'];
+  const replace: Record<string, Uint8Array> = { 'contents.xml': strToU8(r.xml) };
+  if (meta) replace['meta.xml'] = strToU8(sanitizeMeta(strFromU8(meta)));
+  return { bytes: packDsd(src, replace), named: r.named, zeroed: r.zeroed, partyMap: r.partyMap };
 }

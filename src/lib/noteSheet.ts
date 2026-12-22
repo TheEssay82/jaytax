@@ -646,9 +646,12 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
       const headRow = isHeadRow.indexOf(true);
       if (headRow >= 0) cells.push({ row: rowNo[headRow], col: diffCol, text: '단수차이', kind: 'head' });
       srcCols.forEach((gc, k) => {
+        // 당기 칸이 비면 표시 칸이 "" 라 뺄셈이 #VALUE! — 어느 쪽이든 비면 비워 둔다(넵튠 89곳, 2026-12-22)
+        const src = `${colName(srcBase + k)}${rowNo[sumAt]}`;
+        const shown = `${colName(3 + gc)}${rowNo[sumAt]}`;
         cells.push({
           row: rowNo[sumAt], col: diffCol + k, text: '', kind: 'num',
-          formula: `ROUND(${colName(srcBase + k)}${rowNo[sumAt]}/${factor},0)-${colName(3 + gc)}${rowNo[sumAt]}`,
+          formula: `IF(OR(${src}="",${shown}=""),"",ROUND(${src}/${factor},0)-${shown})`,
         });
       });
     }

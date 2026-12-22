@@ -122,7 +122,7 @@ test('합계는 표시값끼리 더한다(㉮) · 단수차이를 옆에 보여 
   const at = (row: number, col: number) => p.cells.find((c) => c.row === row && c.col === col);
   assert.equal(at(7, 4)?.formula, 'IF(COUNT(D5:D6)=0,"",SUM(D5:D6))', '보는 사람이 더해서 맞아야 한다 · 아직 안 채웠으면 빈칸');
   assert.equal(at(7, 6)?.formula, 'SUM(F5:F6)', '원 합계도 따라온다');
-  assert.equal(at(7, 8)?.formula, 'ROUND(F7/1000,0)-D7', '단수차이');
+  assert.equal(at(7, 8)?.formula, 'IF(OR(F7="",D7=""),"",ROUND(F7/1000,0)-D7)', '단수차이 — 빈 칸이면 빈 칸(#VALUE! 막기)');
   assert.equal(at(4, 8)?.text, '단수차이');
 });
 
@@ -343,6 +343,7 @@ test('행 밀기 — 주소·수식·표 구조·되돌릴 자리·여분 행이
   assert.equal(shiftFormula('IF(COUNT(D9:D12)=0,"",SUM(D9:D12))', 100), 'IF(COUNT(D109:D112)=0,"",SUM(D109:D112))');
   assert.equal(shiftFormula('IF(H9="","",ROUND(H9/1000,0))', 5), 'IF(H14="","",ROUND(H14/1000,0))');
   assert.equal(shiftFormula('ROUND(H15/1000,0)-D15', 1), 'ROUND(H16/1000,0)-D16');
+  assert.equal(shiftFormula('IF(OR(H15="",D15=""),"",ROUND(H15/1000,0)-D15)', 1), 'IF(OR(H16="",D16=""),"",ROUND(H16/1000,0)-D16)');
   const plan = layoutNewNote(3, '리스', 'N03 리스');
   const moved = shiftPlan({
     ...plan,
