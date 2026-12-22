@@ -73,7 +73,9 @@ function ReconcileModal({ rows, ym, busy, canWrite, me, isMine, onClose, onAdd, 
 }) {
   useEscape(onClose);
   const [sel, setSel] = useState<Set<number>>(new Set());
-  const [mineOnly, setMineOnly] = useState(getMineOnly());
+  const [mineOnlyPref, setMineOnly] = useState(getMineOnly());
+  // 체크박스는 담당직원(me)에게만 보인다 — 안 보이는 사람에게 거르기만 걸리면 끌 수 없어 빈 표가 된다.
+  const mineOnly = mineOnlyPref && !!me;
   // 걸러도 원본 번호(i)로 고르므로, 필터를 껐다 켜도 선택이 흐트러지지 않는다.
   const shown = rows.map((r, i) => [r, i] as const).filter(([r]) => !mineOnly || isMine(r.staff));
   const toggle = (i: number) => setSel((p) => { const n = new Set(p); if (n.has(i)) n.delete(i); else n.add(i); return n; });
@@ -246,7 +248,7 @@ export default function InvoiceRequestTab() {
   const [showLog, setShowLog] = useState(false);
   // 헤더의 「내 것만」을 켜 두었으면 이 화면도 켠 채로 연다.
   // 화면 안 토글은 남긴다 — 여기서만 잠깐 전체를 보고 싶을 때가 있다.
-  const [mineOnly, setMineOnly] = useState(getMineOnly());
+  const [mineOnlyPref, setMineOnly] = useState(getMineOnly());
   const [noStaffOnly, setNoStaffOnly] = useState(false);   // 담당 미지정만 보기
 
   const flash = (t: string) => { setMsg(t); setTimeout(() => setMsg(''), 3000); };
@@ -283,6 +285,10 @@ export default function InvoiceRequestTab() {
   );
   /** 내가 담당직원 명단에 있는 사람인가(회계사·팀장은 '내 담당' 개념이 없다). */
   const amStaff = staffOpts.includes(profileName);
+  // 「내 담당만」 체크박스는 담당직원에게만 보인다. 헤더 「내 것만」을 켠 회계사·팀장이 들어오면
+  // 담당직원 이름으로 걸러져 빈 표가 되는데 끌 수도 없다 — 체크박스가 보이는 사람에게만 건다
+  // (2026-12-22, 감사팀 발행 처리 0건 사고와 같은 구멍).
+  const mineOnly = mineOnlyPref && amStaff;
   const myDrafts = useMemo(() => drafts.filter((d) => isMine(d.staff)), [drafts, isMine]);
   /** 담당직원이 비어 있는 건 — 아무도 보지 않고 지나갈 위험이 있다. */
   const noStaff = useMemo(() => drafts.filter((d) => !d.staff.trim()), [drafts]);
