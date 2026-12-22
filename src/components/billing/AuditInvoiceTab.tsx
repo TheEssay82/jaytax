@@ -86,7 +86,7 @@ export default function AuditInvoiceTab() {
   const [soon, setSoon] = useState(false);        // 다가오는 것(30일)도 볼까
   // 헤더의 「내 것만」을 켜 두었으면 이 화면도 켠 채로 연다.
   // 화면 안 토글은 남긴다 — 여기서만 잠깐 전체를 보고 싶을 때가 있다.
-  const [mineOnly, setMineOnly] = useState(getMineOnly());
+  const [mineOnlyPref, setMineOnly] = useState(getMineOnly());
   const [showForm, setShowForm] = useState(false);
   const [correct, setCorrect] = useState<{ origin: InvoiceRequest | null } | null>(null);
   /** 제안을 고쳐서 넘기는 창. 제안은 알림이지 요청이 아니므로 한 번 손볼 자리를 둔다. */
@@ -157,6 +157,10 @@ export default function AuditInvoiceTab() {
   const isMine = useCallback((cpa: string) => cpa.trim() === profileName, [profileName]);
   /** 내가 담당 회계사로 잡히는 사람인가 — 제안에 내 이름이 있으면 그렇다. */
   const amCpa = props.some((p) => isMine(p.cpa)) || reqs.some((r) => isMine(r.cpa));
+  // 「내 담당만」은 앱 전체가 같이 쓰는 스위치다 — 기장팀 화면에서 켠 채로(김민섭: 담당직원 기준) 들어오면
+  // 여기서는 담당회계사로 걸러져 0건이 된다. 그런데 회계사가 아니면 체크박스가 안 보여 끌 수도 없다.
+  // 그래서 체크박스가 보이는 사람(담당회계사)에게만 거르기를 건다(2026-12-22, 발행 처리 0건 사고).
+  const mineOnly = mineOnlyPref && amCpa;
 
   // ── 1층: 제안 ───────────────────────────────────────
   const propView = useMemo(
