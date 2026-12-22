@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.165.2',
+    date: '2026-12-22',
+    title: '🔐 「모두 함께 찍기」 안내를 QR 창 안에도',
+    highlights: [
+      '회사 계정이 「2단계 인증 등록하기」를 누르면 뜨는 QR 창 안, QR 바로 위에 「여러 분이 쓰시면 지금 이 QR 을 모두 함께 찍어 주세요」 안내가 보입니다.',
+    ],
+  },
+  {
     version: '3.165.1',
     date: '2026-12-22',
     title: '🔐 결산지원 방 2단계 인증 — 여러 명이 함께 쓰는 계정 안내',

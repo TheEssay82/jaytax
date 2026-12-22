@@ -62,7 +62,7 @@ export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged }: {
             )}
     </>
   );
-  if (bare) return <>{content}{mfa && <MfaModal onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}</>;
+  if (bare) return <>{content}{mfa && <MfaModal sharedNote={!staff} onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}</>;
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg, #F8FAFC)' }}>
@@ -77,7 +77,7 @@ export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged }: {
       <main style={{ maxWidth: 1280, margin: '0 auto', padding: 16 }}>
         {content}
       </main>
-      {mfa && <MfaModal onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}
+      {mfa && <MfaModal sharedNote={!staff} onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}
     </div>
   );
 }

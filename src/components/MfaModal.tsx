@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { useEscape } from '../lib/useEscape';
 import { startEnroll, confirmEnroll, listFactors, unenroll, assuranceLevel, type TotpFactor, type EnrollStart } from '../lib/mfaApi';
 
-export default function MfaModal({ onClose }: { onClose: () => void }) {
+/** sharedNote — 회사 계정(여러 분이 함께 씀): QR 옆에 「모두 함께 지금 찍기」 안내(2026-12-22). */
+export default function MfaModal({ onClose, sharedNote }: { onClose: () => void; sharedNote?: boolean }) {
   useEscape(onClose);
   const [factors, setFactors] = useState<TotpFactor[] | null>(null);
   const [enroll, setEnroll] = useState<EnrollStart | null>(null);
@@ -90,6 +91,13 @@ export default function MfaModal({ onClose }: { onClose: () => void }) {
               인증 앱(Google Authenticator·Authy 등)으로 <b>아래 QR을 찍으세요.</b>
               그런 다음 앱에 뜬 <b>숫자 6자리</b>를 입력하면 켜집니다.
             </div>
+            {sharedNote && (
+              <div style={{ fontSize: 'var(--fs-1)', background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 6, padding: '8px 10px', marginTop: 8 }}>
+                ⚠️ <b>이 계정을 여러 분이 함께 쓰시면, 지금 이 QR 을 모두 함께 찍어 주세요.</b><br />
+                쓰실 분들이 각자 휴대폰 인증 앱으로 <b>같은 QR</b> 을 찍은 뒤에 숫자 6자리를 넣으세요(모든 휴대폰에 같은 숫자가 뜹니다).
+                등록을 마치면 이 QR 은 <b>다시 볼 수 없어</b>, 나중에 다른 분을 더하려면 인덕회계법인에 인증 초기화를 요청한 뒤 모두 다시 등록해야 합니다.
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0' }}>
               {/* Supabase 는 **이미 data URI 로** 준다(data:image/svg+xml;utf-8,…).
                   그대로 쓰고, 혹시 날 SVG 로 오는 버전이면 그때만 감싼다 — 두 번 감싸면 안 뜬다. */}
