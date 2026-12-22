@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { pickAll, pickNotes, planNotes, isNoteSheet, LAYOUT_LABEL, type SheetLayout } from '../../lib/notePick';
 import { readWorkbook } from '../../lib/xlsxRead';
 import { writeNotes, buildDsd, contentsOf } from '../../lib/dsdWrite';
-import { rollStatements, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
+import { rollStatements, rollStatementAmounts, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
 import { halfStatements } from '../../lib/dsdHalf';
 import { borrowStatements, markPlaceholders, type BorrowOpts } from '../../lib/dsdBorrow';
 import type { Engagement, NoteRow } from '../../lib/dsdApi';
@@ -23,6 +23,7 @@ import { registerNoteBook, type NoteBook } from '../../lib/dsdBookApi';
 import { StepHead, Opt, type LoadedDsd, type NoteFrom } from './DsdShell';
 import type { Filled } from './NoteVerifyCard';
 import { safeName, download } from './dsdUi';
+import { docFilePrefix } from '../../lib/dsdParse';
 
 export default function NoteDsdCard(
   { eng, notes, dsd, xl, setXl, from, spare, layout, book, onBook, readOnly, roll, half, borrow, keep: keepThis }:
@@ -69,22 +70,17 @@ export default function NoteDsdCard(
       // 재무제표·표지를 먼저 민다 — **④ 가 갈아끼울 자리는 뺀다.** 거기는 ② 가 이미 밀었다.
       let xml = contentsOf(dsd.bytes);
       let fsTold = '';
+      // 재무제표 금액은 주석을 다 쓴 뒤에 민다(plain 이월만) — 먼저 옮기면 글자 길이가 바뀌어 줄 넣기·없애기 자리가 어긋난다(2026-12-22).
+      const deferAmounts = roll && rollFs && !keepThis && !borrow && half == null;
+      let rolled: { terms: number; amounts: number; leftovers: { text: string; why: string }[]; priorFilled?: number } | null = null;
       if (roll && rollFs && !keepThis) {
         const skip = new Set<number>();
         for (const p of plans) for (const b of p.back ?? []) skip.add(b.slot);
         // 반기 틀은 한 해 밀지 않고 같은 해 반기 → 기말로 바꾼다(기수 그대로 · 6월 30일 → 12월 31일 · 당기·전반기 금액 비움).
-        const rolled = borrow ? borrowStatements(xml, borrow, skip, false, dsd.borrow.prior, new Map(dsd.fs.map((l) => [l.at, l.statement])))
-          : half != null ? halfStatements(xml, half, skip) : rollStatements(xml, 1, skip);
-        xml = rolled.xml;
-        const why = new Map<string, number>();
-        for (const l of rolled.leftovers) why.set(l.why, (why.get(l.why) ?? 0) + 1);
-        fsTold = (borrow
-          ? ` 재무제표·표지는 다른 회사 틀에서 이름·기수·날짜 ${rolled.terms}칸을 이 회사로 바꾸고 금액 ${rolled.amounts}칸을 비웠습니다`
-            + ('priorFilled' in rolled && rolled.priorFilled ? `(전기 ${rolled.priorFilled}칸은 회사 제시 전기 재무제표로)` : '') + ' — 재무제표 금액은 편집기에서 넣으십시오.'
-          : half != null
-          ? ` 재무제표·표지는 반기 말·날짜 ${rolled.terms}칸을 기말로 바꾸고 당기·전반기 금액 ${rolled.amounts}칸을 비웠습니다(전기말은 그대로) — 재무제표 금액은 편집기에서 넣으십시오.`
-          : ` 재무제표·표지는 기수·연도 ${rolled.terms}칸을 올리고 금액 ${rolled.amounts}칸을 전기로 내렸습니다.`)
-          + (why.size ? ` 다만 ${[...why].map(([k, v]) => `${v}곳은 ${k}`).join(', ')} — 편집기에서 보십시오.` : '');
+        const rr = borrow ? borrowStatements(xml, borrow, skip, false, dsd.borrow.prior, new Map(dsd.fs.map((l) => [l.at, l.statement])))
+          : half != null ? halfStatements(xml, half, skip) : rollStatements(xml, 1, skip, false, { amounts: false });
+        xml = rr.xml;
+        rolled = { terms: rr.terms, amounts: rr.amounts, leftovers: [...rr.leftovers], priorFilled: 'priorFilled' in rr ? Number(rr.priorFilled) || 0 : 0 };
       }
       const r = writeNotes(xml, plans, sheets);
 
@@ -97,6 +93,24 @@ export default function NoteDsdCard(
         return;
       }
 
+      if (deferAmounts && rolled) {
+        const am = rollStatementAmounts(r.xml);
+        r.xml = am.xml;
+        rolled.amounts = am.amounts;
+        rolled.leftovers.push(...am.leftovers);
+      }
+      if (rolled) {
+        const why = new Map<string, number>();
+        for (const l of rolled.leftovers) why.set(l.why, (why.get(l.why) ?? 0) + 1);
+        fsTold = (borrow
+          ? ` 재무제표·표지는 다른 회사 틀에서 이름·기수·날짜 ${rolled.terms}칸을 이 회사로 바꾸고 금액 ${rolled.amounts}칸을 비웠습니다`
+            + (rolled.priorFilled ? `(전기 ${rolled.priorFilled}칸은 회사 제시 전기 재무제표로)` : '') + ' — 재무제표 금액은 편집기에서 넣으십시오.'
+          : half != null
+          ? ` 재무제표·표지는 반기 말·날짜 ${rolled.terms}칸을 기말로 바꾸고 당기·전반기 금액 ${rolled.amounts}칸을 비웠습니다(전기말은 그대로) — 재무제표 금액은 편집기에서 넣으십시오.`
+          : ` 재무제표·표지는 기수·연도 ${rolled.terms}칸을 올리고 금액 ${rolled.amounts}칸을 전기로 내렸습니다.`)
+          + (why.size ? ` 다만 ${[...why].map(([k, v]) => `${v}곳은 ${k}`).join(', ')} — 편집기에서 보십시오.` : '');
+      }
+
       // 처분·처리계산서 머리(당기 예정 · 전기 확정)와 「…총회에서 확정될 예정」 날짜를 새 해로.
       if (roll && !keepThis) {
         // 자본변동표는 주석을 다 쓴 뒤에 민다(줄이 늘어 칸 번호가 밀리므로). 반기·다른 회사 틀은 그쪽 규칙대로.
@@ -104,7 +118,7 @@ export default function NoteDsdCard(
         r.xml = fixMeetingDates(r.xml, true).xml;
       }
       download(buildDsd(dsd.bytes, borrow ? markPlaceholders(r.xml) : r.xml),
-        `감사보고서_${safeName(eng.entityName)}_FY${eng.fy}.DSD`, 'application/octet-stream');
+        `${docFilePrefix(xml)}_${safeName(eng.entityName)}_FY${eng.fy}.DSD`, 'application/octet-stream');
       // **행을 짓거나 없앴으면 반드시 말해 준다.** 사람이 첫 열을 잘못 지워 줄이 사라지는
       // 일을 막을 유일한 방법이다 — 무엇이 없어졌는지 눈으로 보고 알아채야 한다.
       const rowTold = (r.added.length || r.removed.length)

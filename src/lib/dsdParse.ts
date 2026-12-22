@@ -225,6 +225,16 @@ export function documentName(xml: string): string {
   return plain(/<DOCUMENT-NAME\b[^>]*>([\s\S]*?)<\/DOCUMENT-NAME>/.exec(xml ?? '')?.[1] ?? '');
 }
 
+/**
+ * 내려받을 파일 이름의 머리 — 문서 종류대로(「감사보고서」·「감사전재무제표」). 못 읽으면 「감사보고서」.
+ * ④ 가 감사전 재무제표(00860)도 「감사보고서_…」 로 내려주던 것(2026-12-22).
+ */
+export function docFilePrefix(xml: string): string {
+  if (/<DOCUMENT-NAME\b[^>]*ACODE="00860"/.test(xml ?? '')) return '감사전재무제표';
+  const n = documentName(xml).replace(/\s+/g, '').replace(/[\\/:*?"<>|]/g, '');
+  return n || '감사보고서';
+}
+
 /** 본문에 박혀 있는 회계기간 — AUNITVALUE 로 구조화돼 있어 그대로 읽힌다. */
 export function documentPeriod(xml: string): { from: string; to: string } | null {
   const pick = (unit: string) =>

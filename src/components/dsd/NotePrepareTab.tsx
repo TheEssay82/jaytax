@@ -29,11 +29,12 @@ import { borrowStatements, markPlaceholders, type BorrowOpts } from '../../lib/d
 import { useCoach, CoachSpot, CoachBubble } from '../common/CoachBubble';
 import { readLayout } from '../../lib/wtbRoll';
 import { writeNotes, buildDsd, sheetsFromPlans, contentsOf } from '../../lib/dsdWrite';
-import { rollStatements, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
+import { rollStatements, rollStatementAmounts, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
 import { findEngagement, updateEngagement, type Engagement, type NoteRow } from '../../lib/dsdApi';
 import { getNoteBook, noteBookBytes, type NoteBook } from '../../lib/dsdBookApi';
 import { StepHead, Opt, Note, type LoadedDsd, type NoteFrom } from './DsdShell';
 import { safeName, download } from './dsdUi';
+import { docFilePrefix } from '../../lib/dsdParse';
 
 export default function NotePrepareTab(
   { eng, notes, dsd, from, spare, layout, roll, half, borrow, keep, canWrite, onStarted, onWtb }:
@@ -242,18 +243,25 @@ export default function NotePrepareTab(
       for (const x of plans) for (const b of x.back ?? []) skip.add(b.slot);
       // 민 자리를 붉게 — 무엇이 바뀌었는지 편집기에서 바로 보인다.
       const rolled = borrow ? borrowStatements(xml, borrow, skip, true, dsd.borrow.prior, new Map(dsd.fs.map((l) => [l.at, l.statement])))
-        : half != null ? halfStatements(xml, half, skip, true) : rollStatements(xml, 1, skip, true);
+        : half != null ? halfStatements(xml, half, skip, true) : rollStatements(xml, 1, skip, true, { amounts: false });
       xml = rolled.xml;
       const r = writeNotes(xml, plans, sheetsFromPlans(plans));
+      // 재무제표 금액은 주석을 다 쓴 뒤에 민다 — 먼저 옮기면 글자 길이가 바뀌어 줄 넣기·없애기 자리가 어긋난다(2026-12-22).
+      let fsAmounts = rolled.amounts;
+      const fsLeft = [...rolled.leftovers];
+      if (!borrow && half == null) {
+        const am = rollStatementAmounts(r.xml);
+        r.xml = am.xml; fsAmounts = am.amounts; fsLeft.push(...am.leftovers);
+      }
       // 처분·처리계산서 머리(당기 예정 · 전기 확정)와 「…총회에서 확정될 예정」 날짜를 새 해로.
       // 자본변동표는 주석을 다 쓴 뒤에 민다(줄이 늘어 칸 번호가 밀리므로). 반기·다른 회사 틀은 그쪽 규칙대로.
       if (!borrow && half == null) r.xml = rollSceTables(r.xml, true).xml;
       r.xml = fixMeetingDates(r.xml, true).xml;
       download(buildDsd(dsd.bytes, borrow ? markPlaceholders(r.xml) : r.xml),
-        `감사보고서_${safeName(eng.entityName)}_FY${eng.fy}_사전작성.DSD`, 'application/octet-stream');
+        `${docFilePrefix(xml)}_${safeName(eng.entityName)}_FY${eng.fy}_사전작성.DSD`, 'application/octet-stream');
 
       const why = new Map<string, number>();
-      for (const l of rolled.leftovers) why.set(l.why, (why.get(l.why) ?? 0) + 1);
+      for (const l of fsLeft) why.set(l.why, (why.get(l.why) ?? 0) + 1);
       setMadeDsd(true);
       const pf = 'priorFilled' in rolled ? rolled.priorFilled : 0;
       setDone((borrow
@@ -262,7 +270,7 @@ export default function NotePrepareTab(
         : half != null
         ? `반기 보고서를 FY${half} 기말 서식으로 바꿨습니다 — 주석 ${r.changed}칸 · 말·날짜 ${rolled.terms}칸 · 재무제표 금액 비움 ${rolled.amounts}칸. 바꾼 자리는 붉은 글자로 표시했습니다. 감사의견 글은 그대로이니 편집기에서 고치십시오.`
         : `작년 것을 한 해 밀어 빈 서식을 만들었습니다 — 주석 ${r.changed}칸 · `
-        + `기수·연도 ${rolled.terms}칸 · 재무제표 금액 ${rolled.amounts}칸. `
+        + `기수·연도 ${rolled.terms}칸 · 재무제표 금액 ${fsAmounts}칸. `
         + '기수·연도를 민 자리는 붉은 글자로 표시했습니다.')
         + (why.size ? ` 다만 ${[...why].map(([k, v]) => `${v}곳은 ${k}`).join(', ')} — 편집기에서 보십시오.` : ''));
     } catch (e) {

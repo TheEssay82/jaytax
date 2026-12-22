@@ -160,7 +160,9 @@ export interface RollResult {
  * 두었으므로 여기서 또 밀면 두 해가 밀린다. 반대로 주석 절이라도 ④ 가 손대지 않는 곳
  * (주석 머리의 「제 18(당) 기 2025년 …」 기간 표)은 여기서 밀어야 한다.
  */
-export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = false): RollResult {
+export function rollStatements(
+  xml: string, by = 1, skip?: Set<number>, mark = false, opts: { amounts?: boolean } = {},
+): RollResult {
   const s = xml ?? '';
 
   const edits: { start: number; end: number; raw: string }[] = [];
@@ -201,6 +203,31 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
   });
 
   // ── ② 재무제표 금액 — 당기를 전기로 내리고 당기는 비운다 ────
+  // ④·② 는 opts.amounts=false 로 부르고 주석을 다 쓴 뒤 rollStatementAmounts 로 민다 — 금액을 옮기면 글자 길이가 바뀌어
+  // writeNotes 의 줄 넣기·없애기(원본 글자 위치로 기억)가 어긋난다(넵튠 00860 완성본이 깨진 것 2026-12-22).
+  let amounts = 0;
+  if (opts.amounts !== false) {
+    const m = moveAmounts(s, sce);
+    edits.push(...m.edits);
+    amounts = m.amounts;
+    leftovers.push(...m.leftovers);
+    if (terms > 0 && amounts === 0 && m.hasAmounts) leftovers.push(NO_AMOUNTS);
+  }
+  edits.sort((a, b) => b.start - a.start);
+  let out = s;
+  for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
+  return { xml: out, terms, amounts, leftovers };
+}
+
+/** 금액을 하나도 못 내렸을 때 남기는 말 — 작년 숫자가 당기 칸에 그대로 남는다(00860 TD 표 사고 2026-12-22). */
+const NO_AMOUNTS = { text: '재무제표', why: '재무제표 금액을 전기로 하나도 내리지 못했습니다(당기 칸에 작년 금액이 남아 있을 수 있음)' };
+
+/** 재무제표 절의 금액 칸 — 당기 열을 전기 열로 내리고 당기는 비우는 고침들. 자본변동표(sce 범위)는 뺀다. */
+function moveAmounts(s: string, sce: { start: number; end: number }[]): {
+  edits: { start: number; end: number; raw: string }[]; amounts: number; leftovers: { text: string; why: string }[]; hasAmounts: boolean;
+} {
+  const edits: { start: number; end: number; raw: string }[] = [];
+  const leftovers: { text: string; why: string }[] = [];
   const sec = statementsSection(s);
   let amounts = 0;
   if (sec) {
@@ -210,12 +237,15 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
       // 자본변동표는 여기서 손대지 않는다 — 줄을 더하면 뒤 칸 번호가 밀려 ④ 의 주석 채우기가 엉뚱한 칸에 쓴다(블라인드 TD 표).
       // 주석을 다 쓴 뒤 rollSceTables 로 민다.
       if (sce.some((r) => r.start >= base && r.end <= base + tbl.length)) continue;
-      if (!/<TE\b/.test(tbl)) continue;
+      // 감사보고서(00760)의 재무제표는 TE 표, 감사전 재무제표(00860)는 TD 표다(넵튠 FY2025 제출본 2026-12-22).
+      const te = /<TE\b/.test(tbl);
+      if (!te && !/<TD\b/.test(tbl)) continue;
 
       // 머리행에서 당기·전기 열을 딴다
       const cur: number[] = [];
       const pri: number[] = [];
-      const headTr = /<TR\b[\s\S]*?<\/TR>/.exec(tbl);
+      const trs = [...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)];
+      const headTr = trs[0];
       if (headTr && /<TH\b/.test(headTr[0])) {
         const cells: TableCell[] = [];
         for (const m of headTr[0].matchAll(/<TH\b([^>]*)>([\s\S]*?)<\/TH>/g)) {
@@ -234,21 +264,37 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
       cur.sort((a, b) => a - b);
       pri.sort((a, b) => a - b);
       if (cur.length === 0 || cur.length !== pri.length) {
-        // 자본변동표 — 당기·전기가 열이 아니라 **줄 묶음**으로 갈린다. 「(당기초)…(당기말)」을 전기로 내리고 새 당기 묶음을 붙인다.
+        // TD 표는 표지·제목·「별첨 주석은…」 같은 글자 표가 대부분이라 조용히 넘긴다.
+        if (!te) continue;
         // 자본변동표처럼 당기·전기가 열로 갈리지 않는 표는 손대지 않는다.
         leftovers.push({ text: (tbl.match(/<TE[^>]*>([^<]{1,20})/)?.[1] ?? '표').trim(), why: '당기·전기가 열로 나뉘지 않아 손대지 않았습니다' });
         continue;
       }
 
-      for (const rm of tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)) {
+      // 줄마다 칸의 열 번호 — TE 는 ADELIM, TD·TH 는 COLSPAN·ROWSPAN 격자를 펼쳐 매긴다.
+      const lines: { col: number; raw: string; start: number; end: number; tag: string }[][] = [];
+      const grid: TableCell[][] = [];
+      for (const rm of trs) {
         const at = base + rm.index!;
-        const cells: { col: number; raw: string; start: number; end: number }[] = [];
-        for (const m of rm[0].matchAll(/<TE\b([^>]*)>([\s\S]*?)<\/TE>/g)) {
-          const body = m[2];
-          const start = at + m.index! + m[0].length - body.length - '</TE>'.length;
-          cells.push({ col: numAttr(m[1], 'ADELIM') ?? cells.length, raw: body, start, end: start + body.length });
+        const line: { col: number; raw: string; start: number; end: number; tag: string }[] = [];
+        const g: TableCell[] = [];
+        // TE 표는 예전 그대로 TE 칸만(ADELIM 이 열 번호), TD 표는 격자를 펼치려고 TD·TH 를 다 센다.
+        for (const m of rm[0].matchAll(te ? /<(TE)\b([^>]*)>([\s\S]*?)<\/\1>/g : /<(TD|TH)\b([^>]*)>([\s\S]*?)<\/\1>/g)) {
+          const body = m[3];
+          const start = at + m.index! + m[0].length - body.length - `</${m[1]}>`.length;
+          line.push({ col: numAttr(m[2], 'ADELIM') ?? line.length, raw: body, start, end: start + body.length, tag: m[1] });
+          g.push({ slot: -1, text: '', tag: m[1] === 'TH' ? 'TH' : 'TD', col: 0, colspan: numAttr(m[2], 'COLSPAN') ?? 1, rowspan: numAttr(m[2], 'ROWSPAN') ?? 1 });
         }
-        const by2 = new Map(cells.map((c) => [c.col, c]));
+        lines.push(line);
+        grid.push(g);
+      }
+      if (!te) {
+        assignGrid(grid);
+        lines.forEach((line, i) => line.forEach((c, k) => { c.col = grid[i][k].col; }));
+      }
+      for (const line of lines) {
+        if (!te && line.some((c) => c.tag === 'TH')) continue;   // TD 표의 머리행
+        const by2 = new Map(line.filter((c) => c.tag !== 'TH').map((c) => [c.col, c]));
         cur.forEach((c, i) => {
           const from = by2.get(c);
           const to = by2.get(pri[i]);
@@ -260,10 +306,29 @@ export function rollStatements(xml: string, by = 1, skip?: Set<number>, mark = f
     }
   }
 
-  edits.sort((a, b) => b.start - a.start);
+  const hasAmounts = !!sec && /<T[DE]\b[^>]*>\s*\(?\d{1,3}(?:,\d{3})+\)?\s*<\/T[DE]>/.test(sec.text);
+  return { edits, amounts, leftovers, hasAmounts };
+}
+
+/**
+ * 재무제표 금액만 한 해 민다 — **주석을 다 쓴 뒤에** 부른다(rollStatements(…, { amounts: false }) → writeNotes → 여기 → rollSceTables).
+ * 금액을 하나도 못 내렸는데 금액 칸이 있으면 leftovers 에 알린다.
+ */
+export function rollStatementAmounts(xml: string): { xml: string; amounts: number; leftovers: { text: string; why: string }[] } {
+  const s = xml ?? '';
+  const sec0 = statementsSection(s);
+  const sce: { start: number; end: number }[] = [];
+  if (sec0) {
+    for (const tm of sec0.text.matchAll(/<TABLE\b[\s\S]*?<\/TABLE>/g)) {
+      const r = rollSceRows(tm[0]);
+      if (r) sce.push({ start: sec0.at + tm.index! + r.start, end: sec0.at + tm.index! + r.end });
+    }
+  }
+  const m = moveAmounts(s, sce);
+  if (m.amounts === 0 && m.hasAmounts) m.leftovers.push(NO_AMOUNTS);
   let out = s;
-  for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
-  return { xml: out, terms, amounts, leftovers };
+  for (const e of m.edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
+  return { xml: out, amounts: m.amounts, leftovers: m.leftovers };
 }
 
 /** 여는 태그에 붉은 글자를 더한다(새 요소를 만들지 않는다 — RED 설명 참고). */
@@ -283,15 +348,29 @@ function redOpen(open: string): string {
  *   · 작년 전기 묶음은 버린다.
  * 「(당기초)」「(당기말)」 줄을 못 찾으면 null(손대지 않음).
  */
+/** 자본변동표 줄 이름 속 날짜 — 「2025.01.01」·「2025년 1월 1일」 */
+const SCE_DATE = /(?:19|20)\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}/;
+
 export function rollSceRows(tbl: string, mark = false): { start: number; end: number; raw: string; amounts: number } | null {
   // 금액 칸은 보통 TE, 손으로 만든 표는 TD 다(블라인드 2026-12-16).
   const rows = [...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)].filter((m) => /<T[ED]\b/.test(m[0]));
   if (rows.length < 2) return null;
   const label = (r: string) => unescapeXml((/<(T[ED])\b[^>]*>([\s\S]*?)<\/\1>/.exec(r)?.[2] ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, '');
   const at = (re: RegExp) => rows.findIndex((m) => re.test(label(m[0])));
-  const pOpen = at(/전기초/);
-  const cOpen = at(/당기초/);
-  const cClose = at(/당기말/);
+  let pOpen = at(/전기초/);
+  let cOpen = at(/당기초/);
+  let cClose = at(/당기말/);
+  if (cOpen < 0 && cClose < 0) {
+    // 「당기초·당기말」 대신 날짜로 묶음을 가르는 표 — 「2025.01.01(기초자본) … 2025.12.31(기말자본)」(넵튠 감사전 재무제표 2026-12-22).
+    // 날짜가 든 줄 가운데 마지막이 당기말, 그 앞의 「기초」 줄이 당기초, 맨 앞 날짜 줄이 전기초다.
+    const dated = rows.map((m, i) => ({ i, t: label(m[0]) })).filter((x) => SCE_DATE.test(x.t));
+    const close = dated[dated.length - 1];
+    const open = close ? [...dated].reverse().find((x) => x.i < close.i && /기초/.test(x.t)) : undefined;
+    if (!close || !open || !/기말/.test(close.t)) return null;
+    cClose = close.i;
+    cOpen = open.i;
+    pOpen = dated[0].i < cOpen && /기초/.test(dated[0].t) ? dated[0].i : -1;
+  }
   if (cOpen < 0 || cClose <= cOpen || (pOpen >= 0 && pOpen > cOpen)) return null;
   const first = pOpen >= 0 ? pOpen : cOpen;
 
