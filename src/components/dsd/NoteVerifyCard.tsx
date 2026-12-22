@@ -79,11 +79,11 @@ export default function NoteVerifyCard(
     // 다 적힌 DSD 를 그대로 볼 때는 여분 행이 뜻이 없다 — 채울 자리가 아니라 읽을 파일이다.
     // 엑셀을 볼 때는 여분 행 수를 엑셀에서 알아낸다 — 화면 값과 다르면 행이 밀린다(notePick.fitSpare).
     const fit = mode === 'dsd' || !sheets
-      ? { spare: 0, paras: 0, plans: planNotes(picked, false, 0, layout, null, null, false), changed: false, rules: 3 as const, rowsOk: true }
+      ? { spare: 0, paras: 0, plans: planNotes(picked, false, 0, layout, null, null, false), changed: false, rules: 4 as const, rowsOk: true }
       : fitSpare((n, rules) => planNotes(picked, roll, n, layout, half, borrow, keep, rules), sheets, spare);
     const made = fit.plans;
     const useSpare: Spare = mode === 'dsd' ? spare : { rows: fit.spare, paras: fit.paras };
-    const useRules = mode === 'dsd' ? 3 : fit.rules;
+    const useRules = mode === 'dsd' ? 4 : fit.rules;
     // 맞아야 하는 숫자 짝은 **작년 값이 든 배치**에서 배운다 — 자리는 이월한 것과 같다.
     // DSD 를 그대로 볼 때는 짝을 배울 작년이 없다. 같은 파일에서 배워 같은 파일에 대 보면
     // 언제나 맞으므로 아무것도 말해 주지 않는다 — 그래서 하지 않는다.

@@ -121,7 +121,7 @@ export function isTotalLabel(text: string): boolean {
 }
 
 /** 배치 판 — {@link LayoutOptions.rules} */
-export type LayoutRules = 1 | 2 | 3;
+export type LayoutRules = 1 | 2 | 3 | 4;
 
 export interface SheetPlan {
   name: string;
@@ -335,7 +335,7 @@ export interface LayoutOptions {
   spare?: number;
   /**
    * **여분 문단** — 표마다 바로 아래에 깔 빈 문단 칸 수. 글을 적으면 ④ 가 표 바로 뒤에 `<P>` 를 넣는다
-   * (각주 「(*) …」 자리, 넵튠 31. 영업비용 2026-12-22). 판 3 에서만 깐다.
+   * (각주 「(*) …」 자리, 넵튠 31. 영업비용 2026-12-22). 판 3 부터 깐다.
    */
   paraSpare?: number;
   /**
@@ -487,6 +487,25 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     const blankRow = r - 1;
     const width = Math.max(gridWidth(b.rows), 1);
     const isHeadRow = b.rows.map((line) => line.length > 0 && line.every((c) => c.tag === 'TH'));
+    // **TD 로 적힌 머리글**(판 4) — 맨 윗줄이 THEAD·TH 없이 글자만인 표(넵튠 18. 리스 「구 분 / 전기말 / 리스 해지
+    // / 상각 / 당기말」). 숫자 줄로 보아 원 단위 노란 칸이 생기고 머리 글자가 ROUND 수식에 덮였다(2026-12-22).
+    // 글자 칸이 둘 이상이고, 숫자·붙임표가 하나도 없고, 아래에 숫자 줄이 있을 때만 — 「사용권자산」 같은 한 칸 구분 줄은 아니다.
+    if ((opts.rules ?? 4) >= 4 && b.rows.length >= 2 && !isHeadRow.some(Boolean)) {
+      const textOnly = (line: typeof b.rows[number]) =>
+        line.filter((c) => c.text.trim()).length >= 2
+        && line.every((c) => !c.text.trim() || (asNumber(c.text) == null && !isDash(c.text)));
+      const numBelow = b.rows.slice(1).some((line) => line.some((c) => asNumber(c.text) != null));
+      if (textOnly(b.rows[0]) && numBelow) {
+        isHeadRow[0] = true;
+        // 「구분」이 ROWSPAN 으로 내려간 두 줄 머리(「할인율 변동」 / 「1%p 증가 · 1%p 감소」) — 그 아래 줄들도 머리.
+        const down = Math.max(...b.rows[0].map((c) => c.rowspan || 1));
+        for (let i = 1; i < down && i < b.rows.length; i += 1) {
+          const line = b.rows[i];
+          if (line.some((c) => c.text.trim()) && line.every((c) => !c.text.trim() || (asNumber(c.text) == null && !isDash(c.text)))) isHeadRow[i] = true;
+          else break;
+        }
+      }
+    }
 
     // 값은 **격자 열 번호**로 다룬다. 칸 순서로 다루면 COLSPAN 이 있는 표에서 옆으로 샌다.
     const orig = b.rows.map((line) => new Map(line.map((c) => [c.col, c.text])));
@@ -532,13 +551,13 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     b.rows.forEach((line, i) => {
       if (!isHeadRow[i]) return;
       for (const c of line) {
-        if ((opts.rules ?? 3) === 1 || !isShareLabel(c.text)) continue;
+        if ((opts.rules ?? 4) === 1 || !isShareLabel(c.text)) continue;
         for (let k = 0; k < c.colspan; k += 1) shareCols.add(c.col + k);
       }
     });
     const srcCols = numericCol.filter((c) => !hasFrac.has(c) && !shareCols.has(c));
     // 행으로 놓인 주식수(「발행주식수」 줄)도 원 단위 칸을 두지 않는다 — 표시 칸에 바로 적는다.
-    const shareRow = b.rows.map((line, i) => (opts.rules ?? 3) !== 1 && !isHeadRow[i] && isShareLabel(line[0]?.text ?? ''));
+    const shareRow = b.rows.map((line, i) => (opts.rules ?? 4) !== 1 && !isHeadRow[i] && isShareLabel(line[0]?.text ?? ''));
 
     // ── 이월: 당기 열과 전기 열을 격자에서 찾아 짝짓는다 ──────────────
     // 머리가 두 줄인 표(「당기」가 COLSPAN 으로 두 열을 덮고 그 아래 장부가액·공시지가)도
@@ -657,22 +676,22 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     // 붙임표 말고 **실제 숫자**가 있는 줄 — 합계가 하나가 아닌 표에서 지울 줄·본보기를 고를 때(넵튠 2. 글머리 표).
     const withRealNum = (i: number) => b.rows[i].slice(1).some((c) => asNumber(c.text) != null);
     const models: number[] = [];
-    if ((opts.rules ?? 3) === 1) {
+    if ((opts.rules ?? 4) === 1) {
       const m = items.length ? items[items.length - 1] : (bodyIdx.length >= 2 ? bodyIdx[bodyIdx.length - 1] : -1);
       if (m >= 0) models.push(m);
     } else if (sumAt >= 0) {
       if (items.length) models.push(items[items.length - 1]);
       else if (bodyIdx.length >= 2) models.push(bodyIdx[bodyIdx.length - 1]);
     } else if (totalIdx.length === 0) {
-      if (bodyIdx.length >= 2 && ((opts.rules ?? 3) < 3 || withRealNum(bodyIdx[bodyIdx.length - 1]))) models.push(bodyIdx[bodyIdx.length - 1]);
+      if (bodyIdx.length >= 2 && ((opts.rules ?? 4) < 3 || withRealNum(bodyIdx[bodyIdx.length - 1]))) models.push(bodyIdx[bodyIdx.length - 1]);
     } else {
       for (const sec of sections) {
         if (sec.total == null || !sec.items.length) continue;
         const m = sec.items[sec.items.length - 1];
-        if ((opts.rules ?? 3) === 2 ? withNum(m) : withRealNum(m)) models.push(m);
+        if ((opts.rules ?? 4) === 2 ? withNum(m) : withRealNum(m)) models.push(m);
       }
     }
-    const modelOk = models.filter((m) => b.rowAt?.[m] && ((opts.rules ?? 3) === 1 || !spanned.has(m)));
+    const modelOk = models.filter((m) => b.rowAt?.[m] && ((opts.rules ?? 4) === 1 || !spanned.has(m)));
     const spareN = !b.isUnitMark && modelOk.length && (opts.spare ?? 0) > 0 ? Math.floor(opts.spare!) : 0;
     // 본보기 **뒤**에 깔린다. 그 아래 행은 그만큼 밀린다.
     const rowNo = b.rows.map((_, i) => r + i + spareN * modelOk.filter((m) => m < i).length);
@@ -835,7 +854,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     //
     // 합계가 없거나 소계가 여럿인 표도 지울 수 있다(넵튠 25. 자본금 변동표·24.·38., 2026-12-22) —
     // 예전에는 합계가 꼭 하나일 때만 지워, 첫 열을 지워도 작년 이름이 남고 금액만 빈 줄이 나갔다.
-    const dropFrom = sumAt >= 0 || (opts.rules ?? 3) === 1 ? items : bodyIdx.filter((i) => !totalIdx.includes(i));
+    const dropFrom = sumAt >= 0 || (opts.rules ?? 4) === 1 ? items : bodyIdx.filter((i) => !totalIdx.includes(i));
     if (!b.isUnitMark && dropFrom.length >= 2) {
       const hasNum = numericCol.length > 0;
       for (const i of dropFrom) {
@@ -888,7 +907,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
 
     r += b.rows.length + spareN * modelOk.length;
     // ── 여분 문단 — 표 바로 아래(각주 자리) ──────────────────────
-    const paraN = !b.isUnitMark && (opts.rules ?? 3) >= 3 ? Math.max(0, Math.floor(opts.paraSpare ?? 0)) : 0;
+    const paraN = !b.isUnitMark && (opts.rules ?? 4) >= 3 ? Math.max(0, Math.floor(opts.paraSpare ?? 0)) : 0;
     const trAny = b.rowAt?.find((x) => x != null) ?? null;
     closeTail(r - b.rows.length - spareN * modelOk.length);
     if (!paraN && trAny && !b.isUnitMark) tail = { table: tables.length - 1, from: r, tr: trAny };

@@ -104,7 +104,7 @@ export function planNotes(
   /** 같은 해 반기 보고서를 틀로 — 그 해. ②③④ 가 같은 값을 써야 한다(dsdHalf). */ half: number | null = null,
   /** 다른 회사 보고서를 틀로(dsdBorrow) — ②③④ 가 같은 값을 써야 한다. */ borrow: BorrowOpts | null = null,
   /** 올해 사전작성본을 틀로 — roll 을 끄고 빈 칸만 노랗게. ②③④ 가 같은 값을 써야 한다. */ keep = false,
-  /** 배치 판(noteSheet.LayoutRules) — 예전에 뜬 엑셀을 읽을 때만 바꾼다(fitSpare). */ rules: LayoutRules = 3,
+  /** 배치 판(noteSheet.LayoutRules) — 예전에 뜬 엑셀을 읽을 때만 바꾼다(fitSpare). */ rules: LayoutRules = 4,
 ): SheetPlan[] {
   const used = new Set<string>();
   const plans = picked.map(({ note, title }, i) => {
@@ -126,7 +126,7 @@ export const SPARE_MAX = 10;
 export const PARA_MAX = 5;
 
 /** 예전 배치 판의 이름 — ③④ 가 알릴 때 */
-export const RULES_LABEL: Record<LayoutRules, string> = { 1: '예전 배치(v3.160.6 까지)·', 2: '예전 배치(v3.161.1)·', 3: '' };
+export const RULES_LABEL: Record<LayoutRules, string> = { 1: '예전 배치(v3.160.6 까지)·', 2: '예전 배치(v3.161.1)·', 3: '예전 배치(v3.167.2 까지)·', 4: '' };
 
 /**
  * 배치가 엑셀과 얼마나 맞나 — **A열 자리표**(「700#1」「702 703」 꼴)를 같은 주소에서 몇 개 찾나.
@@ -192,15 +192,15 @@ export function fitSpare(
   make: (spare: { rows: number; paras: number }, rules: LayoutRules) => SheetPlan[], sheets: SheetData[], current: Spare,
 ): { spare: number; paras: number; plans: SheetPlan[]; changed: boolean; rules: LayoutRules; rowsOk: boolean } {
   const c0 = { rows: spareRows(current), paras: spareParas(current) };
-  const cur = make(c0, 3);
+  const cur = make(c0, 4);
   const base = planFit(cur, sheets);
-  if (base.hit === base.of) return { spare: c0.rows, paras: c0.paras, plans: cur, changed: false, rules: 3, rowsOk: true };
-  let best = { s: c0, plans: cur, hit: 2 * base.hit - base.of, rowsOk: base.rowsOk, rules: 3 as LayoutRules };
-  for (const rules of [3, 2, 1] as LayoutRules[]) {
+  if (base.hit === base.of) return { spare: c0.rows, paras: c0.paras, plans: cur, changed: false, rules: 4, rowsOk: true };
+  let best = { s: c0, plans: cur, hit: 2 * base.hit - base.of, rowsOk: base.rowsOk, rules: 4 as LayoutRules };
+  for (const rules of [4, 3, 2, 1] as LayoutRules[]) {
     // 여분 문단은 판 3 부터 — 그 전 판의 엑셀에는 없다.
-    for (let q = 0; q <= (rules === 3 ? PARA_MAX : 0); q++) {
+    for (let q = 0; q <= (rules >= 3 ? PARA_MAX : 0); q++) {
       for (let n = 0; n <= SPARE_MAX; n++) {
-        if (n === c0.rows && q === c0.paras && rules === 3) continue;
+        if (n === c0.rows && q === c0.paras && rules === 4) continue;
         const plans = make({ rows: n, paras: q }, rules);
         const f = planFit(plans, sheets);
         // 맞은 수에서 어긋난 수를 뺀다 — 맞은 수만 보면 엑셀에 없는 「여분 문단」 줄을 더 깐 배치가 비긴다.
@@ -211,7 +211,7 @@ export function fitSpare(
   }
   return {
     spare: best.s.rows, paras: best.s.paras, plans: best.plans,
-    changed: best.s.rows !== c0.rows || best.s.paras !== c0.paras || best.rules !== 3,
+    changed: best.s.rows !== c0.rows || best.s.paras !== c0.paras || best.rules !== 4,
     rules: best.rules, rowsOk: best.rowsOk,
   };
 }

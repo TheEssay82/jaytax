@@ -110,11 +110,11 @@ test('10 — 표 아래 여분 문단: 적으면 표 바로 뒤에, 비우면 �
 
 test('10 — 여분 문단 수도 엑셀에서 알아낸다', () => {
   const pk = pickAll(parseNoteBlocks(COST));
-  const mk = (s: { rows: number; paras: number }, rules: 1 | 2 | 3) => planNotes(pk, true, s, 'sheets', null, null, false, rules);
+  const mk = (s: { rows: number; paras: number }, rules: 1 | 2 | 3 | 4) => planNotes(pk, true, s, 'sheets', null, null, false, rules);
   for (const paras of [0, 1, 3]) {
-    const sheets = sheetsFromPlans(mk({ rows: 2, paras }, 3));
+    const sheets = sheetsFromPlans(mk({ rows: 2, paras }, 4));
     const fit = fitSpare(mk, sheets, { rows: 3, paras: 2 });
-    assert.deepEqual([fit.spare, fit.paras, fit.rules, fit.rowsOk], [2, paras, 3, true], `여분 문단 ${paras}`);
+    assert.deepEqual([fit.spare, fit.paras, fit.rules, fit.rowsOk], [2, paras, 4, true], `여분 문단 ${paras}`);
   }
 });
 
@@ -141,7 +141,7 @@ test('10 — 문단 앞 띄운 줄만 빈 줄로 본다(다음 자리표 줄은 
 
 test('9 — A열 자리표까지 통째로 비운 줄은 「줄 자리 어긋남」이 아니다', () => {
   const pk = pickAll(parseNoteBlocks(POLICY));
-  const mk = (s: { rows: number; paras: number }, rules: 1 | 2 | 3) => planNotes(pk, true, s, 'sheets', null, null, false, rules);
+  const mk = (s: { rows: number; paras: number }, rules: 1 | 2 | 3 | 4) => planNotes(pk, true, s, 'sheets', null, null, false, rules);
   const p = mk({ rows: 0, paras: 0 }, 3)[0];
   const { sheets, sh } = fill(p);
   const refs = p.back!.filter((b) => b.part != null && /재분류/.test(b.orig));
@@ -149,4 +149,37 @@ test('9 — A열 자리표까지 통째로 비운 줄은 「줄 자리 어긋남
   const fit = fitSpare(mk, sheets, 0);
   assert.equal(fit.rowsOk, true);
   assert.doesNotMatch(writeNotes(POLICY, fit.plans, sheets).xml, /재분류하였습니다/);
+});
+
+//  11. 머리글이 TD 로 적힌 표(THEAD·TH 없음) — 넵튠 18. 리스.
+const LEASE = doc(`<P>18. 리스</P>
+<TABLE><TBODY><TR><TD>(단위 : 천원)</TD></TR></TBODY></TABLE>
+<TABLE><TBODY><TR><TD>구분</TD><TD>전기말</TD><TD>리스 재평가</TD><TD>지급</TD><TD>당기말</TD></TR>
+<TR><TD>리스부채</TD><TD>1,000</TD><TD>50</TD><TD>(300)</TD><TD>750</TD></TR></TBODY></TABLE>
+<P>뒤 문단</P>
+<TABLE><TBODY><TR><TD>-</TD><TD>글머리 표 첫 줄</TD></TR><TR><TD>-</TD><TD>둘째 줄</TD></TR></TBODY></TABLE>`);
+
+test('11 — 맨 윗줄이 글자뿐이면 TD 여도 머리글: 글자 그대로, 노란 칸·ROUND 없음', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(LEASE)), true, 0);
+  const t = p.tables!.filter((x) => !x.isUnitMark)[0];
+  assert.equal(t.headRows.length, 1);
+  const head = t.headRows[0];
+  const row = p.cells.filter((c) => c.row === head);
+  assert.deepEqual(row.filter((c) => c.col >= 3 && c.col <= 7).map((c) => c.text), ['구분', '전기말', '리스 재평가', '지급', '당기말']);
+  assert.ok(!row.some((c) => c.kind === 'input' || c.formula), '머리 줄에 노란 칸·수식 없음');
+  // ④ — 머리글 그대로
+  const { sheets } = fill(p);
+  const r = writeNotes(LEASE, [p], sheets);
+  assert.match(r.xml, /<TD>구분<\/TD><TD>전기말<\/TD><TD>리스 재평가<\/TD><TD>지급<\/TD><TD>당기말<\/TD>/);
+  noEmptyTable(r.xml);
+});
+
+test('11 — 예전 판(3)으로 뜬 엑셀은 예전대로 읽고, 글머리 표·한 칸 구분 줄은 머리글이 아니다', () => {
+  const pk = pickAll(parseNoteBlocks(LEASE));
+  const mk = (s: { rows: number; paras: number }, rules: 1 | 2 | 3 | 4) => planNotes(pk, true, s, 'sheets', null, null, false, rules);
+  const p4 = mk({ rows: 0, paras: 0 }, 4)[0];
+  assert.equal(p4.tables!.filter((x) => !x.isUnitMark)[1].headRows.length, 0, '글머리 「-」 표');
+  const fit = fitSpare(mk, sheetsFromPlans(mk({ rows: 3, paras: 0 }, 3)), { rows: 3, paras: 2 });
+  assert.equal(fit.rules, 3);
+  assert.equal(fit.rowsOk, true);
 });
