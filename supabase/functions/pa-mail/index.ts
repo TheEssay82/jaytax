@@ -7,7 +7,8 @@
 //   선택: SMTP_HOST(기본 smtp.worksmobile.com) · SMTP_PORT(기본 465, SSL). SUPABASE_URL · ANON · SERVICE_ROLE 은 자동 주입.
 // 비밀번호는 응답 · 로그에 넣지 않는다.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SMTPClient } from 'https://deno.land/x/denomailer@1.6.0/mod.ts';
+// denomailer 는 웍스에서 본문 단계 거절 뒤 close 에서 함수가 죽었다(2026-12-22) → nodemailer.
+import nodemailer from 'npm:nodemailer@6.9.16';
 
 const APP = 'https://www.jaytax.co.kr';
 const LABEL: Record<string, string> = { pa_supplement: '보완 요청', pa_msg: '인덕회계법인 메모', pa_notice: '공지' };
@@ -73,22 +74,20 @@ Deno.serve(async (req) => {
 <ul>${roomLines.map((r) => `<li>${esc(r.name)}: <a href="${esc(r.url)}">${esc(r.url)}</a></li>`).join('')}</ul>
 <p style="color:#666;font-size:12px">이 메일은 보내기 전용입니다. 문의는 결산지원 방 대화나 담당 회계사에게 해 주세요.<br>인덕회계법인</p></div>`;
 
-  const client = new SMTPClient({
-    connection: {
-      hostname: Deno.env.get('SMTP_HOST') || 'smtp.worksmobile.com',
-      port: Number(Deno.env.get('SMTP_PORT') || 465),
-      tls: true,
-      auth: { username: user, password: pass },
-    },
+  const transport = nodemailer.createTransport({
+    host: Deno.env.get('SMTP_HOST') || 'smtp.worksmobile.com',
+    port: Number(Deno.env.get('SMTP_PORT') || 465),
+    secure: true,
+    auth: { user: user.trim(), pass: pass.trim() },
   });
   try {
-    await client.send({ from: `인덕회계법인 결산지원 방 <${user}>`, to, subject, content: text, html });
+    await transport.sendMail({ from: { name: '인덕회계법인 결산지원 방', address: user.trim() }, to, subject, text, html });
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).replaceAll(pass, '***');
     console.error('pa-mail send failed', q.id, msg);
-    return json({ error: `메일을 보내지 못했습니다: ${msg.slice(0, 200)}` }, 502);
+    return json({ error: `메일을 보내지 못했습니다: ${msg.slice(0, 300)}` }, 502);
   } finally {
-    try { await client.close(); } catch { /* 이미 닫힘 */ }
+    try { transport.close(); } catch { /* 이미 닫힘 */ }
   }
   const ids = open.map((i) => i.id);
   await sb.from('pa_mail_item').update({ sent_at: new Date().toISOString() }).in('id', ids);
