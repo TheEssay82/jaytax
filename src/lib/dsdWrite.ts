@@ -33,7 +33,32 @@ export interface WriteResult {
  * 원본이 어떻게 적었는지를 본떠 쓴다 — 0 을 「-」로 적던 칸은 「-」로, 음수를 괄호로 적던 칸은
  * 괄호로. 원본이 없거나 모양을 알 수 없으면 쉼표만 찍는다.
  */
-export function numText(v: number, orig: string): string {
+/** 음수를 어떻게 적나 — 「(1,000)」·「△1,000」·「-1,000」. */
+export type NegStyle = '(' | '△' | '▲' | '-';
+
+/** 원본 글자의 음수 꼴 — 음수가 아니면 null. */
+export function negStyleOf(text: string): NegStyle | null {
+  const o = (text ?? '').trim();
+  if (/^\(\s*[\d,.]+\s*\)$/.test(o)) return '(';
+  if (/^△\s*[\d,.]/.test(o)) return '△';
+  if (/^▲\s*[\d,.]/.test(o)) return '▲';
+  if (/^-\s*[\d,.]*\d/.test(o)) return '-';
+  return null;
+}
+
+/** 여러 글자에서 가장 많이 쓴 음수 꼴 — 하나도 없으면 null. */
+export function negStyleIn(texts: Iterable<string>): NegStyle | null {
+  const n = new Map<NegStyle, number>();
+  for (const t of texts) { const k = negStyleOf(t); if (k) n.set(k, (n.get(k) ?? 0) + 1); }
+  let best: NegStyle | null = null, most = 0;
+  for (const [k, v] of n) if (v > most) { best = k; most = v; }
+  return best;
+}
+
+export function numText(
+  v: number, orig: string,
+  /** 원본 칸이 음수가 아니었을 때 쓸 꼴 — 같은 표 → 같은 주석 → 문서 전체에서 찾은 것(넵튠 25., 2026-12-22) */ negStyle?: NegStyle | null,
+): string {
   const o = (orig ?? '').trim();
   // **0 은 붙임표로 쓴다.** 회계 표는 0 을 「-」로 적는다 — 명진 원본에 맨 「0」 칸은 하나도
   // 없고 붙임표가 142곳이다(2026-09-13 실측). 원본이 딱 「0」이라 적었을 때만 0 으로 쓴다.
@@ -46,7 +71,8 @@ export function numText(v: number, orig: string): string {
     minimumFractionDigits: dec, maximumFractionDigits: Math.max(dec, 10),
   });
   if (!neg) return body;
-  return /^\s*\(.*\)\s*$/.test(o) ? `(${body})` : `-${body}`;
+  const style = negStyleOf(o) ?? (/^\s*\(.*\)\s*$/.test(o) ? '(' : null) ?? negStyle ?? '-';
+  return style === '(' ? `(${body})` : `${style}${body}`;
 }
 
 /** 엑셀에서 온 글자를 DSD 에 넣을 꼴로 — 줄바꿈은 `\n` 하나로 맞춘다. */
@@ -55,7 +81,7 @@ function clean(s: string): string {
 }
 
 /** 이 칸에 넣을 글자 — 못 정하면 null(원본을 그대로 둔다). */
-function textFor(ref: BackRef, cells: Map<string, CellValue>): string | null {
+function textFor(ref: BackRef, cells: Map<string, CellValue>, neg?: NegStyle | null): string | null {
   // **이월하면서 비운 칸**이 아직 안 채워졌으면 DSD 에서도 비운다. 원본을 두면 당기 칸에
   // 작년 숫자가 남는다.
   if (ref.blanked && isBlank(ref, cells)) return '';
@@ -63,19 +89,19 @@ function textFor(ref: BackRef, cells: Map<string, CellValue>): string | null {
   // 천원 표의 표시 칸은 ROUND 수식이다. 값이 있으면 그것을, 없으면 원 단위 칸에서 셈한다.
   if (ref.factor != null) {
     const shown = numOf(cell);
-    if (shown != null) return numText(shown, ref.orig);
+    if (shown != null) return numText(shown, ref.orig, neg);
     const src = ref.srcAt ? numOf(cells.get(ref.srcAt)) : undefined;
     if (src == null) return null;
-    return numText(Math.round(src / ref.factor), ref.orig);
+    return numText(Math.round(src / ref.factor), ref.orig, neg);
   }
   if (!cell) return null;
-  if (cell.num != null) return numText(cell.num, ref.orig);
+  if (cell.num != null) return numText(cell.num, ref.orig, neg);
   const t = (cell.text ?? '').trim();
   if (!t) return null;
   // 글자로 적힌 숫자도 숫자 모양으로 맞춘다 — 「1,234」를 그대로 두면 원본과 어긋날 수 있다.
   if (ref.isNum) {
     const n = asNumber(t);
-    if (n != null) return numText(n, ref.orig);
+    if (n != null) return numText(n, ref.orig, neg);
   }
   return clean(t);
 }
@@ -126,12 +152,42 @@ function bodyIndexes(pieces: string[]): number[] {
  * 천원인가, 원 단위 칸은 어디인가)만 추려 빌려 쓴다.
  */
 function spareText(
-  c: SpareRow['cells'][number], cells: Map<string, CellValue>,
+  c: SpareRow['cells'][number], cells: Map<string, CellValue>, neg?: NegStyle | null,
 ): string | null {
   return textFor(
     { at: c.at, slot: -1, orig: '', isNum: c.isNum, factor: c.factor, srcAt: c.srcAt },
-    cells,
+    cells, neg,
   );
+}
+
+const rowOf = (addr: string) => Number(/\d+$/.exec(addr)?.[0] ?? 0);
+
+/**
+ * 칸마다 쓸 **음수 꼴** — 원본 칸이 양수였거나 새로 지은 줄이면 원본에서 꼴을 알 수 없다.
+ * 같은 표 → 같은 주석 → 문서 전체에서 가장 많이 쓴 꼴을 쓴다. 작년에 양수였던 「주식선택권의 행사」
+ * 자리에 (80,000,000) 을 적었더니 「-80,000,000」으로 나가 같은 표의 괄호와 어긋났다(넵튠 25., 2026-12-22).
+ */
+export function negStyles(plans: SheetPlan[]): Map<SheetPlan, (row: number) => NegStyle | null> {
+  const nums = (p: SheetPlan) => (p.back ?? []).filter((r) => r.isNum);
+  const doc = negStyleIn(plans.flatMap((p) => nums(p).map((r) => r.orig)));
+  const out = new Map<SheetPlan, (row: number) => NegStyle | null>();
+  for (const p of plans) {
+    const note = negStyleIn(nums(p).map((r) => r.orig)) ?? doc;
+    const starts = (p.tables ?? [])
+      .map((t) => Math.min(...t.headRows, ...t.bodyRows))
+      .filter((n) => Number.isFinite(n))
+      .sort((a, b) => a - b);
+    const tableOf = (row: number) => { let k = -1; for (let i = 0; i < starts.length; i += 1) if (starts[i] <= row) k = i; return k; };
+    const byTable = new Map<number, string[]>();
+    for (const r of nums(p)) {
+      const k = tableOf(rowOf(r.at));
+      byTable.set(k, [...(byTable.get(k) ?? []), r.orig]);
+    }
+    const style = new Map<number, NegStyle | null>();
+    for (const [k, list] of byTable) style.set(k, negStyleIn(list));
+    out.set(p, (row) => style.get(tableOf(row)) ?? note);
+  }
+  return out;
 }
 
 /**
@@ -147,6 +203,7 @@ function spareText(
  */
 function rowEdits(
   xml: string, plan: SheetPlan, cells: Map<string, CellValue>, at: (p: number) => number = (p) => p,
+  neg: (row: number) => NegStyle | null = () => null,
 ): { edits: { start: number; end: number; raw: string }[]; added: string[]; removed: string[] } {
   const edits: { start: number; end: number; raw: string }[] = [];
   const added: string[] = [];
@@ -180,7 +237,7 @@ function rowEdits(
       .filter((c) => c.rel0 >= 0 && c.rel1 <= raw.length)
       .sort((a, b2) => b2.rel0 - a.rel0);
     for (const c of inner) {
-      const t = spareText(c, cells);
+      const t = spareText(c, cells, neg(rowOf(c.at)));
       raw = raw.slice(0, c.rel0) + escapeXml(t ?? '') + raw.slice(c.rel1);
     }
     const list = made.get(sp.from[0]) ?? [];
@@ -221,17 +278,19 @@ export function writeNotes(
 
   // 자리별로 모은다 — 문단은 여럿이 한 자리를 나눠 쓴다.
   const bag = new Map<number, { ref: BackRef; text: string | null }[]>();
+  const negs = negStyles(plans);
   for (const plan of plans) {
     const sheet = bySheet.get(plan.name);
     if (!sheet) { skipped.push({ at: plan.name, why: '엑셀에서 이 시트를 찾지 못했습니다.' }); continue; }
-    const rows = rowEdits(xml, plan, sheet.cells, at);
+    const neg = negs.get(plan)!;
+    const rows = rowEdits(xml, plan, sheet.cells, at, neg);
     rowOps.push(...rows.edits);
     added.push(...rows.added);
     removed.push(...rows.removed);
     for (const e of rows.edits) if (e.raw === '') dead.push([e.start, e.end]);
     for (const ref of plan.back ?? []) {
       if (isBlank(ref, sheet.cells)) blank.push({ ...ref, at: `${plan.name}!${ref.at}` });
-      const text = textFor(ref, sheet.cells);
+      const text = textFor(ref, sheet.cells, neg(rowOf(ref.at)));
       const list = bag.get(ref.slot) ?? [];
       list.push({ ref: { ...ref, at: `${plan.name}!${ref.at}` }, text });
       bag.set(ref.slot, list);

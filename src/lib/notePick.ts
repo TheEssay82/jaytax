@@ -4,7 +4,8 @@
 // 다시 지어내서 엑셀과 대 보는 방식이라, 규칙이 한 줄이라도 다르면 온 자리가 어긋난 것처럼 보인다.
 // 그래서 고르는 규칙을 한곳에 둔다.
 import type { NoteBlocks } from './dsdBlocks';
-import { layoutNote, layoutNewNote, sheetName, shiftPlan, type SheetPlan } from './noteSheet';
+import { colName, layoutNote, layoutNewNote, sheetName, shiftPlan, type SheetPlan } from './noteSheet';
+import type { SheetData } from './xlsxRead';
 import type { BorrowOpts } from './dsdBorrow';
 
 export interface NoteWant {
@@ -95,11 +96,12 @@ export function planNotes(
   /** 같은 해 반기 보고서를 틀로 — 그 해. ②③④ 가 같은 값을 써야 한다(dsdHalf). */ half: number | null = null,
   /** 다른 회사 보고서를 틀로(dsdBorrow) — ②③④ 가 같은 값을 써야 한다. */ borrow: BorrowOpts | null = null,
   /** 올해 사전작성본을 틀로 — roll 을 끄고 빈 칸만 노랗게. ②③④ 가 같은 값을 써야 한다. */ keep = false,
+  /** v3.160.6 까지의 배치 — 그때 뜬 엑셀을 읽을 때만(fitSpare). */ legacy = false,
 ): SheetPlan[] {
   const used = new Set<string>();
   const plans = picked.map(({ note, title }, i) => {
     const name = sheetName(`N${String(i + 1).padStart(2, '0')} ${title}`, used);
-    return note ? layoutNote({ ...note, title }, name, { roll: keep ? false : roll, spare, half, borrow, keep }) : layoutNewNote(i + 1, title, name);
+    return note ? layoutNote({ ...note, title }, name, { roll: keep ? false : roll, spare, half, borrow, keep, legacy }) : layoutNewNote(i + 1, title, name);
   });
   if (layout !== 'long') return plans;
   let base = 0;
@@ -108,6 +110,71 @@ export function planNotes(
     base = out.lastRow + LONG_GAP;
     return out;
   });
+}
+
+/** 여분 행으로 고를 수 있는 값 — 화면(DsdShell)의 칸과 같다. */
+export const SPARE_MAX = 10;
+
+/**
+ * 배치가 엑셀과 얼마나 맞나 — **A열 자리표**(「700#1」「702 703」 꼴)를 같은 주소에서 몇 개 찾나.
+ *
+ * A열은 ② 가 DSD 자리 번호를 적어 두는 칸이다. 여분 행 수가 다르면 둘째 표부터 행이 밀려
+ * 자리표가 다른 주소에 있다.
+ */
+export function planFit(plans: SheetPlan[], sheets: SheetData[]): { hit: number; of: number; rowsOk: boolean } {
+  const by = new Map(sheets.map((s) => [s.name, s]));
+  const norm = (f: string) => f.replace(/\s|\$/g, '').toUpperCase();
+  let hit = 0, of = 0, rowMiss = 0;
+  for (const p of plans) {
+    const s = by.get(p.name);
+    for (const c of p.cells) {
+      const v = s?.cells.get(`${colName(c.col)}${c.row}`);
+      // 수식 칸 — 원 단위 칸 자리·합계 범위가 배치마다 다르다. 엑셀이 수식 대신 값을 두었으면
+      // (회사 엔진이 숫자로 채운 파일) 이 칸으로는 가르지 않는다.
+      if (c.formula) {
+        if (!v?.formula) continue;
+        of++;
+        if (norm(v.formula) === norm(c.formula)) hit++;
+        continue;
+      }
+      if (c.col !== 1 || !c.text || c.link) continue;
+      of++;
+      if (v && String(v.text ?? v.num ?? '').trim() === c.text.trim()) hit++;
+      else rowMiss++;
+    }
+  }
+  // 수식은 사람이 고쳐 둘 수 있다(주식수 칸의 ROUND 를 지운 넵튠) — 줄 자리(A열)가 맞는지만 따로 본다.
+  return { hit, of, rowsOk: rowMiss === 0 };
+}
+
+/**
+ * **엑셀이 어떤 배치로 만들어졌나** — 여분 행 0 ~ {@link SPARE_MAX}, 그리고 예전 배치(legacy)까지
+ * 다 대 보고 가장 잘 맞는 것.
+ *
+ * 여분 행 수는 화면에만 있고 저장되지 않는다(새로 열면 3). ② 에서 10 으로 뜬 엑셀을 ③④ 에서
+ * 3 으로 읽으면 둘째 표부터 행이 밀려 본문 문단이 표 줄로 들어가고 엑셀 숫자가 엉뚱한 칸에
+ * 앉는다(넵튠 FY2026 ④, 2026-12-22). 배치 규칙을 고친 뒤에도 그 전에 뜬 엑셀은 그때 규칙으로 읽는다.
+ * 지금 값이 다른 값만큼 맞으면 지금 값을 둔다.
+ */
+export function fitSpare(
+  make: (spare: number, legacy: boolean) => SheetPlan[], sheets: SheetData[], current: number,
+): { spare: number; plans: SheetPlan[]; changed: boolean; legacy: boolean; rowsOk: boolean } {
+  const cur = make(current, false);
+  const base = planFit(cur, sheets);
+  if (base.hit === base.of) return { spare: current, plans: cur, changed: false, legacy: false, rowsOk: true };
+  let best = { spare: current, plans: cur, hit: base.hit, rowsOk: base.rowsOk, legacy: false };
+  for (const legacy of [false, true]) {
+    for (let n = 0; n <= SPARE_MAX; n++) {
+      if (n === current && !legacy) continue;
+      const plans = make(n, legacy);
+      const { hit, rowsOk } = planFit(plans, sheets);
+      if (hit > best.hit) best = { spare: n, plans, hit, rowsOk, legacy };
+    }
+  }
+  return {
+    spare: best.spare, plans: best.plans, changed: best.spare !== current || best.legacy,
+    legacy: best.legacy, rowsOk: best.rowsOk,
+  };
 }
 
 /**

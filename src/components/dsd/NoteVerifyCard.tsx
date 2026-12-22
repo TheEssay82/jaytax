@@ -12,14 +12,14 @@
 //
 // ⚠️ **파일은 서버로 올라가지 않는다.** 브라우저 안에서 읽고 결과만 화면에 낸다.
 import { useState } from 'react';
-import { pickAll, pickNotes, planNotes, isNoteSheet, type SheetLayout } from '../../lib/notePick';
+import { pickAll, pickNotes, planNotes, fitSpare, isNoteSheet, type SheetLayout } from '../../lib/notePick';
 import { layoutReport } from '../../lib/noteVerify';
 import {
   verifyAll, tieOut, checkLinks, sheetsOfPlans,
   type VerifyResult, type Level, type TieRow,
 } from '../../lib/noteVerify';
 import { findLinks } from '../../lib/noteLink';
-import { readWorkbook } from '../../lib/xlsxRead';
+import { readWorkbook, type SheetData } from '../../lib/xlsxRead';
 import { injectSheets } from '../../lib/xlsxInject';
 import type { NoteRow } from '../../lib/dsdApi';
 import { StepHead, Opt, More, type LoadedDsd, type NoteFrom } from './DsdShell';
@@ -50,6 +50,7 @@ export default function NoteVerifyCard(
   },
 ) {
   const [src, setSrc] = useState<'xlsx' | 'dsd'>('xlsx');
+  const [spareNote, setSpareNote] = useState<string | null>(null);
   const [ties, setTies] = useState<TieRow[]>([]);
   const [linkCount, setLinkCount] = useState(0);
   const [fundCount, setFundCount] = useState<number | null>(null);
@@ -60,11 +61,11 @@ export default function NoteVerifyCard(
 
   async function takeXl(f: File | undefined) {
     if (!f) return;
-    setSay(null); setRes(null);
+    setSay(null); setRes(null); setSpareNote(null);
     setXl({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
   }
 
-  function plans(mode: 'xlsx' | 'dsd') {
+  function plans(mode: 'xlsx' | 'dsd', sheets?: SheetData[]) {
     // DSD 를 그대로 검증할 때는 **파일에 든 주석 전부**를 본다 — 검증 대상이 그 파일이다.
     // 엑셀을 볼 때는 ② 가 뜬 것과 **같은 규칙으로** 골라야 시트 이름이 맞는다.
     const picked = mode === 'dsd' || from === 'file'
@@ -76,30 +77,38 @@ export default function NoteVerifyCard(
         : '켜 둔 주석이 없습니다. ① 에서 골라 주세요.');
     }
     // 다 적힌 DSD 를 그대로 볼 때는 여분 행이 뜻이 없다 — 채울 자리가 아니라 읽을 파일이다.
-    const made = planNotes(picked, mode === 'dsd' ? false : roll, mode === 'dsd' ? 0 : spare, layout, mode === 'dsd' ? null : half, mode === 'dsd' ? null : borrow, mode !== 'dsd' && keep);
+    // 엑셀을 볼 때는 여분 행 수를 엑셀에서 알아낸다 — 화면 값과 다르면 행이 밀린다(notePick.fitSpare).
+    const fit = mode === 'dsd' || !sheets
+      ? { spare: 0, plans: planNotes(picked, false, 0, layout, null, null, false), changed: false, legacy: false, rowsOk: true }
+      : fitSpare((n, legacy) => planNotes(picked, roll, n, layout, half, borrow, keep, legacy), sheets, spare);
+    const made = fit.plans;
+    const useSpare = mode === 'dsd' ? spare : fit.spare;
+    const useLegacy = mode !== 'dsd' && fit.legacy;
     // 맞아야 하는 숫자 짝은 **작년 값이 든 배치**에서 배운다 — 자리는 이월한 것과 같다.
     // DSD 를 그대로 볼 때는 짝을 배울 작년이 없다. 같은 파일에서 배워 같은 파일에 대 보면
     // 언제나 맞으므로 아무것도 말해 주지 않는다 — 그래서 하지 않는다.
-    const links = mode === 'dsd' ? [] : findLinks(roll ? planNotes(picked, false, spare, layout) : made, dsd.fs);
-    return { refs: made.map((plan, i) => ({ plan, dsdNo: picked[i].note?.no ?? null })), links };
+    const links = mode === 'dsd' ? [] : findLinks(roll ? planNotes(picked, false, useSpare, layout, null, null, false, useLegacy) : made, dsd.fs);
+    const spareFit = !fit.changed && fit.rowsOk ? null
+      : (fit.changed ? `이 엑셀은 ${fit.legacy ? '예전 배치(v3.160.6 까지)·' : ''}여분 행 ${fit.spare}로 만들어져 그 배치로 읽었습니다(화면 값 ${spare}). ④ 도 같은 배치로 읽습니다.` : '')
+        + (fit.rowsOk ? '' : ' ⚠ 엑셀의 줄 자리(A열 번호)가 DSD 와 다른 곳이 있습니다 — ② 에서 뜬 뒤 행을 끼우거나 지웠으면 그 아래 표가 깨집니다.');
+    return { refs: made.map((plan, i) => ({ plan, dsdNo: picked[i].note?.no ?? null })), links, spareFit };
   }
 
   function run() {
     if (src === 'xlsx' && !xl) return setSay('채워 넣은 엑셀(.xlsx)을 고르세요.');
     setBusy(true); setSay(null);
     try {
-      const { refs, links } = plans(src);
-      let sheets;
-      if (src === 'dsd') {
-        sheets = sheetsOfPlans(refs.map((r) => r.plan));
-      } else {
-        sheets = readWorkbook(xl!.bytes, (n) => isNoteSheet(n, layout));
-        if (!sheets.length) {
+      let xlSheets: SheetData[] | undefined;
+      if (src !== 'dsd') {
+        xlSheets = readWorkbook(xl!.bytes, (n) => isNoteSheet(n, layout));
+        if (!xlSheets.length) {
           throw new Error(layout === 'long'
             ? '이 엑셀에 「주석(생성)」 시트가 없습니다. 이 건은 한 시트 종단형입니다 — ② 에서 만든 파일인지 보십시오.'
             : '이 엑셀에 주석 시트(N01 … 꼴)가 없습니다. ② 에서 만든 파일인지 보십시오.');
         }
       }
+      const { refs, links, spareFit } = plans(src, xlSheets);
+      const sheets = xlSheets ?? sheetsOfPlans(refs.map((r) => r.plan));
       const out = verifyAll(refs.map((r) => r.plan), sheets);
       // 반기 틀은 재무제표 대사를 건너뛴다 — 틀의 재무제표가 반기 금액이라 올해 기말 주석과 맞출 짝이 없다.
       // 다른 회사 틀도 마찬가지 — 틀의 재무제표가 다른 회사 숫자다.
@@ -115,6 +124,7 @@ export default function NoteVerifyCard(
       const rank: Record<Level, number> = { 틀림: 0, '살펴볼 것': 1, '안 채움': 2 };
       out.findings.sort((a, b) => rank[a.level] - rank[b.level]);
       setTies(tie.rows);
+      setSpareNote(spareFit ? spareFit.trim() : null);
       setRes(out);
     } catch (e) {
       setSay(e instanceof Error ? e.message : '검증하지 못했습니다.');
@@ -172,6 +182,12 @@ export default function NoteVerifyCard(
         </Opt>
       )}
 
+      {spareNote && (
+        <div style={{
+          marginTop: 10, padding: '8px 11px', borderRadius: 'var(--r-sm)',
+          background: 'var(--warn-bg)', color: 'var(--warn)', fontSize: 'var(--fs-2)',
+        }}>{spareNote}</div>
+      )}
       {say && (
         <div style={{
           marginTop: 10, padding: '8px 11px', borderRadius: 'var(--r-sm)',

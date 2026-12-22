@@ -38,6 +38,15 @@ export interface SheetCell {
 }
 
 /** 1=A, 2=B, … 27=AA */
+/**
+ * 주식수·지분율 머리글인가 — 천원 표에 있어도 원이 아니라 ÷1000 하면 안 된다(넵튠, 2026-12-22).
+ * 「(주)」 하나만으로는 보지 않는다 — 「프리티비지(주)」 같은 회사 이름이 걸린다.
+ */
+export function isShareLabel(text: string): boolean {
+  const t = text.replace(/\s/g, '');
+  return /주식수|주수|지분율|%/.test(t) || /주식\(주\)$|^\(주\)$/.test(t);
+}
+
 export function colName(n: number): string {
   let out = '';
   let x = n;
@@ -279,6 +288,11 @@ export interface LayoutOptions {
    */
   spare?: number;
   /**
+   * **v3.160.6 까지의 배치**로 — 그때 뜬 엑셀을 ③④ 가 읽을 때만 켠다(notePick.fitSpare 가 알아서 고른다).
+   * 그때는 줄 넣기·없애기를 합계가 꼭 하나인 표에서만 했고(여분 줄도 그런 표에만), 천원 표의 주식수 열도 ÷1000 했다.
+   */
+  legacy?: boolean;
+  /**
    * **같은 해 반기 보고서를 틀로** — 그 해(사업연도). roll 과 함께 켠다(dsdHalf 의 규칙).
    * 당기 칸은 비우고 전기로 밀지 않는다. 전기말 칸은 그대로, 전반기 칸은 비운다. 머리·서술의 반기 말을 기말 말로 바꾼다.
    */
@@ -443,7 +457,19 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
         if (n != null && !Number.isInteger(n)) hasFrac.add(c.col);
       }
     });
-    const srcCols = numericCol.filter((c) => !hasFrac.has(c));
+    // **주식수·지분율 열도 뺀다.** 천원 표에 섞여 있어도 원이 아니다 — 1,093,237주를
+    // ROUND(원/1000) 하면 1,093 이 된다(넵튠 14. 종속기업·25. 자본금 변동표, 2026-12-22).
+    const shareCols = new Set<number>();
+    b.rows.forEach((line, i) => {
+      if (!isHeadRow[i]) return;
+      for (const c of line) {
+        if (opts.legacy || !isShareLabel(c.text)) continue;
+        for (let k = 0; k < c.colspan; k += 1) shareCols.add(c.col + k);
+      }
+    });
+    const srcCols = numericCol.filter((c) => !hasFrac.has(c) && !shareCols.has(c));
+    // 행으로 놓인 주식수(「발행주식수」 줄)도 원 단위 칸을 두지 않는다 — 표시 칸에 바로 적는다.
+    const shareRow = b.rows.map((line, i) => !opts.legacy && !isHeadRow[i] && isShareLabel(line[0]?.text ?? ''));
 
     // ── 이월: 당기 열과 전기 열을 격자에서 찾아 짝짓는다 ──────────────
     // 머리가 두 줄인 표(「당기」가 COLSPAN 으로 두 열을 덮고 그 아래 장부가액·공시지가)도
@@ -538,13 +564,46 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     // ── 여분 행 ────────────────────────────────────────────────
     // **본보기는 마지막 항목 행**이다 — 합계 바로 위. 그 행을 통째로 베껴 붙이므로 칸 수도
     // 병합도 그대로 따라온다. 표지판(「(단위: 천원)」)과 한 줄짜리 표에는 깔지 않는다.
-    const modelIdx = items.length ? items[items.length - 1]
-      : (bodyIdx.length >= 2 ? bodyIdx[bodyIdx.length - 1] : -1);
-    const modelAt = modelIdx >= 0 ? b.rowAt?.[modelIdx] ?? null : null;
-    const spareN = !b.isUnitMark && modelAt && (opts.spare ?? 0) > 0 ? Math.floor(opts.spare!) : 0;
+    //
+    // 합계가 하나가 아닌 표도 깐다(넵튠 24. 이연법인세·38. 특수관계자, 2026-12-22).
+    //   · 「소계」가 여럿이면 소계마다 구간을 나눠 **각 소계 바로 위**에 — 본보기는 그 구간의 마지막 항목 행.
+    //   · 합계가 없으면 마지막 항목 행 뒤에.
+    //   · 마지막 소계 뒤의 꼬리(「차감후 …」)에는 깔지 않는다.
+    // **위아래로 합친 칸(ROWSPAN)에 걸린 행은 본보기로도, 지울 행으로도 쓰지 않는다** — 칸 수가 어긋나
+    // DART 편집기가 문서를 못 연다(2026-10-06 제이 N09·N18).
+    const spanned = new Set<number>();
+    b.rows.forEach((row, ri) => row.forEach((c) => {
+      if ((c.rowspan ?? 1) > 1) for (let k = ri; k < ri + c.rowspan; k++) spanned.add(k);
+    }));
+    const sections: { items: number[]; total: number | null }[] = [];
+    {
+      let run: number[] = [];
+      for (const i of bodyIdx) {
+        if (totalIdx.includes(i)) { sections.push({ items: run, total: i }); run = []; } else run.push(i);
+      }
+      if (run.length) sections.push({ items: run, total: null });
+    }
+    const withNum = (i: number) => b.rows[i].some((c) => asNumber(c.text) != null || isDash(c.text));
+    const models: number[] = [];
+    if (opts.legacy) {
+      const m = items.length ? items[items.length - 1] : (bodyIdx.length >= 2 ? bodyIdx[bodyIdx.length - 1] : -1);
+      if (m >= 0) models.push(m);
+    } else if (sumAt >= 0) {
+      if (items.length) models.push(items[items.length - 1]);
+      else if (bodyIdx.length >= 2) models.push(bodyIdx[bodyIdx.length - 1]);
+    } else if (totalIdx.length === 0) {
+      if (bodyIdx.length >= 2) models.push(bodyIdx[bodyIdx.length - 1]);
+    } else {
+      for (const sec of sections) {
+        if (sec.total == null || !sec.items.length) continue;
+        const m = sec.items[sec.items.length - 1];
+        if (withNum(m)) models.push(m);
+      }
+    }
+    const modelOk = models.filter((m) => b.rowAt?.[m] && (opts.legacy || !spanned.has(m)));
+    const spareN = !b.isUnitMark && modelOk.length && (opts.spare ?? 0) > 0 ? Math.floor(opts.spare!) : 0;
     // 본보기 **뒤**에 깔린다. 그 아래 행은 그만큼 밀린다.
-    const rowNo = b.rows.map((_, i) => r + i + (spareN && i > modelIdx ? spareN : 0));
-    const spareRow0 = modelIdx >= 0 ? r + modelIdx + 1 : 0;
+    const rowNo = b.rows.map((_, i) => r + i + spareN * modelOk.filter((m) => m < i).length);
 
     const carried = new Map<string, string>();
     if (dual) cells.push({ row: blankRow, col: srcBase, text: '원 단위 (입력)', kind: 'label' });
@@ -576,7 +635,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
           kind: blank ? 'input' : head ? 'head' : num != null ? 'num' : 'text',
         };
         if (blank && !head) { const k = keyOf(c.col, (g) => 3 + g); if (k) cell.key = k; }
-        if (!head && dual && srcCols.includes(c.col) && (num != null || blank)) {
+        if (!head && dual && !shareRow[i] && srcCols.includes(c.col) && (num != null || blank)) {
           const k = srcCols.indexOf(c.col);
           const src = `${colName(srcBase + k)}${rowNo[i]}`;
           // 여분 행도 합계에 든다 — 새 거래처를 적으면 합계가 저절로 따라와야 한다.
@@ -613,6 +672,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
 
       // ── 오른쪽 원 단위 블록 ────────────────────────────────
       if (!dual) return;
+      if (shareRow[i]) return;
       srcCols.forEach((gc, k) => {
         const col = srcBase + k;
         if (head) {
@@ -657,7 +717,9 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     }
 
     // ── 여분 행을 깔고, 없앨 수 있는 행을 적어 둔다 ────────────
-    if (spareN && modelAt) {
+    for (const modelIdx of spareN ? modelOk : []) {
+      const modelAt = b.rowAt![modelIdx]!;
+      const spareRow0 = rowNo[modelIdx] + 1;
       const model = b.rows[modelIdx];
       // 본보기 칸의 **원본 글자 범위**를 그대로 들고 간다 — ④ 가 `<TR>` 을 통째로 베낀 뒤
       // 이 자리만 갈아 끼운다. 병합도 속성도 손대지 않으니 모양이 흐트러지지 않는다.
@@ -692,27 +754,24 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
         });
       }
     }
-    // 첫 열을 지우면 없앨 수 있는 행 — 항목 행만. 머리·합계는 지울 수 없다.
+    // 첫 열을 지우면 없앨 수 있는 행 — 항목 행만. 머리·합계·소계는 지울 수 없다.
     //
     // **숫자가 한 칸도 없는 행은 빼 둔다.** 머리를 `<TH>` 가 아니라 `<TD>` 로 짠 표가 흔한데
     // (린치핀 4. 매도가능증권), 그러면 「구 분 | 지분율 | 당기 | 전기」 줄이 몸통으로 보인다.
     // 거래처 행에는 금액이 있고 머리 행에는 없다 — 그것으로 가른다.
-    if (!b.isUnitMark && items.length >= 2) {
+    //
+    // 합계가 없거나 소계가 여럿인 표도 지울 수 있다(넵튠 25. 자본금 변동표·24.·38., 2026-12-22) —
+    // 예전에는 합계가 꼭 하나일 때만 지워, 첫 열을 지워도 작년 이름이 남고 금액만 빈 줄이 나갔다.
+    const dropFrom = sumAt >= 0 || opts.legacy ? items : bodyIdx.filter((i) => !totalIdx.includes(i));
+    if (!b.isUnitMark && dropFrom.length >= 2) {
       const hasNum = numericCol.length > 0;
-      // **위아래로 합친 칸(ROWSPAN)에 걸린 행은 지울 수 없다**(2026-10-06 제이 N09·N18).
-      //   · 그 행의 첫 칸이 위 행에 붙어 있으면 b.rows[i][0] 은 금액 칸이다 — 이월하면 비므로 「지웠다」로 오인했다.
-      //   · 합친 칸에 걸린 `<TR>` 을 통째로 빼면 칸 수가 어긋나 DART 편집기가 문서를 못 연다.
-      const spanned = new Set<number>();
-      b.rows.forEach((row, r) => row.forEach((c) => {
-        if ((c.rowspan ?? 1) > 1) for (let k = r; k < r + c.rowspan; k++) spanned.add(k);
-      }));
-      for (const i of items) {
+      for (const i of dropFrom) {
         const at = b.rowAt?.[i];
         const first = b.rows[i][0];
         if (!at || !first) continue;
+        // 그 행의 첫 칸이 위 행에 붙어 있으면 b.rows[i][0] 은 금액 칸이다 — 이월하면 비므로 「지웠다」로 오인한다.
         if (first.col !== 0 || spanned.has(i)) continue;
-        const anyNum = b.rows[i].some((c) => asNumber(c.text) != null || isDash(c.text));
-        if (hasNum && !anyNum) continue;
+        if (hasNum && !withNum(i)) continue;
         drops.push({
           at, labelAt: `${colName(3 + first.col)}${rowNo[i]}`, origLabel: first.text,
         });
@@ -733,7 +792,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
       carried,
     });
 
-    r += b.rows.length + spareN;
+    r += b.rows.length + spareN * modelOk.length;
     prevWasTable = true;
   }
   return { name, note: note.title, cells, merges, lastRow: Math.max(2, r - 1), tables, back, spares, drops };

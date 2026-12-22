@@ -12,7 +12,7 @@
 //
 // 만들고 나면 그 엑셀을 **표준주석엑셀로 등록**할 수 있다 — 완성본을 낸 파일이 곧 최종본이다.
 import { useState } from 'react';
-import { pickAll, pickNotes, planNotes, isNoteSheet, LAYOUT_LABEL, type SheetLayout } from '../../lib/notePick';
+import { pickAll, pickNotes, planNotes, fitSpare, isNoteSheet, LAYOUT_LABEL, type SheetLayout } from '../../lib/notePick';
 import { readWorkbook } from '../../lib/xlsxRead';
 import { writeNotes, buildDsd, contentsOf } from '../../lib/dsdWrite';
 import { rollStatements, rollStatementAmounts, fixMeetingDates, rollSceTables } from '../../lib/dsdRoll';
@@ -60,13 +60,19 @@ export default function NoteDsdCard(
       // ② 와 **같은 규칙으로** 골라야 시트 이름이 맞는다(DsdShell.NoteFrom · 작업 건의 시트 구성).
       const picked = from === 'file' ? pickAll(dsd.blocks) : pickNotes(dsd.blocks, notes, { byNo: !borrow && !keepThis });
       if (!picked.length) throw new Error('켜 둔 주석이 없습니다. ① 대상에서 골라 주세요.');
-      const plans = planNotes(picked, roll, spare, layout, half, borrow, keepThis);
       const sheets = readWorkbook(xl.bytes, (n) => isNoteSheet(n, layout));
       if (!sheets.length) {
         throw new Error(layout === 'long'
           ? '이 엑셀에 「주석(생성)」 시트가 없습니다. 이 건은 한 시트 종단형입니다 — ② 준비에서 만든 파일인지 보십시오.'
           : '이 엑셀에 주석 시트(N01 … 꼴)가 없습니다. ② 준비에서 만든 파일인지 보십시오.');
       }
+      // 여분 행 수는 엑셀에서 알아낸다 — 화면 값과 다르면 행이 밀려 표가 깨진다(notePick.fitSpare).
+      const fit = fitSpare((n, legacy) => planNotes(picked, roll, n, layout, half, borrow, keepThis, legacy), sheets, spare);
+      const plans = fit.plans;
+      const spareTold = (fit.changed
+        ? ` 이 엑셀은 ${fit.legacy ? '예전 배치(v3.160.6 까지)·' : ''}여분 행 ${fit.spare}로 만들어져 그 배치로 읽었습니다(화면 값 ${spare}).`
+        : '')
+        + (fit.rowsOk ? '' : ' ⚠ 엑셀의 줄 자리(A열 번호)가 DSD 와 다른 곳이 있습니다 — ② 에서 뜬 뒤 행을 끼우거나 지웠으면 그 아래 표가 깨집니다. ③ 검증으로 먼저 보십시오.');
 
       // 재무제표·표지를 먼저 민다 — **④ 가 갈아끼울 자리는 뺀다.** 거기는 ② 가 이미 밀었다.
       let xml = contentsOf(dsd.bytes);
@@ -90,7 +96,7 @@ export default function NoteDsdCard(
 
       if (r.blank.length && !force) {
         setSay(
-          `아직 채우지 않은 칸이 ${r.blank.length}개 있습니다 — 그대로 만들면 작년 숫자가 올해 보고서로 나갑니다. `
+          `아직 채우지 않은 칸이 ${r.blank.length}개 있습니다 — 그대로 만들면 작년 숫자가 올해 보고서로 나갑니다.${spareTold} `
           + '먼저 ③ 검증으로 어디인지 보십시오. 그래도 만들려면 아래를 켜 주세요.'
           + ` (${r.blank.slice(0, 3).map((b) => b.at).join(' · ')}${r.blank.length > 3 ? ' …' : ''})`,
         );
@@ -132,7 +138,7 @@ export default function NoteDsdCard(
           + ' 없앤 줄이 뜻밖이면 엑셀에서 첫 열이 지워졌는지 보십시오.'
         : '';
       setDone(
-        `주석 ${r.changed}칸을 갈아끼워 새 DSD 를 만들었습니다.` + fsTold + rowTold
+        `주석 ${r.changed}칸을 갈아끼워 새 DSD 를 만들었습니다.` + spareTold + fsTold + rowTold
         + (r.blank.length ? ` 안 채운 칸 ${r.blank.length}개는 작년 글자가 그대로 남았습니다.` : '')
         + (r.skipped.length ? ` 손대지 못한 칸이 ${r.skipped.length}개 있습니다 — ${r.skipped[0].why}` : ''),
       );
