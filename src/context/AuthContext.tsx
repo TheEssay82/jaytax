@@ -41,6 +41,8 @@ interface AuthValue {
   signOut: () => Promise<void>;
   /** 로그인한 본인의 비밀번호 변경 */
   changePassword: (newPassword: string) => Promise<{ error: string | null }>;
+  /** 회사 화면 미리보기 안(AuthPreview) — 인증 등록 · 로그아웃 같은 실제 동작을 하지 않는다 */
+  preview?: boolean;
 }
 
 const AuthContext = createContext<AuthValue | undefined>(undefined);
@@ -175,6 +177,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{ session, user: session?.user ?? null, role, profileName, readonly, sandbox, profileReady, profileError, loading, signIn, signOut, changePassword }}
     >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+/** 회사 화면 미리보기(대표님 2026-12-22) — 이 안의 화면은 자기를 「회사 담당자 · 읽기 전용」으로 안다.
+ *  세션 · RLS 는 그대로(대표님 권한)이므로 화면 모양만 회사와 같고, readonly 라 아무것도 쓰지 않는다. */
+export function AuthPreview({ children }: { children: ReactNode }) {
+  const parent = useAuth();
+  return (
+    <AuthContext.Provider value={{ ...parent, role: 'client_user', readonly: true, profileName: '(미리보기) 회사 담당자', preview: true, signOut: async () => {} }}>
       {children}
     </AuthContext.Provider>
   );

@@ -241,6 +241,24 @@ export async function listClientUsers(): Promise<PaClientUser[]> {
   return (data ?? []).map((r: any) => ({ id: r.id, name: r.name ?? '', email: r.email ?? '' }));
 }
 
+/** 회사 화면 미리보기 — 이 방에 연결된 회사 계정들이 보는 결산지원 방 · 1118 열쇠(직원 · 최고관리자만 읽힘).
+ *  연결된 계정이 없으면 이 방 + 같은 회사 · 기간의 짝 방. */
+export async function paPreviewKeys(roomKey: string, rooms: PaRoom[]): Promise<{ pa: string[]; k18: string[] }> {
+  const users = await listPaAccess(roomKey);
+  if (!users.length) {
+    const me = rooms.find((r) => r.key === roomKey);
+    return { pa: rooms.filter((r) => r.key === roomKey || (me && r.name === me.name && r.fy === me.fy && r.period === me.period)).map((r) => r.key), k18: [] };
+  }
+  const [{ data: a }, { data: b }] = await Promise.all([
+    supabase.from('pa_access').select('room_key').in('user_id', users),
+    supabase.from('ifrs18_access').select('client_key').in('user_id', users),
+  ]);
+  return {
+    pa: Array.from(new Set([roomKey, ...((a ?? []) as { room_key: string }[]).map((x) => x.room_key)])),
+    k18: Array.from(new Set(((b ?? []) as { client_key: string }[]).map((x) => x.client_key))),
+  };
+}
+
 export async function listPaAccess(roomKey: string): Promise<string[]> {
   const { data, error } = await supabase.from('pa_access').select('user_id').eq('room_key', roomKey);
   if (error) throw error;

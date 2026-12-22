@@ -15,7 +15,7 @@ const when = (s: string) => { const d = new Date(s); const p = (n: number) => St
 
 export default function PaPackages({ room, staff, reloadSignal = 0 }: { room: PaRoom; staff: boolean; reloadSignal?: number }) {
   const { profileName, readonly } = useAuth();
-  const canWrite = staff ? !readonly : room.status === '진행';
+  const canWrite = staff ? !readonly : room.status === '진행' && !readonly;
   const [rows, setRows] = useState<PaRequest[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);

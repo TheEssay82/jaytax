@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { listIfrs18Clients } from '../../lib/ifrs18Api';
-import { listPaRooms, myPaAccessKeys, type PaRoom } from '../../lib/paApi';
+import { listPaRooms, myPaAccessKeys, paPreviewKeys, type PaRoom } from '../../lib/paApi';
+import MfaModal from '../MfaModal';
 import NotificationBell from '../NotificationBell';
 import Ifrs18Page from './Ifrs18Page';
 import PaPage from '../pa/PaPage';
@@ -15,18 +16,26 @@ interface Dest { kind: Kind; key: string; label: string; href: string; group?: s
 /** 방 열쇠 끝(-sep · -con)으로 별도 · 연결 — 2단계 인증 전엔 방 이름을 못 읽어서. */
 const scopeOfKey = (k: string) => (/-sep$/.test(k) ? '별도' : /-con$/.test(k) ? '연결' : k);
 
-export default function ClientUserHome({ initial }: { initial?: { kind: Kind; key: string } }) {
+/** preview — 대표님 「회사 화면으로 보기」(AuthPreview 안에서): 그 방에 연결된 회사 계정이 보는 목록 · 쓰기 막힘 · 주소 안 바꿈. */
+export default function ClientUserHome({ initial, preview }: { initial?: { kind: Kind; key: string }; preview?: { roomKey: string } }) {
   const { signOut, profileName } = useAuth();
+  const [noMfa, setNoMfa] = useState(false);
+  const [mfaOpen, setMfaOpen] = useState(false);
   const [dests, setDests] = useState<Dest[] | null>(null);
   const [cur, setCur] = useState<{ kind: Kind; key: string } | null>(initial ?? null);
   const [tick, setTick] = useState(0);
 
   const load = useCallback(async () => {
-    const [k18, paKeys, paRooms] = await Promise.all([
+    let [k18, paKeys, paRooms] = await Promise.all([
       listIfrs18Clients().catch(() => []),
-      myPaAccessKeys().catch(() => [] as string[]),
+      preview ? Promise.resolve([] as string[]) : myPaAccessKeys().catch(() => [] as string[]),
       listPaRooms().catch(() => [] as PaRoom[]),   // 2단계 인증 전에는 빈 목록 — 열쇠로 이름을 짐작
     ]);
+    if (preview) {
+      const keys = await paPreviewKeys(preview.roomKey, paRooms).catch(() => ({ pa: [preview.roomKey], k18: [] as string[] }));
+      paKeys = keys.pa;
+      k18 = k18.filter((r) => keys.k18.includes(r.key));
+    }
     const rooms = paKeys.map((k) => ({ k, r: paRooms.find((x) => x.key === k) }));
     // 한 회사 · 한 기간이면 「별도 · 연결」만, 여럿이면 회사 · 기간까지.
     const sameGroup = new Set(rooms.map(({ k, r }) => (r ? `${r.name}|${r.fy}|${r.period}` : k.replace(/-(sep|con)$/, '')))).size <= 1;
@@ -38,7 +47,7 @@ export default function ClientUserHome({ initial }: { initial?: { kind: Kind; ke
       }));
     const i18: Dest[] = k18.map((r) => ({ kind: '1118', key: r.key, label: r.name, href: `/kifrs1118_${r.key}` }));
     setDests([...i18, ...pa]);
-  }, []);
+  }, [preview]);
   useEffect(() => { void load(); }, [load]);
 
   // 고른 것이 없거나 내 것이 아니면 첫 것으로.
@@ -48,7 +57,7 @@ export default function ClientUserHome({ initial }: { initial?: { kind: Kind; ke
       ?? dests.find((d) => d.kind === cur?.kind)
       ?? dests[0];
   }, [dests, cur]);
-  useEffect(() => { if (sel && window.location.pathname !== sel.href) history.replaceState(null, '', sel.href); }, [sel]);
+  useEffect(() => { if (!preview && sel && window.location.pathname !== sel.href) history.replaceState(null, '', sel.href); }, [sel, preview]);
 
   const has18 = !!dests?.some((d) => d.kind === '1118');
   const hasPa = !!dests?.some((d) => d.kind === 'pa');
@@ -65,12 +74,22 @@ export default function ClientUserHome({ initial }: { initial?: { kind: Kind; ke
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg, #F8FAFC)' }}>
+      {preview && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 20px', background: '#FEF3C7', borderBottom: '1px solid #FCD34D', fontSize: 'var(--fs-1)' }}>
+          <b>👁 미리보기 — 회사 담당자가 보는 화면입니다.</b>
+          <span>쓰기 · 올리기는 막혀 있고, 알림 종은 숨겼습니다.</span>
+          <button className={noMfa ? 'btn-p' : 'btn-sm'} onClick={() => setNoMfa((v) => !v)}>🔐 2단계 인증 전 화면{noMfa ? ' (보는 중)' : ''}</button>
+          <button className="btn-sm" onClick={() => setMfaOpen(true)}>🔐 인증 등록 창 미리보기</button>
+          <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => window.close()}>미리보기 닫기</button>
+        </div>
+      )}
       <header style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: 'var(--navy)', color: '#fff' }}>
         <b>인덕회계법인 · jaytax</b>
-        <span style={{ marginLeft: 'auto' }}><NotificationBell onNavigate={() => setTick((t) => t + 1)} /></span>
+        <span style={{ marginLeft: 'auto' }}>{!preview && <NotificationBell onNavigate={() => setTick((t) => t + 1)} />}</span>
         <span style={{ fontSize: 'var(--fs-1)' }}>{profileName}</span>
-        <button className="btn-sm" onClick={() => { void signOut(); }}>로그아웃</button>
+        <button className="btn-sm" disabled={!!preview} onClick={() => { void signOut(); }}>로그아웃</button>
       </header>
+      {mfaOpen && <MfaModal preview sharedNote onClose={() => setMfaOpen(false)} />}
       {dests === null ? <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>
         : !sel ? (
           <div className="card" style={{ maxWidth: 480, margin: '40px auto', color: 'var(--ink-3)' }}>연결된 화면이 없습니다. 인덕회계법인에 연결을 요청해 주세요.</div>
@@ -91,7 +110,7 @@ export default function ClientUserHome({ initial }: { initial?: { kind: Kind; ke
               )}
               {sel.kind === '1118'
                 ? <Ifrs18Page key={sel.key} clientKey={sel.key} bare />
-                : <PaPage key={sel.key} roomKey={sel.key} bare reloadSignal={tick} onAuthChanged={() => void load()} />}
+                : <PaPage key={sel.key} roomKey={sel.key} bare reloadSignal={tick} onAuthChanged={() => void load()} previewNoMfa={!!preview && noMfa} />}
             </main>
           </>
         )}

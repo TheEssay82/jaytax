@@ -10,7 +10,7 @@ import NotificationBell from '../NotificationBell';
 import PaRoomViews from './PaRoomViews';
 
 /** bare — 회사 화면(ClientUserHome) 탭 안에 넣을 때: 머리줄 · 바깥 틀 없이 본문만(종 · 로그아웃은 회사 화면 머리줄에). */
-export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged }: { roomKey: string; bare?: boolean; reloadSignal?: number; onAuthChanged?: () => void }) {
+export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged, previewNoMfa }: { roomKey: string; bare?: boolean; reloadSignal?: number; onAuthChanged?: () => void; /** 미리보기 — 2단계 인증 전 화면을 보인다(등록 창도 가짜) */ previewNoMfa?: boolean }) {
   const { profileName, signOut, role } = useAuth();
   const staff = role !== 'client_user' && role !== 'external';
   const [aal, setAal] = useState<string | null | undefined>(undefined);
@@ -28,7 +28,7 @@ export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged }: {
   }, [roomKey, staff]);
   useEffect(() => { void check(); }, [check]);
 
-  const needMfa = !staff && aal !== undefined && aal !== 'aal2';
+  const needMfa = previewNoMfa || (!staff && aal !== undefined && aal !== 'aal2');
   const content = (
     <>
         {aal === undefined ? <div style={{ color: 'var(--ink-3)' }}>불러오는 중…</div>
@@ -62,7 +62,7 @@ export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged }: {
             )}
     </>
   );
-  if (bare) return <>{content}{mfa && <MfaModal sharedNote={!staff} onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}</>;
+  if (bare) return <>{content}{mfa && <MfaModal sharedNote={!staff} preview={previewNoMfa} onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}</>;
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg, #F8FAFC)' }}>
@@ -77,7 +77,7 @@ export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged }: {
       <main style={{ maxWidth: 1280, margin: '0 auto', padding: 16 }}>
         {content}
       </main>
-      {mfa && <MfaModal sharedNote={!staff} onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}
+      {mfa && <MfaModal sharedNote={!staff} preview={previewNoMfa} onClose={() => { setMfa(false); void check(); onAuthChanged?.(); }} />}
     </div>
   );
 }

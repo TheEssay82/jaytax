@@ -1,10 +1,17 @@
 // 2차 인증 — 등록·해제(본인) 모달.
 import { useEffect, useState } from 'react';
 import { useEscape } from '../lib/useEscape';
+import { useAuth } from '../context/AuthContext';
 import { startEnroll, confirmEnroll, listFactors, unenroll, assuranceLevel, type TotpFactor, type EnrollStart } from '../lib/mfaApi';
 
-/** sharedNote — 회사 계정(여러 분이 함께 씀): QR 옆에 「모두 함께 지금 찍기」 안내(2026-12-22). */
-export default function MfaModal({ onClose, sharedNote }: { onClose: () => void; sharedNote?: boolean }) {
+/** 미리보기용 가짜 QR — 찍어도 아무것도 안 된다. */
+const PREVIEW_QR = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 18 18"><rect width="18" height="18" fill="#fff"/><g fill="#CBD5E1">' + Array.from({ length: 81 }, (_, i) => ((i * 7) % 3 === 0 ? `<rect x="${(i % 9) * 2}" y="${Math.floor(i / 9) * 2}" width="2" height="2"/>` : '')).join('') + '</g><rect x="1" y="7.2" width="16" height="3.6" fill="#fff"/><text x="9" y="9.7" font-size="2.2" text-anchor="middle" fill="#B45309" font-family="sans-serif">미리보기 QR</text></svg>')}`;
+
+/** sharedNote — 회사 계정(여러 분이 함께 씀): QR 옆에 「모두 함께 지금 찍기」 안내(2026-12-22).
+ *  preview — 회사 화면 미리보기: 서버를 부르지 않고 등록 창 모양만(가짜 QR · 확인 막힘). */
+export default function MfaModal({ onClose, sharedNote, preview: previewProp }: { onClose: () => void; sharedNote?: boolean; preview?: boolean }) {
+  // 미리보기 화면 안에서는 어느 단추로 열든 가짜 — 대표님 계정에 인증이 등록되면 안 된다.
+  const preview = useAuth().preview || previewProp;
   useEscape(onClose);
   const [factors, setFactors] = useState<TotpFactor[] | null>(null);
   const [enroll, setEnroll] = useState<EnrollStart | null>(null);
@@ -15,6 +22,7 @@ export default function MfaModal({ onClose, sharedNote }: { onClose: () => void;
   const [aal, setAal] = useState<string | null>(null);
 
   const load = async () => {
+    if (preview) { setFactors([]); setAal('aal1'); return; }
     try { setFactors(await listFactors()); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setFactors([]); }
     setAal((await assuranceLevel()).current);
   };
@@ -24,6 +32,7 @@ export default function MfaModal({ onClose, sharedNote }: { onClose: () => void;
 
   async function begin() {
     setBusy(true); setErr('');
+    if (preview) { setEnroll({ factorId: 'preview', qrSvg: PREVIEW_QR, secret: 'PREVIEW-NOT-A-REAL-KEY' }); setBusy(false); return; }
     try { setEnroll(await startEnroll()); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
@@ -31,6 +40,7 @@ export default function MfaModal({ onClose, sharedNote }: { onClose: () => void;
 
   async function finish() {
     if (!enroll) return;
+    if (preview) { setErr('미리보기입니다 — 실제로는 등록되지 않습니다.'); return; }
     setBusy(true); setErr('');
     try {
       await confirmEnroll(enroll.factorId, code);
@@ -55,7 +65,7 @@ export default function MfaModal({ onClose, sharedNote }: { onClose: () => void;
     }}>
       <div className="card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460, width: '100%' }}>
         <div className="chdr" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          🔐 2차 인증
+          🔐 2차 인증{preview && <span className="bdg" style={{ background: '#FEF3C7', borderColor: '#FCD34D' }}>미리보기</span>}
           <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>닫기</button>
         </div>
 

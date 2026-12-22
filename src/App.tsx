@@ -1,4 +1,4 @@
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthPreview, AuthProvider, useAuth } from './context/AuthContext';
 import Login from './components/Login';
 import AppShell from './components/AppShell';
 import MfaGate from './components/MfaGate';
@@ -70,6 +70,10 @@ function PaGate({ roomKey }: { roomKey: string }) {
     return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>;
   }
   if (!session) return <Login />;
+  // 대표님 「👁 회사 화면으로 보기」 — /pa_<방키>?preview=client(2026-12-22). 쓰기 막힌 회사 화면.
+  if (role === 'superuser' && new URLSearchParams(window.location.search).get('preview') === 'client') {
+    return <MfaGate><AuthPreview><ClientUserHome initial={{ kind: 'pa', key: roomKey }} preview={{ roomKey }} /></AuthPreview></MfaGate>;
+  }
   return <MfaGate>{role === 'client_user' ? <ClientUserHome initial={{ kind: 'pa', key: roomKey }} /> : <PaPage roomKey={roomKey} />}</MfaGate>;
 }
 

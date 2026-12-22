@@ -116,7 +116,7 @@ function CreateRoom({ onDone }: { onDone: (key: string) => void }) {
 }
 
 function RoomHead({ room, onChanged }: { room: PaRoom; onChanged: () => void }) {
-  const { readonly } = useAuth();
+  const { readonly, role } = useAuth();
   const [users, setUsers] = useState<PaClientUser[]>([]);
   const [linked, setLinked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -140,6 +140,10 @@ function RoomHead({ room, onChanged }: { room: PaRoom; onChanged: () => void }) 
         <span style={{ marginLeft: 'auto' }}>
           회사 주소 <code>{url}</code>{' '}
           <button className="btn-sm" onClick={() => void navigator.clipboard?.writeText(url)}>복사</button>
+          {role === 'superuser' && (
+            <a className="btn-sm" style={{ marginLeft: 6, textDecoration: 'none' }} href={`/pa_${room.key}?preview=client`} target="_blank" rel="noreferrer"
+              title="회사 담당자가 보는 화면을 새 탭으로 — 쓰기는 막힘, 2단계 인증 전 화면 · 등록 창도 미리 볼 수 있음">👁 회사 화면으로 보기</a>
+          )}
           {!readonly && (
             <button className="btn-sm" disabled={busy} style={{ marginLeft: 6 }}
               onClick={() => { if (confirm(room.status === '진행' ? '방을 닫을까요? 회사는 보기만 됩니다.' : '방을 다시 열까요?')) void act(async () => { await updatePaRoom(room.key, { status: room.status === '진행' ? '닫힘' : '진행' }); onChanged(); }); }}>
