@@ -7,6 +7,7 @@ import { parseNoteBlocks } from './dsdBlocks.ts';
 import { pickAll, planNotes, fitSpare } from './notePick.ts';
 import { writeNotes, sheetsFromPlans } from './dsdWrite.ts';
 import { verifyAll } from './noteVerify.ts';
+import { fixMeetingDates } from './dsdRoll.ts';
 import { colName, type SheetPlan } from './noteSheet.ts';
 
 const doc = (notes: string) => `<DOCUMENT><BODY><SECTION-2><TITLE>주석</TITLE>${notes}</SECTION-2></BODY></DOCUMENT>`;
@@ -182,4 +183,41 @@ test('11 — 예전 판(3)으로 뜬 엑셀은 예전대로 읽고, 글머리 �
   const fit = fitSpare(mk, sheetsFromPlans(mk({ rows: 3, paras: 0 }, 3)), { rows: 3, paras: 2 });
   assert.equal(fit.rules, 3);
   assert.equal(fit.rowsOk, true);
+});
+
+//  12. 처리계산서 머리글 — 적은 글자는 그대로, 비우면 원본(날짜만 새 해로), 첫 줄·괄호·<P> 유지.
+const DEFICIT = `<TU AUNIT="PERIODFROM" AUNITVALUE="20260101">x</TU><TU AUNIT="PERIODTO" AUNITVALUE="20261231">x</TU>` + doc(`<P>28. 결손금</P>
+<TABLE><TBODY><TR><TD>(단위: 천원)</TD></TR></TBODY></TABLE>
+<TABLE><THEAD><TR><TH><P>과   목</P></TH><TH><P>당   기&amp;cr;(처리예정일: 2026년 3월 26일)</P></TH><TH><P>전   기&amp;cr;(처리확정일: 2025년 3월 26일)</P></TH></TR></THEAD>
+<TBODY><TR><TD><P>I. 미처리결손금</P></TD><TD><P>100</P></TD><TD><P>90</P></TD></TR>
+<TR><TD><P>II. 처리액</P></TD><TD><P>-</P></TD><TD><P>-</P></TD></TR></TBODY></TABLE>`);
+
+function deficit(set?: (sh: Map<string, { text?: string; num?: number }>, heads: string[]) => void) {
+  const [p] = planNotes(pickAll(parseNoteBlocks(DEFICIT)), true, 0);
+  const heads = p.back!.filter((b) => b.head && /처리/.test(b.orig)).map((b) => b.at);
+  const { sheets, sh } = fill(p);
+  for (const h of heads) sh.cells.delete(h);           // 머리 칸은 사람이 적거나 비워 둔다
+  set?.(sh.cells as never, heads);
+  const r = writeNotes(DEFICIT, [p], sheets);
+  return { ...r, out: fixMeetingDates(r.xml, false, r.keepHeads).xml, heads };
+}
+
+test('12 — 머리 칸을 비워 두면 원본 머리글을 쓰고 날짜만 새 해로(첫 줄·괄호·<P> 그대로)', () => {
+  const { out, heads } = deficit();
+  assert.equal(heads.length, 2);
+  assert.match(out, /<TH><P>당   기&amp;cr;\(처리예정일: 2027년 3월 26일\)<\/P><\/TH><TH><P>전   기&amp;cr;\(처리확정일: 2026년 3월 26일\)<\/P><\/TH>/);
+});
+
+test('12 — 머리 칸에 적은 글자는 그대로(날짜 +1년 없이), 줄바꿈은 &cr;', () => {
+  const { out, keepHeads } = deficit((sh, h) => {
+    sh.set(h[0], { text: '당   기\n(처리예정일: )' });
+    sh.set(h[1], { text: '전   기\n(처리확정일: 2026년 3월 26일)' });
+  });
+  assert.equal(keepHeads.length, 2);
+  assert.match(out, /<TH><P>당   기&amp;cr;\(처리예정일: \)<\/P><\/TH><TH><P>전   기&amp;cr;\(처리확정일: 2026년 3월 26일\)<\/P><\/TH>/);
+});
+
+test('12 — 「&cr;」 글자로 적어도 줄바꿈, 안 적은 칸은 적은 칸의 날짜를 따라가지 않는다', () => {
+  const { out } = deficit((sh, h) => { sh.set(h[0], { text: '당   기&cr;(처리예정일: 2027년 3월 25일)' }); });
+  assert.match(out, /<TH><P>당   기&amp;cr;\(처리예정일: 2027년 3월 25일\)<\/P><\/TH><TH><P>전   기&amp;cr;\(처리확정일: 2026년 3월 26일\)<\/P><\/TH>/);
 });

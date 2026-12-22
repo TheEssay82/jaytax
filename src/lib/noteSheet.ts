@@ -158,6 +158,7 @@ export interface BackRef {
   /** 천원 표면 1000 — 엑셀 표시값이 천원이다 */ factor?: number;
   /** 「원 단위 (입력)」 칸 주소 — 표시 칸에 값이 없으면 여기서 계산한다 */ srcAt?: string;
   /** 숫자 칸인가 — 모양(쉼표·괄호·붙임표)을 맞춰 써야 한다 */ isNum?: boolean;
+  /** 표 머리글 칸 — 비워 두면 원본 머리글을 쓴다(빈칸이 아니라, 넵튠 28 2026-12-22) */ head?: boolean;
   /**
    * **이월하면서 우리가 비운 칸인가.**
    *
@@ -747,6 +748,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
           srcAt: cell.formula != null && factor != null && srcCols.includes(c.col)
             ? `${colName(srcBase + srcCols.indexOf(c.col))}${rowNo[i]}` : undefined,
           isNum: !head && numericCol.includes(c.col),
+          ...(head ? { head: true } : {}),
           blanked: blank,
         });
         // 이월해 넣은 값을 적어 둔다 — ③ 에서 사람이 고쳤는지 본다. 전기는 확정된 숫자다.

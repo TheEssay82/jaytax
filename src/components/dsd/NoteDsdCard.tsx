@@ -127,7 +127,7 @@ export default function NoteDsdCard(
       if (roll && !keepThis) {
         // 자본변동표는 주석을 다 쓴 뒤에 민다(줄이 늘어 칸 번호가 밀리므로). 반기·다른 회사 틀은 그쪽 규칙대로.
         if (!borrow && half == null) r.xml = rollSceTables(r.xml, false).xml;
-        r.xml = fixMeetingDates(r.xml, true).xml;
+        r.xml = fixMeetingDates(r.xml, true, r.keepHeads).xml;
       }
       download(buildDsd(dsd.bytes, borrow ? markPlaceholders(alignUnitHeads(r.xml)) : r.xml),
         `${docFilePrefix(xml)}_${safeName(eng.entityName)}_FY${eng.fy}.DSD`, 'application/octet-stream');

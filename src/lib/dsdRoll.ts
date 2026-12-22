@@ -422,7 +422,11 @@ export function rollSceRows(tbl: string, mark = false): { start: number; end: nu
  * (12월 결산 3월 총회 → 당기 2027.3.31 · 전기 2026.3.31). 재무제표 확정일 문장(2.10 등)의 총회 날짜도 같은 규칙.
  * 회계기간은 문서의 PERIODTO(이미 민 뒤)에서 읽는다. 못 읽으면 손대지 않는다.
  */
-export function fixMeetingDates(xml: string, mark = true): { xml: string; fixed: number } {
+export function fixMeetingDates(
+  xml: string, mark = true,
+  /** 사람이 직접 적은 머리 글자(빈칸·줄바꿈 뺀 꼴, dsdWrite.meetingKey) — 그대로 둔다(넵튠 28, 2026-12-22). */
+  keep: readonly string[] = [],
+): { xml: string; fixed: number } {
   const period = documentPeriod(xml);
   if (!period) return { xml, fixed: 0 };
   const end = period.to; // YYYY-MM-DD
@@ -446,7 +450,9 @@ export function fixMeetingDates(xml: string, mark = true): { xml: string; fixed:
     const [c1, c2] = cells.slice(-2);
     const txt = plainOf(head).replace(/\s+/g, '');
     const word = /처분(예정|확정)일/.test(txt) ? '처분' : '처리';
-    const md = DATE.exec(plainOf(head));
+    // 날짜의 월·일은 **사람이 직접 적지 않은 칸**에서 — 적은 칸(keep)은 그 사람 몫이라 다른 칸의 기준이 아니다.
+    const own = [c1, c2].filter((c) => !keep.includes(plainOf(c[2]).replace(/\s+/g, '')));
+    const md = DATE.exec(own.map((c) => plainOf(c[2])).join(' ')) ?? DATE.exec(plainOf(head));
     if (!md) return tbl;
     const m = Number(md[2]); const d = Number(md[3]);
     // 머리 첫 줄에서 당기·전기 차례 — 「(전)」이 앞이면 바꾼다.
@@ -457,8 +463,27 @@ export function fixMeetingDates(xml: string, mark = true): { xml: string; fixed:
     const priText = `${word}확정일: ${yCur - 1}년 ${m}월 ${d}일`;
     const [cur, pri] = priorFirst ? [c2, c1] : [c1, c2];
     const rew = new Map<number, string>();
-    for (const [c, t] of [[cur, curText], [pri, priText]] as const) {
-      if (plainOf(c[2]).replace(/\s+/g, '') === t.replace(/\s+/g, '')) continue;
+    const keyOf = (h: string) => plainOf(h).replace(/\s+/g, '');
+    for (const [c, t, isCur] of [[cur, curText, true], [pri, priText, false]] as const) {
+      const now = keyOf(c[2]);
+      if (now === t.replace(/\s+/g, '')) continue;
+      // 사람이 엑셀 머리 칸에 직접 적은 글자는 그대로 — 날짜 +1년·첫 줄 버리기 없이.
+      if (keep.includes(now)) continue;
+      // 「당   기&cr;(처리예정일: 2026년 3월 26일)」처럼 **다른 글자가 함께 든 칸**은 칸을 다시 쓰지 않고
+      // 날짜·예정/확정·당/전 낱말만 고친다 — 통째로 쓰면 첫 줄·괄호·<P> 가 사라진다(넵튠 28).
+      const rest = now.replace(/[()（）:：]/g, '').replace(/(처리|처분)(예정|확정)일/, '').replace(/(?:19|20)\d{2}년\d{1,2}월\d{1,2}일/, '');
+      if (rest) {
+        const [y2, word1, word2] = isCur ? [yCur, '예', '당'] : [yCur - 1, '확', '전'];
+        let raw = c[2]
+          .replace(/((?:처리|처분)\s*)(예|확)(\s*정\s*일)/, `$1${word1}$3`)
+          .replace(/(^|[>\s(（])(당|전)(\s*\)?\s*기)/, `$1${word2}$3`);
+        const dm = /((?:19|20)\d{2})(\s*년\s*)(\d{1,2})(\s*월\s*)(\d{1,2})(\s*일)/.exec(raw);
+        if (dm) raw = raw.slice(0, dm.index) + `${y2}${dm[2]}${m}${dm[4]}${d}${dm[6]}` + raw.slice(dm.index + dm[0].length);
+        if (raw === c[2]) continue;
+        rew.set(c.index!, (mark ? redOpen(c[1]) : c[1]) + raw + c[3]);
+        fixed += 1;
+        continue;
+      }
       rew.set(c.index!, (mark ? redOpen(c[1]) : c[1]) + t + c[3]);
       fixed += 1;
     }

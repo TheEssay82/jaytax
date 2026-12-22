@@ -21,7 +21,16 @@ import { numOf } from './noteVerify';
 /** 기록 한 줄이 줄(행)이 아니라 문단·표인가 — ④ 가 따로 다 보여 준다. */
 export const isBlockLog = (s: string) => / — (문단|표) 「/.test(s);
 
+/** 처리·처분 예정일·확정일 머리 글자를 비교할 꼴 — 빈칸·줄바꿈(`&cr;` 글자 포함) 없앰. fixMeetingDates 와 같게. */
+export const meetingKey = (t: string) => t.replace(/&(?:amp;)?cr;/g, '').replace(/\s+/g, '');
+const MEETING = /(처리|처분)\s*(예\s*정|확\s*정)\s*일/;
+
 export interface WriteResult {
+  /**
+   * 사람이 **직접 적은** 처리예정일·확정일 머리 글자(meetingKey 꼴) — fixMeetingDates 가 손대지 않는다.
+   * ② 가 밀어 둔 글자 그대로면 여기 없다(그건 자동으로 새 해 날짜로 고친다, 넵튠 28 2026-12-22).
+   */
+  keepHeads: string[];
   /** 새 본문 XML */ xml: string;
   /** 글자를 바꾼 칸 수 */ changed: number;
   /** 아직 안 채운 칸 */ blank: BackRef[];
@@ -87,7 +96,8 @@ function clean(s: string): string {
 function textFor(ref: BackRef, cells: Map<string, CellValue>, neg?: NegStyle | null): string | null {
   // **이월하면서 비운 칸**이 아직 안 채워졌으면 DSD 에서도 비운다. 원본을 두면 당기 칸에
   // 작년 숫자가 남는다.
-  if (ref.blanked && isBlank(ref, cells)) return '';
+  // 단, **머리글**은 원본을 둔다 — 빈 머리글은 표가 아니다. 날짜는 뒤에서 fixMeetingDates 가 새 해로 민다.
+  if (ref.blanked && isBlank(ref, cells)) return ref.head ? null : '';
   const cell = cells.get(ref.at);
   // 천원 표의 표시 칸은 ROUND 수식이다. 값이 있으면 그것을, 없으면 원 단위 칸에서 셈한다.
   if (ref.factor != null) {
@@ -357,6 +367,7 @@ export function writeNotes(
   const all = slots(xml);
   const bySheet = new Map(sheets.map((s) => [s.name, s]));
   const blankAll: BackRef[] = [];
+  const keepHeads: string[] = [];
   /** 비워서 뺀 문단 칸 — 「안 채운 칸」이 아니다 */
   const deleted = new Set<string>();
   const skipped: { at: string; why: string }[] = [];
@@ -382,6 +393,10 @@ export function writeNotes(
     for (const ref of plan.back ?? []) {
       if (isBlank(ref, sheet.cells)) blankAll.push({ ...ref, at: `${plan.name}!${ref.at}` });
       const text = textFor(ref, sheet.cells, neg(rowOf(ref.at)));
+      if (ref.head && text && MEETING.test(text)) {
+        const laid = plan.cells.find((c) => `${colName(c.col)}${c.row}` === ref.at)?.text ?? '';
+        if (meetingKey(text) !== meetingKey(laid)) keepHeads.push(meetingKey(text));
+      }
       const list = bag.get(ref.slot) ?? [];
       list.push({ ref: { ...ref, at: `${plan.name}!${ref.at}` }, text });
       bag.set(ref.slot, list);
@@ -478,7 +493,7 @@ export function writeNotes(
   all2.sort((a2, b2) => b2.start - a2.start || (b2.end - b2.start) - (a2.end - a2.start));
   let out = xml;
   for (const e of all2) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
-  return { xml: out, changed, blank, skipped, added, removed };
+  return { xml: out, changed, blank, skipped, added, removed, keepHeads };
 }
 
 /**
