@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.166.1',
+    date: '2026-12-22',
+    title: '2단계 인증 「모두 함께 찍기」 안내를 더 쉽게',
+    highlights: [
+      '같은 QR 을 찍은 휴대폰은 모두 함께 쓸 수 있고, 「확인」을 누르면 QR 이 사라져 나중에 추가할 수 없다는 점을 분명히 적었습니다(안내 카드 · QR 창).',
+    ],
+  },
+  {
     version: '3.166.0',
     date: '2026-12-22',
     title: '👁 회사 화면으로 보기 — 대표님이 회사 담당자 화면을 직접 미리 봄',

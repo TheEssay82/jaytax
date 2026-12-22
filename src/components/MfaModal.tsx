@@ -103,9 +103,9 @@ export default function MfaModal({ onClose, sharedNote, preview: previewProp }: 
             </div>
             {sharedNote && (
               <div style={{ fontSize: 'var(--fs-1)', background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 6, padding: '8px 10px', marginTop: 8 }}>
-                ⚠️ <b>이 계정을 여러 분이 함께 쓰시면, 지금 이 QR 을 모두 함께 찍어 주세요.</b><br />
-                쓰실 분들이 각자 휴대폰 인증 앱으로 <b>같은 QR</b> 을 찍은 뒤에 숫자 6자리를 넣으세요(모든 휴대폰에 같은 숫자가 뜹니다).
-                등록을 마치면 이 QR 은 <b>다시 볼 수 없어</b>, 나중에 다른 분을 더하려면 인덕회계법인에 인증 초기화를 요청한 뒤 모두 다시 등록해야 합니다.
+                ⚠️ <b>이 계정을 여러 분이 함께 쓰시면, 쓰실 분들이 모두 함께 지금 이 QR 을 찍어 주세요.</b><br />
+                같은 QR 을 찍은 휴대폰은 모두 같은 숫자 6자리를 만듭니다. 모두 찍은 뒤 한 분이 숫자를 넣고 「확인」을 누르세요.<br />
+                「확인」을 누르면 QR 이 사라져 <b>나중에 추가할 수 없습니다.</b> 빠진 분이 있으면 인덕회계법인에 인증 초기화를 요청한 뒤 모두 다시 찍어야 합니다.
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0' }}>
