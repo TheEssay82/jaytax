@@ -34,6 +34,8 @@ interface AuthValue {
   sandbox: boolean;
   /** 프로필(역할)을 다 읽었나 — 그 전엔 role 이 기본값이라 메뉴 권한이 임시다(AppShell 주소 기록이 기다린다) */
   profileReady: boolean;
+  /** 프로필을 끝내 못 읽었다 — 첫 화면은 안내만 */
+  profileError: boolean;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
@@ -51,22 +53,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sandbox, setSandbox] = useState(false);
   /** 프로필(역할)을 다 읽었나 — 그 전의 role 은 기본값(team_member)이라 메뉴 권한 판단이 임시다 */
   const [profileReady, setProfileReady] = useState(false);
+  /** 프로필을 끝내 못 읽음 — 직원 화면을 그리지 않는다 */
+  const [profileError, setProfileError] = useState(false);
   const [loading, setLoading] = useState(true);
   const signedInRef = useRef(false);
 
+  // ⚠️ 프로필을 못 읽었을 때 기본값(team_member)으로 직원 화면을 그리면, 회사 담당자(client_user)가
+  //    직원 메뉴를 보게 된다(2026-12-22 결산지원 방 실물 확인에서 발견). 몇 번 다시 읽고, 그래도 안 되면
+  //    profileError 로 알려 첫 화면이 직원 화면 대신 안내를 띄우게 한다(App Gate).
   async function loadProfile(uid: string) {
-    try {
-      const { data } = await supabase.from('profiles').select('role, name, readonly, sandbox').eq('id', uid).maybeSingle();
-      setRole(normalizeRole(data?.role as string | undefined));
-      setProfileName((data?.name as string) || '');
-      setReadonly(!!data?.readonly);
-      setSandbox(!!(data as { sandbox?: boolean } | null)?.sandbox);
-    } catch {
-      setRole('team_member');
-      setProfileName('');
-      setReadonly(false);
-      setSandbox(false);
+    for (let i = 0; i < 3; i += 1) {
+      try {
+        const { data, error } = await supabase.from('profiles').select('role, name, readonly, sandbox').eq('id', uid).maybeSingle();
+        if (error || !data) throw error ?? new Error('profile row missing');
+        setRole(normalizeRole(data.role as string | undefined));
+        setProfileName((data.name as string) || '');
+        setReadonly(!!data.readonly);
+        setSandbox(!!(data as { sandbox?: boolean }).sandbox);
+        setProfileError(false);
+        setProfileReady(true);
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, 600 * (i + 1)));
+      }
     }
+    setRole('team_member');
+    setProfileName('');
+    setReadonly(true);
+    setSandbox(false);
+    setProfileError(true);
     setProfileReady(true);
   }
 
@@ -103,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfileName('');
         setReadonly(false);
         setProfileReady(false);
+        setProfileError(false);
       }
     });
     return () => {
@@ -157,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ session, user: session?.user ?? null, role, profileName, readonly, sandbox, profileReady, loading, signIn, signOut, changePassword }}
+      value={{ session, user: session?.user ?? null, role, profileName, readonly, sandbox, profileReady, profileError, loading, signIn, signOut, changePassword }}
     >
       {children}
     </AuthContext.Provider>

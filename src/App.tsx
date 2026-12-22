@@ -13,8 +13,10 @@ import { paKeyFromPath } from './lib/paRequest';
 
 function Gate() {
   useNumericPlusKey(); // 전역: 금액칸에서 '+' → '000'
-  const { session, loading, role } = useAuth();
-  if (loading) {
+  const { session, loading, role, profileReady, profileError, signOut } = useAuth();
+  // 계정 등급(프로필)을 다 읽기 전에는 화면을 고르지 않는다 — 기본값(기장팀원)으로 직원 화면이 잠깐이라도
+  // 그려지면 회사 담당자(넵튠이용자)가 직원 메뉴를 보게 된다.
+  if (loading || (session && !profileReady)) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>
         불러오는 중…
@@ -22,6 +24,18 @@ function Gate() {
     );
   }
   if (!session) return <Login />;
+  if (profileError) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+        <div className="card" style={{ maxWidth: 420, textAlign: 'center' }}>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>계정 정보를 읽지 못했습니다</div>
+          <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginBottom: 10 }}>잠시 뒤 새로고침해 주세요. 계속되면 담당자에게 알려 주세요.</div>
+          <button className="btn-p" onClick={() => location.reload()}>새로고침</button>{' '}
+          <button className="btn-sm" onClick={() => void signOut()}>로그아웃</button>
+        </div>
+      </div>
+    );
+  }
   // 넵튠이용자는 본 앱(메뉴)을 보지 않는다 — 자기 회사 1118 화면 · 결산지원 방만(2026-11-09 · 12-20).
   return <MfaGate>{role === 'client_user' ? <ClientUserHome /> : <AppShell />}</MfaGate>;
 }
@@ -40,8 +54,8 @@ function EssayClosed() {
 
 /** 회사 전용 1118 월결산 주소(/kifrs1118_<회사키>) — 로그인 · 2단계 인증은 본 앱과 같고, 그 화면 하나만 보인다. */
 function Ifrs18Gate({ clientKey }: { clientKey: string }) {
-  const { session, loading } = useAuth();
-  if (loading) {
+  const { session, loading, profileReady } = useAuth();
+  if (loading || (session && !profileReady)) {
     return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>;
   }
   return session ? <MfaGate><Ifrs18Page clientKey={clientKey} /></MfaGate> : <Login />;
@@ -49,8 +63,8 @@ function Ifrs18Gate({ clientKey }: { clientKey: string }) {
 
 /** 결산지원 방 회사 주소(/pa_<방키>) — 로그인 · 2단계 인증은 본 앱과 같고, 그 방 하나만 보인다. 회사 담당자는 인증 등록이 필수. */
 function PaGate({ roomKey }: { roomKey: string }) {
-  const { session, loading } = useAuth();
-  if (loading) {
+  const { session, loading, profileReady } = useAuth();
+  if (loading || (session && !profileReady)) {
     return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)' }}>불러오는 중…</div>;
   }
   return session ? <MfaGate><PaPage roomKey={roomKey} /></MfaGate> : <Login />;
