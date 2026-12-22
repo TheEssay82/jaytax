@@ -138,6 +138,7 @@ export interface SheetPlan {
   /** 미리 깔아 둔 빈 줄 — 첫 열에 적으면 ④ 가 행을 하나 짓는다. */ spares?: SpareRow[];
   /** 통째로 뺄 수 있는 표 */ wholes?: WholeTable[];
   /** 표 아래 여분 문단 칸 — 적으면 ④ 가 표 뒤에 문단을 넣는다 */ paraSpares?: ParaSpare[];
+  /** 여분 문단 칸이 없는 표 바로 아래의 빈 줄 — C열에 적은 글도 표 뒤 문단으로 넣는다 */ tails?: TableTail[];
   /** 첫 열을 지우면 없앨 행 — ④ 가 `<TR>` 을 지운다. */ drops?: DropRow[];
 }
 
@@ -210,6 +211,18 @@ export interface ParaSpare {
   /** 표 안의 아무 `<TR>` 원본 범위 — 둘러싼 `<TABLE>` 을 찾는 열쇠 */ tr: [number, number];
   /** 몇 번째 여분 문단인가 — 차례대로 넣는다 */ order: number;
   /** 이 시트에서 몇 번째 표인가 — 표를 통째로 빼면 같이 버린다 */ table: number;
+}
+
+/**
+ * **표 바로 아래 빈 줄** — 여분 문단 칸 없이 뜬 엑셀(v3.167.0 전)에서도 각주를 적을 자리.
+ *
+ * 다음 문단 앞 한 줄 띄운 자리, 시트 끝 표면 그 아래 두 줄. 자리표(A열)가 없는 줄이라 적어도 줄 자리가
+ * 밀리지 않는다. 위에서부터 이어진 칸만 읽는다(넵튠 v23 31. 영업비용 각주, 2026-12-22).
+ */
+export interface TableTail {
+  /** 이 시트에서 몇 번째 표인가 */ table: number;
+  /** 첫 줄·끝 줄(엑셀 행) */ from: number; until: number;
+  /** 표 안의 아무 `<TR>` 원본 범위 */ tr: [number, number];
 }
 
 /**
@@ -399,6 +412,7 @@ export function shiftPlan(plan: SheetPlan, by: number, name = plan.name): SheetP
     drops: plan.drops?.map((d) => ({ ...d, labelAt: sh(d.labelAt) })),
     wholes: plan.wholes?.map((w) => ({ ...w, signal: w.signal.map(sh), labels: w.labels.map(sh) })),
     paraSpares: plan.paraSpares?.map((x) => ({ ...x, at: sh(x.at) })),
+    tails: plan.tails?.map((t) => ({ ...t, from: t.from + by, until: t.until + by })),
   };
 }
 
@@ -436,6 +450,10 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
   let prevWasTable = false;
   const wholes: WholeTable[] = [];
   const paraSpares: ParaSpare[] = [];
+  const tails: TableTail[] = [];
+  /** 직전 표의 아래 빈 줄 — 다음 덩이가 어디서 시작하는지 보고 끝 줄을 정한다 */
+  let tail: Omit<TableTail, 'until'> | null = null;
+  const closeTail = (next: number) => { if (tail && next - 1 >= tail.from) tails.push({ ...tail, until: next - 1 }); tail = null; };
   /** 바로 앞이 단위 줄 표였으면 그 칸과 자리 */
   let pendingUnit: { at: string; tr: [number, number] } | null = null;
 
@@ -443,6 +461,7 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     if (b.kind === 'para') {
       pendingUnit = null;
       if (prevWasTable) r += 1;                       // 표 뒤에는 한 줄 띄운다
+      closeTail(r);
       // 자리표는 **원문 `<P>` 안의 몇 번째 문단인가**를 가리킨다. 제목이 붙어 있던 문단이면
       // 그 자리를 그대로 쓰고(되돌릴 때 제목을 앞에 도로 붙인다), 아니면 다음 문단부터다.
       const many = b.from > 0 || b.parts.length > 1 || b.lead != null;
@@ -871,6 +890,8 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     // ── 여분 문단 — 표 바로 아래(각주 자리) ──────────────────────
     const paraN = !b.isUnitMark && (opts.rules ?? 3) >= 3 ? Math.max(0, Math.floor(opts.paraSpare ?? 0)) : 0;
     const trAny = b.rowAt?.find((x) => x != null) ?? null;
+    closeTail(r - b.rows.length - spareN * modelOk.length);
+    if (!paraN && trAny && !b.isUnitMark) tail = { table: tables.length - 1, from: r, tr: trAny };
     if (paraN && trAny) {
       for (let k = 0; k < paraN; k += 1) {
         cells.push({ row: r, col: 2, text: '여분 문단', kind: 'label' });
@@ -881,7 +902,8 @@ export function layoutNote(note: NoteBlocks, name: string, opts: LayoutOptions =
     }
     prevWasTable = true;
   }
-  return { name, note: note.title, cells, merges, lastRow: Math.max(2, r - 1), tables, back, spares, drops, wholes, paraSpares };
+  closeTail(r + 2);                                   // 시트 끝 표는 아래 두 줄
+  return { name, note: note.title, cells, merges, lastRow: Math.max(2, r - 1), tables, back, spares, drops, wholes, paraSpares, tails };
 }
 
 /**

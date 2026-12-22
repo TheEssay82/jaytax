@@ -117,3 +117,36 @@ test('10 — 여분 문단 수도 엑셀에서 알아낸다', () => {
     assert.deepEqual([fit.spare, fit.paras, fit.rules, fit.rowsOk], [2, paras, 3, true], `여분 문단 ${paras}`);
   }
 });
+
+test('10 — 여분 문단 칸 없이 뜬 엑셀: 표 바로 아래 빈 줄 C열에 적어도 들어간다', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(COST)), true, 1);   // 여분 문단 0 — v3.167.0 전 엑셀
+  assert.equal(p.paraSpares!.length, 0);
+  assert.equal(p.tails!.length, 1);
+  const t = p.tails![0];
+  const { sheets, sh } = fill(p);
+  assert.equal(writeNotes(COST, [p], sheets).xml.includes('<P>(*)'), false, '비우면 넣지 않는다');
+  sh.cells.set(`C${t.from}`, { text: '(*) 지어낸 각주.' });
+  sh.cells.set(`C${t.from + 2}`, { text: '떨어진 메모는 안 읽는다' });
+  const r = writeNotes(COST, [p], sheets);
+  assert.match(r.xml, /<\/TABLE>\n<P>\(\*\) 지어낸 각주\.<\/P>/);
+  assert.doesNotMatch(r.xml, /떨어진 메모/);
+});
+
+test('10 — 문단 앞 띄운 줄만 빈 줄로 본다(다음 자리표 줄은 아니다)', () => {
+  const [p] = planNotes(pickAll(parseNoteBlocks(POLICY)), true, 0);
+  const t = p.tails!.find((x) => x.until < p.lastRow)!;
+  assert.equal(t.until, t.from, '한 줄');
+  assert.ok(!p.cells.some((c) => c.row === t.from), '빈 줄에는 아무 칸도 없다');
+});
+
+test('9 — A열 자리표까지 통째로 비운 줄은 「줄 자리 어긋남」이 아니다', () => {
+  const pk = pickAll(parseNoteBlocks(POLICY));
+  const mk = (s: { rows: number; paras: number }, rules: 1 | 2 | 3) => planNotes(pk, true, s, 'sheets', null, null, false, rules);
+  const p = mk({ rows: 0, paras: 0 }, 3)[0];
+  const { sheets, sh } = fill(p);
+  const refs = p.back!.filter((b) => b.part != null && /재분류/.test(b.orig));
+  for (const b of refs) { const row = +b.at.slice(1); for (const c of ['A', 'C']) sh.cells.delete(`${c}${row}`); }
+  const fit = fitSpare(mk, sheets, 0);
+  assert.equal(fit.rowsOk, true);
+  assert.doesNotMatch(writeNotes(POLICY, fit.plans, sheets).xml, /재분류하였습니다/);
+});

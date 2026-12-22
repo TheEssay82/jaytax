@@ -138,6 +138,17 @@ export function planFit(plans: SheetPlan[], sheets: SheetData[]): { hit: number;
   const by = new Map(sheets.map((s) => [s.name, s]));
   const norm = (f: string) => f.replace(/\s|\$/g, '').toUpperCase();
   let hit = 0, of = 0, rowMiss = 0;
+  const marks = new Map<SheetData, Set<string>>();
+  const marksOf = (sh: SheetData | undefined) => {
+    if (!sh) return new Set<string>();
+    let m = marks.get(sh);
+    if (!m) {
+      m = new Set();
+      for (const [k, v] of sh.cells) if (/^A\d+$/.test(k)) { const t = String(v.text ?? v.num ?? '').trim(); if (t) m.add(t); }
+      marks.set(sh, m);
+    }
+    return m;
+  };
   for (const p of plans) {
     const s = by.get(p.name);
     for (const c of p.cells) {
@@ -153,6 +164,12 @@ export function planFit(plans: SheetPlan[], sheets: SheetData[]): { hit: number;
       // A열 자리표, 그리고 B열 「여분 문단」 표시 — 여분 줄과 여분 문단이 같은 줄 수를 만들어도 가른다.
       const mark = (c.col === 1 && c.text && !c.link) || (c.col === 2 && c.kind === 'label' && c.text === '여분 문단');
       if (!mark) continue;
+      // 줄을 통째로 비운 것(A열 자리표까지) — 문단·표를 빼려고 사람이 지운 줄이다. 판정에서 뺀다(넵튠 v23 2.15).
+      // 그 자리표가 시트 어디에도 없을 때만 — 다른 줄에 있으면 배치가 밀린 것이다.
+      if (c.col === 1 && !String(v?.text ?? v?.num ?? '').trim() && !marksOf(s).has(c.text.trim())) {
+        const C = s?.cells.get(`C${c.row}`);
+        if (!C || (C.num == null && !String(C.text ?? '').trim())) continue;
+      }
       of++;
       if (v && String(v.text ?? v.num ?? '').trim() === c.text.trim()) hit++;
       else rowMiss++;

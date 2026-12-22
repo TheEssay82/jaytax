@@ -306,7 +306,16 @@ function rowEdits(
   }
   // ── 여분 문단 — 표 바로 뒤에 `<P>` 를 넣는다(각주 자리) ─────────────
   const paras = new Map<number, { order: number; raw: string; label: string }[]>();
-  for (const ps of plan.paraSpares ?? []) {
+  // 여분 문단 칸이 없는 표 — 바로 아래 빈 줄의 C열(위에서부터 이어진 칸)도 같은 자리로 본다.
+  const tailCells: { at: string; tr: [number, number]; order: number; table: number }[] = [];
+  for (const t of plan.tails ?? []) {
+    for (let row = t.from; row <= t.until; row += 1) {
+      const v = cells.get(`C${row}`);
+      if (!v || (v.num == null && !(v.text ?? '').trim())) break;
+      tailCells.push({ at: `C${row}`, tr: t.tr, order: 100 + row - t.from, table: t.table });
+    }
+  }
+  for (const ps of [...(plan.paraSpares ?? []), ...tailCells]) {
     if (wholeGone.has(ps.table)) continue;
     const t = clean(cells.get(ps.at)?.text ?? (cells.get(ps.at)?.num != null ? String(cells.get(ps.at)!.num) : '')).trim();
     if (!t) continue;
