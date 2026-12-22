@@ -39,6 +39,10 @@ export default function PaPage({ roomKey, bare, reloadSignal, onAuthChanged }: {
                 결산지원 방에는 공시 전 결산 자료가 오갑니다. 휴대폰 인증 앱(Google Authenticator 등)을 한 번 등록하면,
                 다음부터는 로그인할 때 앱에 뜬 숫자 6자리만 넣으면 됩니다.
               </p>
+              <p style={{ color: 'var(--ink-2)', background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 6, padding: '8px 10px' }}>
+                ⚠️ <b>이 계정을 여러 분이 함께 쓰신다면</b>, 등록 화면에 QR 코드가 떠 있는 동안 <b>쓰실 분들이 모두 함께</b> 각자 휴대폰 인증 앱으로
+                같은 QR 을 찍어 주세요. 등록을 마치면 QR 은 다시 볼 수 없어, 나중에 다른 분을 더하려면 인덕회계법인에 인증 초기화를 요청한 뒤 모두 다시 등록해야 합니다.
+              </p>
               <button className="btn-p" onClick={() => setMfa(true)}>2단계 인증 등록하기</button>
             </div>
           ) : room === undefined ? <div style={{ color: 'var(--ink-3)' }}>불러오는 중…</div>

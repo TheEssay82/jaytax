@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.165.1',
+    date: '2026-12-22',
+    title: '🔐 결산지원 방 2단계 인증 — 여러 명이 함께 쓰는 계정 안내',
+    highlights: [
+      '회사 계정을 여러 분이 함께 쓸 때, 등록 화면의 QR 이 떠 있는 동안 모두 함께 같은 QR 을 찍어야 한다는 안내를 넣었습니다(등록 뒤엔 QR 을 다시 볼 수 없음).',
+    ],
+  },
+  {
     version: '3.165.0',
     date: '2026-12-22',
     title: '🏢 회사 화면 하나로 — 대분류 1118호 · 결산지원(PA), PA 안에 별도 · 연결',
