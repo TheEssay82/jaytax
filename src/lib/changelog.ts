@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.171.2',
+    date: '2026-12-26',
+    title: '📦 결산지원 방 — 회사도 공개 판(DSD · 정산표)을 다시 내려받음',
+    highlights: [
+      'v3.171.1 되돌림: DSD 는 회사가 공시할 결과물이고, 정산표(WTB)는 감사인이 주석 기초자료를 엑셀로 요구하면 회사가 넘겨야 합니다. 「회사 공개」로 고른 판은 회사도 내려받습니다(저장소 권한 0251). 비공개 판은 여전히 회사가 못 봅니다.',
+    ],
+  },
+  {
     version: '3.171.1',
     date: '2026-12-26',
     title: '📦 결산지원 방 — 회사는 판 파일(정산표 엔진 · DSD)을 내려받지 못함',
