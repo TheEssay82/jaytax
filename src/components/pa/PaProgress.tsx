@@ -76,6 +76,11 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
   // 회사 화면 — 작업 중 구역은 한 줄 요약으로 접어 두고, 누르면 펼친다.
   const [openWip, setOpenWip] = useState<Set<string>>(new Set());
   const ns = paNoteScore(w?.notes ?? null);
+  // 주석 진행 — 작업 중 · 작성구분별 건수, 아직 아무것도 시작 전인지(2026-12-26 회사 화면 점검 4번).
+  const scopeNotes = (w?.notes ?? []).filter(paNoteInScope);
+  const nProg = scopeNotes.filter((n) => !paNoteDone(n) && /중|진행/.test(n.status)).length;
+  const parts = [...scopeNotes.reduce((m, n) => m.set(n.part || '—', (m.get(n.part || '—') ?? 0) + 1), new Map<string, number>())];
+  const notStarted = scopeNotes.length > 0 && ns.done === 0 && nProg === 0;
   const dsdByTitle = useMemo(() => paMatchTitles((w?.notes ?? []).map((n) => n.title), d?.notes ?? []), [w, d]);
   const pubW = wtbs.find((s) => s.isPublic);
   const pubD = dsds.find((s) => s.isPublic);
@@ -112,7 +117,7 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
                 sub={`${split.wip.total}줄 중 · 자료를 다 넣으면 0`} />
             )}
             {w?.notes || !d
-              ? <Card label="주석 완료" value={w?.notes ? `${ns.done} / ${ns.total}` : '—'} sub="이번 기간 대상" />
+              ? <Card label="주석 완료" value={w?.notes ? `${ns.done} / ${ns.total}` : '—'} sub={notStarted ? '아직 작성 시작 전' : `이번 기간 대상${nProg ? ` · 작성 중 ${nProg}` : ''}`} />
               : <Card label="주석 다 채움" value={`${d.notes.filter((n) => n.fill != null && n.fill >= 1).length} / ${d.notes.filter((n) => n.fill != null).length}`} sub="DSD 숫자 주석 기준" />}
             {pkgSum && <Card label="패키지 확인" value={`${pkgSum.confirmed} / ${pkgSum.total}`} sub={`받음 ${pkgSum.got}곳`} />}
             <Card label="요청자료 확인" value={reqSum ? `${reqSum.confirmed} / ${reqSum.total}` : '—'} sub="해당 없음 제외" />
@@ -205,9 +210,9 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
         <div className="card">
           <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
             <b style={{ color: 'var(--navy)' }}>주석별 진행</b>
-            {w?.notes && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)' }}>완료 {ns.done} / {ns.total}</span>}
-            {ns.byInduk.length > 0 && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>인덕 {ns.byInduk.map(([k, v]) => `${k} ${v}`).join(' · ')}</span>}
-            {ns.byClient.length > 0 && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>회사 {ns.byClient.map(([k, v]) => `${k} ${v}`).join(' · ')}</span>}
+            {w?.notes && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)' }}>완료 {ns.done}{nProg ? ` · 작성 중 ${nProg}` : ''} / {ns.total}</span>}
+            {ns.byInduk.length > 0 && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>인덕 담당 {ns.byInduk.map(([k, v]) => `${k} ${v}`).join(' · ')}</span>}
+            {ns.byClient.length > 0 && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>회사 담당 {ns.byClient.map(([k, v]) => `${k} ${v}`).join(' · ')}</span>}
             {d && <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>DSD: {d.docName} · {dsd ? when(dsd.at) : ''}</span>}
             {w?.notes && (
               <label style={{ marginLeft: 'auto', fontSize: 'var(--fs-1)' }}>
@@ -215,10 +220,18 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
               </label>
             )}
           </div>
+          {w?.notes && (
+            <div style={{ fontSize: 'var(--fs-0, 11px)', color: 'var(--ink-3)', marginTop: 2 }}>
+              {notStarted && <div style={{ color: 'var(--ink-2)', marginBottom: 2 }}>아직 주석 작성을 시작하기 전입니다 — 결산 숫자를 먼저 맞춘 뒤 주석을 씁니다. 회사 자료가 필요하면 요청자료로 요청드립니다.</div>}
+              작성구분{parts.length > 0 && <> ({parts.map(([k, v]) => `${k} ${v}`).join(' · ')})</>}: <b>PA</b> = 인덕이 작성 · <b>공동</b> = 회사 자료를 받아 함께 작성(회사 담당 칸에 적힌 분께 자료 · 확인을 부탁드립니다)
+              {parts.some(([k]) => k === '회사') && <> · <b>회사</b> = 회사가 작성</>}
+              {d && <> · <b>DSD 채움</b> = 최신 DSD 판에서 숫자 칸이 채워진 비율</>}
+            </div>
+          )}
           <div style={{ overflowX: 'auto', marginTop: 6 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr><th style={th}>No</th><th style={th}>주석 제목</th><th style={th}>작성구분</th><th style={th}>인덕 담당</th><th style={th}>회사 담당</th><th style={th}>상태</th><th style={th}>DSD 채움</th></tr>
+                <tr><th style={th}>No</th><th style={th}>주석 제목</th><th style={th}>작성구분</th><th style={th}>인덕 담당</th><th style={th}>회사 담당</th><th style={th}>상태</th>{d && <th style={th}>DSD 채움</th>}</tr>
               </thead>
               <tbody>
                 {w?.notes
@@ -230,7 +243,7 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
                         <td style={td}>{n.title}{!paNoteInScope(n) && <span style={{ color: 'var(--ink-3)' }}> (이번 기간 {n.thisPeriod || '?'})</span>}{n.remark && <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-0, 11px)' }}>{n.remark}</div>}</td>
                         <td style={td}>{n.part}</td><td style={td}>{n.induk}</td><td style={td}>{n.client}</td>
                         <td style={{ ...td, fontWeight: 700, color: paNoteDone(n) ? '#15803D' : /중|진행/.test(n.status) ? '#1D4ED8' : 'var(--ink-3)' }}>{n.status}</td>
-                        <td style={td}><DsdFill n={dn} has={!!d} /></td>
+                        {d && <td style={td}><DsdFill n={dn} has /></td>}
                       </tr>
                     );
                   })
