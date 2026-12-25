@@ -40,6 +40,8 @@ export default function NoteDsdCard(
   },
 ) {
   const [rollFs, setRollFs] = useState(true);
+  // 자본변동표 당기 묶음에서 엑셀에 없는 줄(올해 거래 없음) — 기본은 남기고 「-」, 켜면 뺀다(넵튠 13번 2026-12-26).
+  const [dropSce, setDropSce] = useState(false);
   const [force, setForce] = useState(false);
   const [say, setSay] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -135,9 +137,11 @@ export default function NoteDsdCard(
       if (deferAmounts && rolled) {
         const book = fsBookFrom(readWorkbook(xl.bytes, isFsSheet));
         if (book) {
-          const f = fillStatementCurrent(r.xml, book);
+          const f = fillStatementCurrent(r.xml, book, { dropSceRows: dropSce });
           r.xml = f.xml;
           fsTold += ` 재무제표 당기 금액 ${f.filled}줄을 엑셀 ${book.sheets.join('·')} 시트에서 넣었습니다.`
+            + (f.added.length ? ` 자본변동표 당기에 엑셀에만 있는 줄 ${f.added.length}개(${f.added.join(' · ')})를 지었습니다.` : '')
+            + (f.dropped.length ? ` 자본변동표 당기에서 엑셀에 없는 줄 ${f.dropped.length}개(${f.dropped.join(' · ')})를 뺐습니다.` : '')
             + (f.leftovers.length ? ` 다만 ${f.leftovers.map((l) => `${l.why}: ${l.text}`).join(' / ')} — 편집기에서 보십시오.` : '');
         }
       }
@@ -208,6 +212,12 @@ export default function NoteDsdCard(
           <input type="checkbox" checked={rollFs} disabled={!roll} onChange={(e) => setRollFs(e.target.checked)} />{' '}
           {borrow ? '다른 회사 틀 → 이 회사(이름·기수·연도 바꿈, 금액 비움, 전기는 회사 제시 전기 재무제표가 있으면 채움)' : half != null ? '같은 해 반기 → 기말로 바꿉니다(기수 그대로 · 6월 30일 → 12월 31일 · 당기·전반기 금액 비움, 전기말 그대로)' : '기수·연도를 올리고 재무제표 금액을 전기로 내립니다 — 엑셀에 BS·IS·CF·CE 시트가 있으면 당기 금액을 거기서 넣습니다'}
         </label>
+        {roll && rollFs && !borrow && half == null && (
+          <label style={{ display: 'block', marginTop: 4, fontSize: 'var(--fs-1)' }}>
+            <input type="checkbox" checked={dropSce} onChange={(e) => setDropSce(e.target.checked)} />{' '}
+            자본변동표 당기에서 엑셀 CE 시트에 금액이 없는 줄(없거나 모두 0)은 뺍니다(끄면 남기고 「-」)
+          </label>
+        )}
         {roll && !rollFs && <div style={{ color: 'var(--warn)', fontSize: 'var(--fs-1)', marginTop: 4 }}>꺼 두면 표지·재무제표·감사보고서 날짜가 작년 그대로 나갑니다(주석만 새 해).</div>}
       </Opt>
 

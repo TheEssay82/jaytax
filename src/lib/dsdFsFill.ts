@@ -13,7 +13,7 @@ import type { SheetData } from './xlsxRead';
 import { statementsSection, statementsUnit } from './fsParse';
 import { cleanLabel } from './dsdBorrow';
 import { numText, type NegStyle } from './dsdWrite';
-import { assignGrid, unescapeXml, type TableCell } from './dsdBlocks';
+import { assignGrid, unescapeXml, escapeXml, type TableCell } from './dsdBlocks';
 import { periodOfHead } from './noteSheet';
 
 function numAttr(attrs: string, name: string): number | null {
@@ -161,21 +161,29 @@ export function fsBookFrom(sheets: SheetData[]): FsBook | null {
   return { lines, sce, unit: unit ?? 1, sheets: used };
 }
 
+export interface FsFillOpts {
+  /** 자본변동표 당기 묶음에서 엑셀에 없는 줄을 뺀다 — 기본은 남기고 「-」(넵튠 13번, 2026-12-26) */ dropSceRows?: boolean;
+}
 export interface FsFillResult {
   xml: string;
   /** 넣은 칸 */ filled: number;
+  /** 자본변동표에 새로 지은 줄 · 뺀 줄 */ added: string[]; dropped: string[];
   /** 알릴 것 */ leftovers: { text: string; why: string }[];
 }
 
+type Cell = { tag: string; col: number; text: string; start: number; end: number; open: string };
+/** 한 줄 — 칸들 + 그 TR 의 자리(문서 기준)·원문. */
+type Line = Cell[] & { tr: { start: number; end: number; raw: string } };
+
 /** 표 하나의 줄·칸(격자 열 번호 포함). */
-function gridOf(tbl: string, base: number) {
+function gridOf(tbl: string, base: number): Line[] {
   const trs = [...tbl.matchAll(/<TR\b[\s\S]*?<\/TR>/g)];
-  const lines: { tag: string; col: number; text: string; start: number; end: number; open: string }[][] = [];
+  const lines: Line[] = [];
   const grid: TableCell[][] = [];
   const te = /<TE\b/.test(tbl);
   for (const rm of trs) {
     const at = base + rm.index!;
-    const line: (typeof lines)[number] = [];
+    const line = Object.assign([] as Cell[], { tr: { start: at, end: at + rm[0].length, raw: rm[0] } }) as Line;
     const g: TableCell[] = [];
     for (const m of rm[0].matchAll(/<(TE|TD|TH)\b([^>]*)>([\s\S]*?)<\/\1>/g)) {
       const body = m[3];
@@ -199,11 +207,12 @@ const AMOUNT = /^\(?[-△▲]?\d{1,3}(,\d{3})*(\.\d+)?\)?$/;
  * 한 해 민 재무제표(당기 열이 빈 상태)에 엑셀 재무제표 당기 금액을 넣는다.
  * **rollStatementAmounts·rollSceTables 뒤에** 부른다.
  */
-export function fillStatementCurrent(xml: string, book: FsBook): FsFillResult {
+export function fillStatementCurrent(xml: string, book: FsBook, opts: FsFillOpts = {}): FsFillResult {
   const s = xml ?? '';
   const sec = statementsSection(s);
   const leftovers: FsFillResult['leftovers'] = [];
-  if (!sec) return { xml: s, filled: 0, leftovers };
+  const added: string[] = [], dropped: string[] = [];
+  if (!sec) return { xml: s, filled: 0, added, dropped, leftovers };
   const dsdUnit = statementsUnit(s) ?? 1;
   const scale = (v: number, label: string) => (book.unit === dsdUnit || /주당/.test(norm(label)) ? v : Math.round((v * book.unit) / dsdUnit));
   const plainAll = unescapeXml(sec.text.replace(/<[^>]+>/g, '\n'));
@@ -229,7 +238,7 @@ export function fillStatementCurrent(xml: string, book: FsBook): FsFillResult {
     // ── 자본변동표 ──
     if (book.sce && !sceDone && /당기초|당기말/.test(flat) && lines.some((l) => l.some((c) => c.tag === 'TH'))) {
       sceDone = true;
-      fillSce(lines, book, fmt, scale, edits, leftovers, (n) => { filled += n; });
+      fillSce(lines, book, fmt, scale, edits, leftovers, (n) => { filled += n; }, { opts, added, dropped });
       continue;
     }
 
@@ -294,18 +303,19 @@ export function fillStatementCurrent(xml: string, book: FsBook): FsFillResult {
   edits.sort((a, b) => b.start - a.start);
   let out = s;
   for (const e of edits) out = out.slice(0, e.start) + e.raw + out.slice(e.end);
-  return { xml: out, filled, leftovers };
+  return { xml: out, filled, added, dropped, leftovers };
 }
 
 /** 자본변동표 당기 묶음 — 줄은 이름(날짜 줄은 기초·기말)으로, 열은 머리 이름으로. */
 function fillSce(
-  lines: ReturnType<typeof gridOf>, book: FsBook,
+  lines: Line[], book: FsBook,
   fmt: (v: number, like: string) => string, scale: (v: number, label: string) => number,
   edits: { start: number; end: number; raw: string }[], leftovers: FsFillResult['leftovers'], count: (n: number) => void,
+  more: { opts: FsFillOpts; added: string[]; dropped: string[] },
 ) {
   const sce = book.sce!;
   const body = lines.filter((l) => l.length && !l.some((c) => c.tag === 'TH'));
-  const label = (l: (typeof lines)[number]) => norm(l[0]?.text);
+  const label = (l: Line) => norm(l[0]?.text);
   // 당기 묶음 — 마지막 「당기초」(없으면 마지막 기초 날짜 줄) ~ 마지막 「당기말」.
   let open = -1, close = -1;
   body.forEach((l, i) => { if (/당기초/.test(label(l))) open = i; if (/당기말/.test(label(l))) close = i; });
@@ -327,7 +337,9 @@ function fillSce(
   }
 
   const usedRows = new Set<number>();
+  const dsdOf = new Map<number, number>();   // 엑셀 줄 차례 → DSD 줄(body) 차례
   const missed: string[] = [];
+  const isAmountRow = (l: Line) => l.slice(1).some((c) => map.has(c.col));
   let n = 0;
   for (let i = open; i <= close; i += 1) {
     const l = body[i];
@@ -335,14 +347,35 @@ function fillSce(
     const key = i === open ? '@open' : i === close ? '@close' : sceKey(text);
     let j = sce.rows.findIndex((r, k) => !usedRows.has(k) && r.key === key);
     if (j < 0 && !key.startsWith('@')) j = findBy(sce.rows, text, (r) => r.label, (r, k) => !usedRows.has(k) && !r.key.startsWith('@'));
-    // 「총포괄손익:」 같은 소제목 줄은 금액 줄이 아니다.
-    if (j < 0) { if (key && !key.startsWith('@') && !/[:：]\s*$/.test(text.trim())) missed.push(text.trim()); continue; }
+    if (j < 0) {
+      // 「총포괄손익:」 같은 소제목 줄은 금액 줄이 아니다 — 그대로.
+      if (!key || key.startsWith('@') || /[:：]\s*$/.test(text.trim()) || !isAmountRow(l)) continue;
+      // 엑셀에 없는 줄(올해 거래 없음) — 기본은 남기고 「-」(그 표 꼴), 고르면 줄째 뺀다.
+      if (more.opts.dropSceRows) {
+        edits.push({ start: l.tr.start, end: l.tr.end, raw: '' });
+        more.dropped.push(text.trim());
+        continue;
+      }
+      for (const c of l.slice(1)) {
+        if (!map.has(c.col)) continue;
+        const raw = fmt(0, c.text);
+        if (raw !== c.text) edits.push({ start: c.start, end: c.end, raw });
+      }
+      missed.push(text.trim());
+      continue;
+    }
     usedRows.add(j);
+    dsdOf.set(j, i);
     const row = sce.rows[j];
+    // 짝은 있어도 금액이 모두 0·빈칸이면 「올해 없는 거래」 — 고르면 뺀다(기초·기말 줄은 빼지 않는다).
+    if (more.opts.dropSceRows && !key.startsWith('@') && isAmountRow(l) && !row.vals.some((v) => v != null && v !== 0)) {
+      edits.push({ start: l.tr.start, end: l.tr.end, raw: '' });
+      more.dropped.push(text.trim());
+      continue;
+    }
     for (const c of l.slice(1)) {
       const k = map.get(c.col);
       if (k == null) continue;
-      // 전기 묶음 같은 줄의 꼴을 따른다 — 없으면 이 칸 글자.
       const v = row.vals[k] ?? 0;
       const raw = fmt(scale(v, row.label), c.text);
       if (raw === c.text) continue;
@@ -350,9 +383,40 @@ function fillSce(
     }
     n += 1;
   }
-  count(n);
-  const extra = sce.rows.filter((r, k) => !usedRows.has(k) && r.vals.some((v) => v != null && v !== 0)).map((r) => r.label);
-  if (extra.length) leftovers.push({ text: extra.join(' · '), why: `자본변동표 — 엑셀 당기 묶음에만 있는 줄 ${extra.length}개는 DSD 에 같은 줄이 없어 넣지 못했습니다(편집기에서 줄 추가)` });
-  if (missed.length) leftovers.push({ text: missed.join(' · '), why: `자본변동표 — 엑셀 당기 묶음에 없는 줄 ${missed.length}개는 빈칸으로 두었습니다(필요 없으면 편집기에서 줄 삭제)` });
-}
 
+  // 엑셀에만 있는 줄(금액이 0 이 아닌 것) — 엑셀에서 **바로 위의 맞은 줄** 다음에 짓는다. 서식은 같은 묶음의 이웃 금액 줄.
+  const cellCount = body[open].length;
+  const middle = body.slice(open + 1, close).filter((l) => isAmountRow(l) && l.length === cellCount && !l.some((c) => /ROWSPAN|COLSPAN/.test(c.open)));
+  const inserts = new Map<number, string[]>();   // TR 끝 자리 → 지을 줄들(차례대로)
+  sce.rows.forEach((r, j) => {
+    if (usedRows.has(j) || r.key.startsWith('@')) return;
+    if (!r.vals.some((v) => v != null && v !== 0)) return;
+    let p = j - 1;
+    while (p >= 0 && !dsdOf.has(p)) p -= 1;
+    const anchorIdx = p >= 0 ? dsdOf.get(p)! : open;
+    const anchor = body[anchorIdx];
+    const tpl = (anchorIdx > open && anchorIdx < close && middle.includes(anchor) ? anchor : undefined)
+      ?? middle.find((l, k) => k >= 0 && body.indexOf(l) > anchorIdx) ?? middle[middle.length - 1];
+    if (!tpl) { leftovers.push({ text: r.label, why: '자본변동표 — 본뜰 금액 줄이 없어 엑셀에만 있는 줄을 짓지 못했습니다(편집기에서 줄 추가)' }); return; }
+    const lead = /^[\s\u3000]*/.exec(unescapeXml(tpl.tr.raw.match(/<(?:TE|TD)\b[^>]*>([\s\S]*?)<\/(?:TE|TD)>/)?.[1].replace(/<[^>]+>/g, '') ?? ''))?.[0] ?? '';
+    let k = -1;
+    const tr = tpl.tr.raw.replace(/(<(TE|TD|TH)\b[^>]*>)([\s\S]*?)(<\/\2>)/g, (_m, o: string, _t: string, b: string, cl: string) => {
+      k += 1;
+      const c = tpl[k];
+      if (k === 0) return o + escapeXml(lead + r.label.trim()) + cl;
+      const at = c ? map.get(c.col) : undefined;
+      if (at == null) return o + cl;
+      return o + fmt(scale(r.vals[at] ?? 0, r.label), b.replace(/<[^>]+>/g, '')) + cl;
+    });
+    const end = anchor.tr.end;
+    inserts.set(end, [...(inserts.get(end) ?? []), tr]);
+    more.added.push(r.label.trim());
+  });
+  for (const [end, trs] of inserts) edits.push({ start: end, end, raw: trs.map((t) => '\n' + t).join('') });
+
+  count(n + more.added.length);
+  const extra = sce.rows.filter((r, k) => !usedRows.has(k) && !r.key.startsWith('@') && r.vals.some((v) => v != null && v !== 0)).map((r) => r.label.trim())
+    .filter((x) => !more.added.includes(x));
+  if (extra.length) leftovers.push({ text: extra.join(' · '), why: `자본변동표 — 엑셀 당기 묶음에만 있는 줄 ${extra.length}개를 짓지 못했습니다(편집기에서 줄 추가)` });
+  if (missed.length) leftovers.push({ text: missed.join(' · '), why: `자본변동표 — 엑셀 당기 묶음에 없는 줄 ${missed.length}개는 「-」로 두었습니다(필요 없으면 ④ 「엑셀에 없는 줄 빼기」를 켜거나 편집기에서 줄 삭제)` });
+}

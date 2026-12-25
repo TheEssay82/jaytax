@@ -294,8 +294,28 @@ test('13 — 엑셀 BS·IS·CE 시트의 당기 금액을 이름이 같은(같�
   assert.deepEqual(sce[1].slice(1), ['-', '(9)', '(9)']);
   const why = r.leftovers.map((l) => `${l.why} :: ${l.text}`).join('\n');
   assert.match(why, /재무상태표 — 엑셀에만 있는 과목 1개[\s\S]*리스부채/);
-  assert.match(why, /자본변동표 — 엑셀 당기 묶음에만 있는 줄 1개[\s\S]*자기주식 소각/);
-  assert.doesNotMatch(why, /\(추가\)|검증/);
+  assert.doesNotMatch(why, /자기주식 소각|\(추가\)|검증/);
+  // 엑셀에만 있는 줄은 엑셀 차례대로(바로 위 맞은 줄 「당기순손실」 다음) 짓고, 「(추가)」·0 뿐인 줄은 짓지 않는다
+  assert.deepEqual(r.added, ['자기주식 소각']);
+  const labels = cells(/./).filter((c) => c.length === 4).map((c) => c[0]);
+  assert.deepEqual(labels.slice(-4), ['2026.01.01(당기초)', '당기순손실', '자기주식 소각', '2026.12.31(당기말)']);
+  assert.deepEqual(cells(/^자기주식 소각/)[0], ['자기주식 소각', '-', '-', '5']);
+});
+
+test('13 — 자본변동표 당기에서 엑셀에 없는 줄은 기본 「-」, 고르면 당기 묶음에서만 뺀다', () => {
+  // 작년 당기 묶음에 「배당금」 줄 — 한 해 밀면 전기 묶음과 새 당기 묶음에 다 있다. 엑셀 CE 당기에는 없다.
+  const src = FS.replace('<TR><TD>당기순손실</TD><TD>-</TD><TD>(120)</TD><TD>(120)</TD></TR>',
+    '<TR><TD>당기순손실</TD><TD>-</TD><TD>(120)</TD><TD>(120)</TD></TR>\n<TR><TD>배당금</TD><TD>-</TD><TD>(3)</TD><TD>(3)</TD></TR>');
+  const xml = rollSceTables(rollStatementAmounts(src).xml, false).xml;
+  const book = fsBookFrom(BOOK)!;
+  const rows = (x: string) => [...x.matchAll(/<TR>([\s\S]*?)<\/TR>/g)].map((m) => [...m[1].matchAll(/<TD>([\s\S]*?)<\/TD>/g)].map((c) => c[1])).filter((c) => c[0] === '배당금');
+  assert.equal(rows(xml).length, 2);
+  const keep = fillStatementCurrent(xml, book);
+  assert.deepEqual(rows(keep.xml), [['배당금', '-', '(3)', '(3)'], ['배당금', '-', '-', '-']], '전기 묶음 그대로 · 당기는 「-」');
+  assert.match(keep.leftovers.map((l) => l.why + l.text).join('\n'), /「-」로 두었습니다[\s\S]*배당금/);
+  const drop = fillStatementCurrent(xml, book, { dropSceRows: true });
+  assert.deepEqual(drop.dropped, ['배당금']);
+  assert.deepEqual(rows(drop.xml), [['배당금', '-', '(3)', '(3)']], '전기 묶음 줄은 남는다');
 });
 
 test('13 — 재무제표 시트가 없는 엑셀이면 아무것도 하지 않는다', () => {
