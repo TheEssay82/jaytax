@@ -276,6 +276,14 @@ export function paCheckScore(groups: PaCheckGroup[] | null): { ok: number; total
   };
 }
 
+/** 기본 검증 구역 — 「항상 0 이어야 하는 것」. 나머지 구역(결산 작업 후 · 주석 백데이터 대사 등)은 자료를 다 넣어야 0 이 되는 「작업 중」 줄이다.
+ *  회사 화면에서 작업 중 줄을 오류처럼 빨갛게 보이지 않으려고 나눈다(2026-12-26). */
+export const paCheckStrict = (g: PaCheckGroup) => /항상/.test(g.title);
+export function paCheckSplit(groups: PaCheckGroup[] | null): { strict: ReturnType<typeof paCheckScore>; wip: ReturnType<typeof paCheckScore> } {
+  const gs = groups ?? [];
+  return { strict: paCheckScore(gs.filter(paCheckStrict)), wip: paCheckScore(gs.filter((g) => !paCheckStrict(g))) };
+}
+
 /** 이번 기간 대상 주석 — 「작성제외」·빈칸 아닌 것. */
 export const paNoteInScope = (n: PaNoteRow) => n.thisPeriod !== '' && !/제외/.test(n.thisPeriod);
 /** 완료로 보는 상태. */

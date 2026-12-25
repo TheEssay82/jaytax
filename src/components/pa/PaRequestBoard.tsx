@@ -70,6 +70,9 @@ export default function PaRequestBoard({ room, staff, reloadSignal = 0 }: { room
   const sum = useMemo(() => paSummary(rows ?? [], today()), [rows]);
   const shown = (rows ?? []).filter((r) => showClosed || !r.closed);
   const closedCount = (rows ?? []).filter((r) => r.closed).length;
+  // 회사가 지금 할 일 — 닫히지 않은 「요청」 · 「보완요청」. 보완요청이 먼저(2026-12-26).
+  const todo = (rows ?? []).filter((r) => !r.closed && (r.status === '요청' || r.status === '보완요청'))
+    .sort((a, b) => Number(b.status === '보완요청') - Number(a.status === '보완요청') || a.no - b.no);
 
   async function pickExcel(file: File) {
     setErr(null); setMsg(null);
@@ -133,6 +136,31 @@ export default function PaRequestBoard({ room, staff, reloadSignal = 0 }: { room
       {msg && <div style={{ color: '#15803D', fontSize: 'var(--fs-1)', marginBottom: 6 }}>{msg}</div>}
       {!canWrite && !staff && <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginBottom: 6 }}>이 방은 닫혀 있어 보기만 됩니다.</div>}
 
+      {rows && rows.length > 0 && (staff ? (
+        <div style={{ fontSize: 'var(--fs-1)', color: todo.length ? 'var(--ink-3)' : '#B45309', marginBottom: 6 }}>
+          회사 화면의 「지금 하실 일」: <b>{todo.length}</b>건{todo.length === 0 && ' — 회사에는 할 일이 없다고 보입니다. 받아야 할 자료가 있으면 요청을 넣어 주세요.'}
+        </div>
+      ) : (
+        <div style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 6, fontSize: 'var(--fs-1)',
+          background: todo.length ? '#EFF6FF' : '#F0FDF4', border: `1px solid ${todo.length ? '#BFDBFE' : '#BBF7D0'}` }}>
+          {todo.length === 0 ? (
+            <>✅ <b>지금 회사가 하실 일은 없습니다.</b> 요청드린 자료는 모두 받았습니다. 새 요청이 생기면 알림 메일로 알려 드립니다.</>
+          ) : (
+            <>
+              <b>📌 지금 회사가 하실 일 {todo.length}건</b> <span style={{ color: 'var(--ink-3)' }}>— 누르면 그 건이 열립니다</span>
+              <div style={{ display: 'grid', gap: 2, marginTop: 4 }}>
+                {todo.map((r) => (
+                  <a key={r.id} href="#" onClick={(e) => { e.preventDefault(); setOpenId(r.id); }} style={{ color: 'inherit' }}>
+                    <Badge s={r.status} /> {r.no}. {r.content.length > 60 ? `${r.content.slice(0, 60)}…` : r.content}
+                    {r.dueText && <span style={{ color: paOverdue(r, today()) ? '#DC2626' : 'var(--ink-3)' }}> · 기한 {r.dueText}</span>}
+                  </a>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      ))}
+
       {rows === null ? <div style={{ color: 'var(--ink-3)' }}>불러오는 중…</div>
         : shown.length === 0 ? <div style={{ color: 'var(--ink-3)', padding: 12 }}>{staff ? '아직 요청자료가 없습니다. 요청자료 엑셀을 올려 주세요.' : '아직 요청자료가 없습니다.'}</div>
           : (
@@ -161,7 +189,12 @@ export default function PaRequestBoard({ room, staff, reloadSignal = 0 }: { room
                           </td>
                           <td style={{ ...td, color: 'var(--ink-2)' }}>{r.reason}</td>
                           <td style={{ ...td, whiteSpace: 'nowrap', color: late ? '#DC2626' : undefined, fontWeight: late ? 700 : undefined }}>{r.dueText}{late && ' (지남)'}</td>
-                          <td style={td}><Badge s={r.status} />{r.closed && <div style={{ color: 'var(--ink-3)' }}>닫힘</div>}</td>
+                          <td style={td}>
+                            <Badge s={r.status} />{r.closed && <div style={{ color: 'var(--ink-3)' }}>닫힘</div>}
+                            {r.files.length > 0 && r.files.every((f) => f.bySide === '인덕') && (
+                              <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-0, 11px)', whiteSpace: 'nowrap' }} title="메일 등으로 받은 자료를 인덕이 이 방에 대신 올렸습니다">인덕이 대신 올림</div>
+                            )}
+                          </td>
                           <td style={{ ...td, textAlign: 'center' }}>{r.files.length || ''}</td>
                           <td style={{ ...td, textAlign: 'center' }}>{r.msgs.length || ''}</td>
                           {staff && <td style={{ ...td, color: 'var(--ink-3)', maxWidth: 200 }}>{r.memo ? `${r.memo.slice(0, 30)}${r.memo.length > 30 ? '…' : ''}` : ''}</td>}

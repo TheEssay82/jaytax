@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SheetData, CellValue } from './xlsxRead.ts';
-import { paWtbRead, paCheckScore, paNoteScore, paTitleKey } from './paWtbRead.ts';
+import { paWtbRead, paCheckScore, paCheckSplit, paNoteScore, paTitleKey } from './paWtbRead.ts';
 
 // 넵튠 정산표 엔진(v3~v9)과 같은 모양의 가짜 통합문서. 저장소가 공개라 실물 숫자 · 이름은 넣지 않는다.
 type V = string | number | CellValue | null;
@@ -63,6 +63,9 @@ test('엑셀에서 저장한 판 — Cover · 검증 · 공시목록 · BS · IS
   assert.equal(r.checks![0].rows[1].ok, false, '결과 「확인」');
   assert.equal(r.checks![1].rows[0].ok, true, '결과 칸 없으면 |값|<0.5');
   assert.deepEqual(paCheckScore(r.checks), { ok: 2, total: 3, unknown: 0, issues: [r.checks![0].rows[1]] });
+  const sp = paCheckSplit(r.checks);
+  assert.deepEqual([sp.strict.ok, sp.strict.total, sp.strict.issues.length], [1, 2, 1], '기본 검증 = 「항상 0」 구역만');
+  assert.deepEqual([sp.wip.ok, sp.wip.total], [1, 1], '나머지 구역은 작업 중 검증');
   assert.deepEqual(r.fs, { totalAssets: 100, totalLiabilities: 60, totalEquity: 40, operatingIncome: -7, netIncome: -9 }, '당기 열, 「부채와 자본총계」·감사보고서 줄과 헷갈리지 않음');
 });
 

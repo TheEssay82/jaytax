@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { paSummary } from '../../lib/paRequest';
-import { paCheckScore, paNoteScore, paNoteInScope, paNoteDone, paMatchTitles, type PaWtbResult, type PaFs } from '../../lib/paWtbRead';
+import { paCheckScore, paCheckSplit, paCheckStrict, paNoteScore, paNoteInScope, paNoteDone, paMatchTitles, type PaWtbResult, type PaFs } from '../../lib/paWtbRead';
 import type { PaDsdResult } from '../../lib/paDsdRead';
 import {
   listPaSnapshots, readPaSnapshotFile, uploadPaSnapshot, setPaSnapshotPublic, deletePaSnapshot, downloadPaSnapshot,
@@ -72,6 +72,9 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
   // 전 판 대비 — 숫자가 있는 바로 앞 판
   const prevW = wtbs.slice(1).map((s) => s.parsed as PaWtbResult).find((p) => p.fs && FS_LINES.some(([k]) => p.fs![k] != null));
   const chk = paCheckScore(w?.checks ?? null);
+  const split = paCheckSplit(w?.checks ?? null);
+  // 회사 화면 — 작업 중 구역은 한 줄 요약으로 접어 두고, 누르면 펼친다.
+  const [openWip, setOpenWip] = useState<Set<string>>(new Set());
   const ns = paNoteScore(w?.notes ?? null);
   const dsdByTitle = useMemo(() => paMatchTitles((w?.notes ?? []).map((n) => n.title), d?.notes ?? []), [w, d]);
   const pubW = wtbs.find((s) => s.isPublic);
@@ -100,7 +103,14 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Card label="기준일" value={w?.cover?.periodEnd ?? '—'} sub={w?.cover ? `${w.cover.periodKind ?? ''} · 단위 ${w.cover.unit || '—'}` : undefined} />
             <Card label="최신 판 올린 때" value={latest ? when(latest.at).slice(5) : '—'} sub={latest ? `${latest.kind === 'wtb' ? '정산표' : 'DSD'} · ${latest.byName ?? ''}` : undefined} />
-            {!w?.consolidated && <Card label="검증 OK" value={w?.checks ? `${chk.ok} / ${chk.total}` : '—'} sub={chk.unknown ? `${chk.unknown}줄은 값 없음` : chk.issues.length ? `확인 ${chk.issues.length}줄` : w?.checks ? '모두 OK' : undefined} />}
+            {!w?.consolidated && (
+              <Card label="기본 검증" value={w?.checks ? `${split.strict.ok} / ${split.strict.total}` : '—'}
+                sub={split.strict.unknown ? `${split.strict.unknown}줄은 값 없음` : split.strict.issues.length ? `확인 ${split.strict.issues.length}줄` : w?.checks ? '모두 맞음' : undefined} />
+            )}
+            {!w?.consolidated && split.wip.total > 0 && (
+              <Card label="결산 · 주석 작업 중" value={split.wip.issues.length ? `${split.wip.issues.length}줄 남음` : '다 맞음'}
+                sub={`${split.wip.total}줄 중 · 자료를 다 넣으면 0`} />
+            )}
             {w?.notes || !d
               ? <Card label="주석 완료" value={w?.notes ? `${ns.done} / ${ns.total}` : '—'} sub="이번 기간 대상" />
               : <Card label="주석 다 채움" value={`${d.notes.filter((n) => n.fill != null && n.fill >= 1).length} / ${d.notes.filter((n) => n.fill != null).length}`} sub="DSD 숫자 주석 기준" />}
@@ -139,33 +149,55 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
 
       {w?.checks && (
         <div className="card">
-          <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
             <b style={{ color: 'var(--navy)' }}>검증</b>
-            <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)' }}>OK {chk.ok} / {chk.total}{chk.unknown ? ` · 값 없음 ${chk.unknown}` : ''}{chk.issues.length ? ` · 확인 ${chk.issues.length}` : ''}</span>
-            <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setShowChecks((v) => !v)}>{showChecks ? '확인 줄만' : '전부 보기'}</button>
+            <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-2)' }}>
+              기본 검증 {split.strict.ok} / {split.strict.total}{split.strict.issues.length ? ` · 확인 ${split.strict.issues.length}` : ''}
+              {split.wip.total > 0 && ` · 작업 중 ${split.wip.issues.length}줄 남음`}{chk.unknown ? ` · 값 없음 ${chk.unknown}` : ''}
+            </span>
+            <button className="btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setShowChecks((v) => !v)}>{showChecks ? '남은 줄만' : '전부 보기'}</button>
+          </div>
+          <div style={{ fontSize: 'var(--fs-0, 11px)', color: 'var(--ink-3)', marginTop: 2 }}>
+            <b>기본 검증</b>은 숫자끼리 늘 맞아야 하는 줄입니다(「확인」이면 인덕이 살펴봅니다).
+            {split.wip.total > 0 && <> <b>작업 중</b> 줄은 결산 · 주석 자료를 아직 넣는 중이라 차이가 남아 있는 것이며, 오류가 아닙니다 — 자료를 다 넣으면 0 이 됩니다.</>}
           </div>
           {w.checks.map((g) => {
+            const strict = paCheckStrict(g);
+            const left = g.rows.filter((r) => r.ok === false).length;
             const rows = showChecks ? g.rows : g.rows.filter((r) => r.ok === false);
             if (!rows.length) return null;
+            const folded = !strict && !staff && !showChecks && !openWip.has(g.title);
             return (
               <div key={g.title} style={{ marginTop: 6 }}>
-                <div style={{ fontWeight: 700, fontSize: 'var(--fs-1)' }}>{g.title}</div>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                  <tbody>
-                    {rows.map((r, i) => (
-                      <tr key={`${r.no}-${i}`}>
-                        <td style={{ ...td, width: 40 }}>{r.no}</td><td style={td}>{r.item}</td>
-                        <td style={{ ...num, width: 140 }}>{won(r.value)}</td>
-                        <td style={{ ...td, width: 60, fontWeight: 700, color: r.ok === true ? '#15803D' : r.ok === false ? '#DC2626' : 'var(--ink-3)' }}>{r.ok === true ? 'OK' : r.ok === false ? '확인' : '값 없음'}</td>
-                        <td style={{ ...td, color: 'var(--ink-3)' }}>{r.note}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div style={{ fontWeight: 700, fontSize: 'var(--fs-1)', display: 'flex', gap: 8, alignItems: 'baseline' }}>
+                  {g.title}
+                  {!strict && <span style={{ fontWeight: 400, color: '#B45309' }}>작업 중 {left}줄 / {g.rows.length}</span>}
+                  {!strict && !staff && !showChecks && (
+                    <button className="btn-sm" onClick={() => setOpenWip((m) => { const n = new Set(m); if (n.has(g.title)) n.delete(g.title); else n.add(g.title); return n; })}>
+                      {folded ? '펼치기' : '접기'}
+                    </button>
+                  )}
+                </div>
+                {!folded && (
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <tbody>
+                      {rows.map((r, i) => (
+                        <tr key={`${r.no}-${i}`}>
+                          <td style={{ ...td, width: 40 }}>{r.no}</td><td style={td}>{r.item}</td>
+                          <td style={{ ...num, width: 140 }}>{won(r.value)}</td>
+                          <td style={{ ...td, width: 60, fontWeight: 700, whiteSpace: 'nowrap', color: r.ok === true ? '#15803D' : r.ok === false ? (strict ? '#DC2626' : '#B45309') : 'var(--ink-3)' }}>
+                            {r.ok === true ? 'OK' : r.ok === false ? (strict ? '확인' : '작업 중') : '값 없음'}
+                          </td>
+                          <td style={{ ...td, color: 'var(--ink-3)' }}>{r.note}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
             );
           })}
-          {!showChecks && chk.issues.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginTop: 4 }}>{chk.unknown ? '계산값이 없어 판정하지 못했습니다.' : '「확인」인 줄이 없습니다.'}</div>}
+          {!showChecks && chk.issues.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 'var(--fs-1)', marginTop: 4 }}>{chk.unknown ? '계산값이 없어 판정하지 못했습니다.' : '남은 줄이 없습니다.'}</div>}
         </div>
       )}
 
@@ -279,9 +311,9 @@ function History({ snaps, staff, canWrite, busy, run, roomKey }: { snaps: PaSnap
   }
   const summary = (s: { kind: PaSnapKind; parsed: unknown }) => {
     if (s.kind === 'wtb') {
-      const w = s.parsed as PaWtbResult; const c = paCheckScore(w.checks);
+      const w = s.parsed as PaWtbResult; const c = paCheckSplit(w.checks);
       if (w.consolidated) return `연결 정산표 · ${w.cover?.periodEnd ?? ''} · 자산 ${won(w.fs?.totalAssets)}${w.uncached ? ' · ⚠ 계산값 없음' : ''}`;
-      return `공시목록 ${w.notes?.length ?? '—'}줄 · 검증 ${w.checks ? `${c.ok}/${c.total}` : '—'}${w.uncached ? ' · ⚠ 계산값 없음' : ''}`;
+      return `공시목록 ${w.notes?.length ?? '—'}줄 · 기본 검증 ${w.checks ? `${c.strict.ok}/${c.strict.total}${c.wip.total ? ` · 작업 중 ${c.wip.issues.length}줄` : ''}` : '—'}${w.uncached ? ' · ⚠ 계산값 없음' : ''}`;
     }
     const d = s.parsed as PaDsdResult;
     return `${d.docName || 'DSD'} · 주석 ${d.notes.length}개`;
