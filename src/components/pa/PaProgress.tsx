@@ -7,7 +7,7 @@ import { paSummary } from '../../lib/paRequest';
 import { paCheckScore, paCheckSplit, paCheckStrict, paNoteScore, paNoteInScope, paNoteDone, paMatchTitles, type PaWtbResult, type PaFs } from '../../lib/paWtbRead';
 import type { PaDsdResult } from '../../lib/paDsdRead';
 import {
-  listPaSnapshots, readPaSnapshotFile, uploadPaSnapshot, setPaSnapshotPublic, deletePaSnapshot, downloadPaSnapshot,
+  listPaSnapshots, readPaSnapshotFile, uploadPaSnapshot, setPaSnapshotPublic, setPaSnapshotAsOf, deletePaSnapshot, downloadPaSnapshot,
   listPaNotices, addPaNotice, deletePaNotice, listPaRequests,
   type PaSnapshot, type PaSnapKind, type PaNotice, type PaRoom,
 } from '../../lib/paApi';
@@ -106,7 +106,10 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
           <div style={{ color: 'var(--ink-3)', padding: 8 }}>{staff ? '아직 올린 판이 없습니다. 아래 「판 올리기」에서 정산표(xlsx)나 DSD 를 올려 주세요.' : '아직 공개된 진행 현황이 없습니다.'}</div>
         ) : (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Card label="기준일" value={w?.cover?.periodEnd ?? '—'} sub={w?.cover ? `${w.cover.periodKind ?? ''} · 단위 ${w.cover.unit || '—'}` : undefined} />
+            <Card label="결산 기준일" value={w?.cover?.periodEnd ?? '—'}
+              sub={w?.dataAsOf ? <b style={{ color: 'var(--ink-2)' }}>자료: {w.dataAsOf}</b>
+                : staff && w ? <span style={{ color: '#B45309' }}>자료 기준 미입력 — 판 이력에서 적기</span>
+                  : w?.cover ? `${w.cover.periodKind ?? ''} · 단위 ${w.cover.unit || '—'}` : undefined} />
             <Card label="최신 판 올린 때" value={latest ? when(latest.at).slice(5) : '—'} sub={latest ? `${latest.kind === 'wtb' ? '정산표' : 'DSD'} · ${latest.byName ?? ''}` : undefined} />
             {!w?.consolidated && (
               <Card label="기본 검증" value={w?.checks ? `${split.strict.ok} / ${split.strict.total}` : '—'}
@@ -133,7 +136,7 @@ export default function PaProgress({ room, staff, reloadSignal = 0 }: { room: Pa
 
       {w?.fs && (
         <div className="card">
-          <b style={{ color: 'var(--navy)' }}>주요 숫자</b> <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>당기 · 단위 {w.cover?.unit || '원'}{prevW ? ' · 전 판 대비' : ''}</span>
+          <b style={{ color: 'var(--navy)' }}>주요 숫자</b> <span style={{ fontSize: 'var(--fs-1)', color: 'var(--ink-3)' }}>당기 · 단위 {w.cover?.unit || '원'}{w.dataAsOf ? ` · 자료: ${w.dataAsOf}` : ''}{prevW ? ' · 전 판 대비' : ''}</span>
           <table style={{ borderCollapse: 'collapse', marginTop: 6 }}>
             <thead><tr><th style={th}>과목</th><th style={th}>최신 판</th>{prevW && <th style={th}>전 판</th>}{prevW && <th style={th}>변동</th>}</tr></thead>
             <tbody>
@@ -312,6 +315,8 @@ function History({ snaps, staff, canWrite, busy, run, roomKey }: { snaps: PaSnap
   const [pick, setPick] = useState<{ file: File; kind: PaSnapKind; parsed: Awaited<ReturnType<typeof readPaSnapshotFile>> } | null>(null);
   const [memo, setMemo] = useState('');
   const [pub, setPub] = useState(false);
+  const [asOf, setAsOf] = useState('');
+  const [editAsOf, setEditAsOf] = useState<{ id: string; text: string } | null>(null);
   const [readErr, setReadErr] = useState<string | null>(null);
   const ref = useRef<HTMLInputElement>(null);
 
@@ -319,7 +324,7 @@ function History({ snaps, staff, canWrite, busy, run, roomKey }: { snaps: PaSnap
     setReadErr(null); setPick(null);
     const kind: PaSnapKind | null = /\.xlsx$/i.test(file.name) ? 'wtb' : /\.dsd$/i.test(file.name) ? 'dsd' : null;
     if (!kind) { setReadErr('정산표(.xlsx)나 DSD(.dsd)만 올립니다.'); return; }
-    try { setPick({ file, kind, parsed: await readPaSnapshotFile(kind, file) }); }
+    try { const parsed = await readPaSnapshotFile(kind, file); setPick({ file, kind, parsed }); setAsOf(kind === 'wtb' ? (parsed as PaWtbResult).dataAsOf ?? '' : ''); }
     catch (e) { setReadErr(e instanceof Error ? e.message : String(e)); }
   }
   const summary = (s: { kind: PaSnapKind; parsed: unknown }) => {
@@ -348,10 +353,15 @@ function History({ snaps, staff, canWrite, busy, run, roomKey }: { snaps: PaSnap
             <div style={{ marginTop: 6, fontSize: 'var(--fs-1)', display: 'grid', gap: 4 }}>
               <div><b>{pick.file.name}</b> — {summary(pick)}</div>
               {pick.kind === 'wtb' && (pick.parsed as PaWtbResult).uncached && <div style={{ color: '#B45309' }}>⚠ 계산값이 비어 있습니다 — 엑셀에서 한 번 열어 저장한 뒤 올리면 숫자 · 검증이 보입니다. 이대로 올려도 주석 목록은 보입니다.</div>}
+              {pick.kind === 'wtb' && (
+                <label>자료 기준 <input value={asOf} onChange={(e) => setAsOf(e.target.value)} placeholder="예: 11월 말 시산표 반영" style={{ width: 260 }} />
+                  <span style={{ color: 'var(--ink-3)' }}> — 숫자가 몇 월 자료까지인지. 회사 화면 「결산 기준일」 카드에 보입니다.</span></label>
+              )}
               <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="한 줄 메모(선택)" />
               <label><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> 회사 공개 — 회사 담당자도 이 판을 보고 파일을 내려받습니다(감사인 제출용 DSD · 주석 기초자료 엑셀)</label>
               <div>
-                <button className="btn-p" disabled={busy} onClick={() => void run(async () => { await uploadPaSnapshot(roomKey, pick.kind, pick.file, pick.parsed, memo, pub); setPick(null); setMemo(''); setPub(false); }, '판을 올렸습니다.')}>올리기</button>{' '}
+                <button className="btn-p" disabled={busy} onClick={() => void run(async () => { const parsed = pick.kind === 'wtb' && asOf.trim() ? { ...(pick.parsed as PaWtbResult), dataAsOf: asOf.trim() } : pick.parsed;
+                  await uploadPaSnapshot(roomKey, pick.kind, pick.file, parsed, memo, pub); setPick(null); setMemo(''); setPub(false); setAsOf(''); }, '판을 올렸습니다.')}>올리기</button>{' '}
                 <button className="btn-sm" onClick={() => setPick(null)}>취소</button>
               </div>
             </div>
@@ -368,7 +378,21 @@ function History({ snaps, staff, canWrite, busy, run, roomKey }: { snaps: PaSnap
                 <td style={{ ...td, whiteSpace: 'nowrap' }}>{when(s.at)}<div style={{ color: 'var(--ink-3)' }}>{s.byName ?? ''}</div></td>
                 <td style={td}>{s.kind === 'wtb' ? '정산표' : 'DSD'}</td>
                 <td style={td}><a href="#" onClick={(e) => { e.preventDefault(); void run(() => downloadPaSnapshot(s)); }}>{s.name}</a></td>
-                <td style={{ ...td, color: 'var(--ink-2)' }}>{summary(s)}</td>
+                <td style={{ ...td, color: 'var(--ink-2)' }}>
+                  {summary(s)}
+                  {s.kind === 'wtb' && (editAsOf?.id === s.id ? (
+                    <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
+                      <input autoFocus value={editAsOf.text} onChange={(e) => setEditAsOf({ id: s.id, text: e.target.value })} placeholder="예: 11월 말 시산표 반영" style={{ width: 200 }} />
+                      <button className="btn-p" disabled={busy} onClick={() => void run(async () => { await setPaSnapshotAsOf(s, editAsOf.text); setEditAsOf(null); }, '자료 기준을 적었습니다.')}>저장</button>
+                      <button className="btn-sm" onClick={() => setEditAsOf(null)}>취소</button>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 'var(--fs-0, 11px)' }}>
+                      {(s.parsed as PaWtbResult).dataAsOf ? <>자료: {(s.parsed as PaWtbResult).dataAsOf}</> : canWrite && <span style={{ color: '#B45309' }}>자료 기준 없음</span>}
+                      {canWrite && <button className="btn-sm" style={{ marginLeft: 6 }} onClick={() => setEditAsOf({ id: s.id, text: (s.parsed as PaWtbResult).dataAsOf ?? '' })}>{(s.parsed as PaWtbResult).dataAsOf ? '고치기' : '적기'}</button>}
+                    </div>
+                  ))}
+                </td>
                 <td style={td}>{s.memo}</td>
                 {staff && (
                   <td style={td}>

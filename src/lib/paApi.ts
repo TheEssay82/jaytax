@@ -332,6 +332,16 @@ export async function setPaSnapshotPublic(id: string, isPublic: boolean): Promis
   if (error) throw error;
 }
 
+/** 판의 「자료 기준」(몇 월 자료까지) 적기 · 고치기 — 인덕만. 읽은 결과(parsed)에 함께 둔다. */
+export async function setPaSnapshotAsOf(s: PaSnapshot, text: string): Promise<void> {
+  const t = text.trim();
+  const parsed = { ...(s.parsed as object) } as Record<string, unknown>;
+  if (t) parsed.dataAsOf = t; else delete parsed.dataAsOf;
+  const { data, error } = await supabase.from('pa_snapshot').update({ parsed }).eq('id', s.id).select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error('저장하지 못했습니다 — 이 판을 고칠 권한이 없습니다.');
+}
+
 /** 잘못 올린 판 — 인덕만 지운다. */
 export async function deletePaSnapshot(s: PaSnapshot): Promise<void> {
   const { error } = await supabase.from('pa_snapshot').delete().eq('id', s.id);

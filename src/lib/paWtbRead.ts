@@ -34,6 +34,8 @@ export interface PaWtbResult {
   unread: string[];
   /** 연결 정산표(BS 제목 「연결 재무상태표」) — 검증 · 공시목록이 원래 없다. */
   consolidated?: boolean;
+  /** 자료 기준 — 「11월 말 시산표 반영」처럼 숫자가 몇 월 자료까지인지. Cover 의 「자료기준」 칸에서 읽거나, 인덕이 판을 올릴 때 · 나중에 적는다. */
+  dataAsOf?: string;
 }
 
 const squash = (s: string) => s.replace(/\s+/g, '');
@@ -80,6 +82,17 @@ function findHead(g: Grid, want: Record<string, RegExp>, need: string[]): { row:
     if (need.every((k) => col[k] != null)) return { row: r, col };
   }
   return null;
+}
+
+/** Cover 에서 이름표 오른쪽 첫 글자 칸 — 없으면 ''. */
+function readCoverText(s: SheetData, label: RegExp): string {
+  const g = grid(s);
+  for (const r of rowsOf(g)) {
+    const cells = [...g.get(r)!.entries()].sort((a, b) => a[0] - b[0]);
+    const i = cells.findIndex(([, v]) => label.test(squash(txt(v))));
+    if (i >= 0) return txt(cells.slice(i + 1).find(([, v]) => v.text != null || v.num != null)?.[1]);
+  }
+  return '';
 }
 
 function readCover(s: SheetData): PaWtbCover | null {
@@ -236,6 +249,7 @@ export function paWtbRead(sheets: SheetData[]): PaWtbResult {
 
   const coverS = by('Cover');
   let cover = coverS ? readCover(coverS) : null;
+  const dataAsOf = coverS ? readCoverText(coverS, /^(자료기준|반영기준|자료기준월|자료기준일|시산표기준)$/) : '';
 
   const checkS = by('검증');
   const checks = checkS ? readChecks(checkS, miss) : null;
@@ -260,7 +274,7 @@ export function paWtbRead(sheets: SheetData[]): PaWtbResult {
     ...(i && ('owners' in i || 'nci' in i) ? { ownersNetIncome: i.owners ?? null, nciNetIncome: i.nci ?? null } : {}),
   } : null;
 
-  return { cover, checks, notes, fs, uncached: miss.hit, unread, consolidated };
+  return { cover, checks, notes, fs, uncached: miss.hit, unread, consolidated, ...(dataAsOf ? { dataAsOf } : {}) };
 }
 
 // ── 화면에 쓰는 셈 ─────────────────────────────────────────────────────────

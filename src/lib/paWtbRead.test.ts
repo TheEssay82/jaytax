@@ -147,3 +147,12 @@ test('연결 정산표 — Cover · 검증 · 공시목록 없이 BS 머리 · �
   assert.deepEqual(r.cover, { company: '주식회사 가나와 그 종속기업', periodEnd: '2026-06-30', periodKind: '반기', unit: '원' });
   assert.deepEqual(r.fs, { totalAssets: 100, totalLiabilities: 30, totalEquity: 70, operatingIncome: 5, netIncome: -6, ownersNetIncome: 2, nciNetIncome: -8 });
 });
+
+test('자료 기준 — Cover 의 「자료 기준」 칸이 있으면 읽고, 없으면 비움', () => {
+  assert.equal(paWtbRead(book(true)).dataAsOf, undefined, '칸이 없으면 키도 없음');
+  const cover2 = sheet('Cover', {
+    4: [null, '회사명', '주식회사 가나'], 5: [null, '당기말', 46387], 6: [null, '자료 기준', '11월 말 시산표 반영'], 9: [null, '기간구분', '온기'],
+  });
+  const r = paWtbRead([cover2, checks(true), notes, bs(true), is(true)]);
+  assert.equal(r.dataAsOf, '11월 말 시산표 반영');
+});
