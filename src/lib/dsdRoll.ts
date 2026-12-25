@@ -500,7 +500,8 @@ export function fixMeetingDates(
   out = out.replace(/((?:19|20)\d{2})(\s*년\s*)(\d{1,2})(\s*월\s*)(\d{1,2})(\s*일\s*(?:자|에\s*개최(?:될|예정인)\s*)?\s*의?\s*(?:정기\s*)?(?:주주|사원|조합원)?\s*총회)/g,
     (all, y: string, a: string, mm: string, b: string, dd: string, rest: string) => {
       const yy = after(Number(mm), Number(dd));
-      if (Number(y) >= yy) return all;
+      // **작년 총회 날짜만**(한 해 모자란 것) — 「2016년 10월 25일 주주총회를 거쳐 합병」 같은 옛 일은 그대로(넵튠 주석 1, 2026-12-26).
+      if (Number(y) !== yy - 1) return all;
       fixed += 1;
       return `${yy}${a}${mm}${b}${dd}${rest}`;
     });

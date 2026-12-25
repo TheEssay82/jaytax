@@ -221,3 +221,89 @@ test('12 — 「&cr;」 글자로 적어도 줄바꿈, 안 적은 칸은 적은 
   const { out } = deficit((sh, h) => { sh.set(h[0], { text: '당   기&cr;(처리예정일: 2027년 3월 25일)' }); });
   assert.match(out, /<TH><P>당   기&amp;cr;\(처리예정일: 2027년 3월 25일\)<\/P><\/TH><TH><P>전   기&amp;cr;\(처리확정일: 2026년 3월 26일\)<\/P><\/TH>/);
 });
+
+// ── 13. 재무제표 본문 당기 금액을 엑셀 재무제표 시트에서 · 옛 주주총회 날짜는 그대로 ──
+import { fillStatementCurrent, fsBookFrom } from './dsdFsFill.ts';
+import { rollStatementAmounts, rollSceTables } from './dsdRoll.ts';
+import type { SheetData } from './xlsxRead.ts';
+
+const FS = `<DOCUMENT><DOCUMENT-INFO><PERIOD AUNIT="PERIODFROM" AUNITVALUE="20250101"/><PERIOD AUNIT="PERIODTO" AUNITVALUE="20251231"/></DOCUMENT-INFO><BODY>
+<SECTION-1><TITLE>재 무 제 표</TITLE>
+<TABLE><TBODY><TR><TD>가나 주식회사</TD><TD>(단위: 원)</TD></TR></TBODY></TABLE>
+<TABLE><THEAD><TR><TH>과   목</TH><TH>주석</TH><TH>제2(당)기말</TH><TH>제1(전)기말</TH></TR></THEAD><TBODY>
+<TR><TD>현금및현금성자산</TD><TD>4</TD><TD>1,000</TD><TD>800</TD></TR>
+<TR><TD>매출채권</TD><TD></TD><TD>500</TD><TD></TD></TR>
+<TR><TD>자산총계</TD><TD></TD><TD>1,500</TD><TD>800</TD></TR>
+<TR><TD>미지급금</TD><TD></TD><TD>300</TD><TD>200</TD></TR>
+<TR><TD>부채총계</TD><TD></TD><TD>300</TD><TD>200</TD></TR>
+</TBODY></TABLE>
+<TABLE><THEAD><TR><TH>과   목</TH><TH>제2(당)기</TH><TH>제1(전)기</TH></TR></THEAD><TBODY>
+<TR><TD>영업수익</TD><TD>2,000</TD><TD>1,000</TD></TR>
+<TR><TD>법인세차감전순이익(손실)</TD><TD>(100)</TD><TD>50</TD></TR>
+<TR><TD>당기순손실</TD><TD>(120)</TD><TD>40</TD></TR>
+</TBODY></TABLE>
+<TABLE><THEAD><TR><TH>과     목</TH><TH>자본금</TH><TH>결손금</TH><TH>합계</TH></TR></THEAD><TBODY>
+<TR><TD>2024.01.01(전기초)</TD><TD>100</TD><TD>-</TD><TD>100</TD></TR>
+<TR><TD>당기순이익</TD><TD>-</TD><TD>40</TD><TD>40</TD></TR>
+<TR><TD>2024.12.31(전기말)</TD><TD>100</TD><TD>40</TD><TD>140</TD></TR>
+<TR><TD>2025.01.01(당기초)</TD><TD>100</TD><TD>40</TD><TD>140</TD></TR>
+<TR><TD>당기순손실</TD><TD>-</TD><TD>(120)</TD><TD>(120)</TD></TR>
+<TR><TD>2025.12.31(당기말)</TD><TD>100</TD><TD>(80)</TD><TD>20</TD></TR>
+</TBODY></TABLE>
+</SECTION-1>
+<SECTION-2><TITLE>주석</TITLE><P>당사는 2016년 10월 25일 주주총회를 거쳐 합병하였습니다. 재무제표는 2026년 3월 20일 정기주주총회에서 확정될 예정입니다.</P></SECTION-2>
+</BODY></DOCUMENT>`;
+
+const sheet = (name: string, rows: (string | number | null)[][]): SheetData => {
+  const cells = new Map<string, { num?: number; text?: string }>();
+  rows.forEach((r, i) => r.forEach((v, j) => {
+    if (v == null) return;
+    cells.set(`${colName(j + 1)}${i + 1}`, typeof v === 'number' ? { num: v } : { text: v });
+  }));
+  return { name, cells } as SheetData;
+};
+const BOOK = [
+  sheet('BS', [[null, '(단위: 원)'], ['과      목', '제3(당)기말', '제2(전)기말'],
+    ['   현금및현금성자산', 1700, 1000], ['   매출채권', 0, 500], ['자산총계', 1700, 1500], ['   미지급금', 400, 300], ['   리스부채', 90, 0], ['부채총계', 490, 300], ['검증: 차이', 0, 0]]),
+  sheet('IS', [['과   목', '제3(당)기', '제2(전)기'], ['영업수익', 3000, 2000], ['법인세비용차감전순이익(손실)', -7, -100], ['당기순이익(손실)', -9, -120]]),
+  sheet('IS_1118', [['과   목', '제3(당)기'], ['영업수익', 1]]),
+  sheet('CE', [['전기'], ['과   목', '자본금', '자본잉여금', '결손금(이익잉여금)', '합계'], ['2025.01.01(당기초)', 100, 0, 40, 140],
+    ['당기'], ['과   목', '자본금', '자본잉여금', '결손금(이익잉여금)', '합계'],
+    ['2026.01.01(당기초)', 100, 0, -80, 20], ['당기순이익(손실)', null, null, -9, -9], ['자기주식 소각', null, 5, null, 5], ['(추가)', null, null, null, 0],
+    ['2026.12.31(당기말)', 100, 5, -89, 16], ['검증: 당기말 − BS', 0, 0, 0, 0]]),
+];
+const rolled = () => rollSceTables(rollStatementAmounts(FS).xml, false).xml
+  .replace('AUNITVALUE="20250101"', 'AUNITVALUE="20260101"').replace('AUNITVALUE="20251231"', 'AUNITVALUE="20261231"');
+
+test('13 — 엑셀 BS·IS·CE 시트의 당기 금액을 이름이 같은(같은 뜻) 줄에 넣고, 전기 열은 그대로', () => {
+  const book = fsBookFrom(BOOK)!;
+  assert.deepEqual(book.sheets, ['BS', 'IS', 'CE']);   // IS_1118 같은 곁 시트는 안 읽는다
+  const r = fillStatementCurrent(rolled(), book);
+  const cells = (re: RegExp) => [...r.xml.matchAll(/<TR>([\s\S]*?)<\/TR>/g)].map((m) => [...m[1].matchAll(/<T[DH]>([\s\S]*?)<\/T[DH]>/g)].map((c) => c[1]))
+    .filter((c) => re.test(c[0]));
+  assert.deepEqual(cells(/^현금및/)[0], ['현금및현금성자산', '4', '1,700', '1,000']);
+  assert.deepEqual(cells(/^매출채권/)[0], ['매출채권', '', '', '500'], '0 은 그 표 꼴(빈칸)');
+  assert.deepEqual(cells(/^자산총계/)[0], ['자산총계', '', '1,700', '1,500']);
+  assert.deepEqual(cells(/^법인세차감전/)[0], ['법인세차감전순이익(손실)', '(7)', '(100)'], '법인세비용차감전 ↔ 법인세차감전, 음수 괄호');
+  assert.deepEqual(cells(/^당기순손실/)[0], ['당기순손실', '(9)', '(120)'], '당기순이익(손실) ↔ 당기순손실');
+  // 자본변동표 당기 묶음 — 당기순손실 줄은 같은 뜻 이름, 0 은 「-」(그 표 꼴), 엑셀에만 있는 열(자본잉여금)은 버림
+  assert.deepEqual(cells(/당기초/)[0], ['2026.01.01(당기초)', '100', '(80)', '20']);
+  assert.deepEqual(cells(/당기말/)[0], ['2026.12.31(당기말)', '100', '(89)', '16']);
+  const sce = cells(/^당기순손실/).filter((c) => c.length === 4);
+  assert.equal(sce.length, 2);
+  assert.deepEqual(sce[1].slice(1), ['-', '(9)', '(9)']);
+  const why = r.leftovers.map((l) => `${l.why} :: ${l.text}`).join('\n');
+  assert.match(why, /재무상태표 — 엑셀에만 있는 과목 1개[\s\S]*리스부채/);
+  assert.match(why, /자본변동표 — 엑셀 당기 묶음에만 있는 줄 1개[\s\S]*자기주식 소각/);
+  assert.doesNotMatch(why, /\(추가\)|검증/);
+});
+
+test('13 — 재무제표 시트가 없는 엑셀이면 아무것도 하지 않는다', () => {
+  assert.equal(fsBookFrom([sheet('N01 일반사항', [['과   목', '제3(당)기'], ['영업수익', 1]])]), null);
+});
+
+test('13 — 「…총회에서 확정될 예정」은 새 해로, 「2016년 … 주주총회를 거쳐」 같은 옛 일은 그대로', () => {
+  const x = fixMeetingDates(rolled()).xml;
+  assert.match(x, /2016년 10월 25일 주주총회를 거쳐/);
+  assert.match(x, /2027년 3월 20일 정기주주총회에서 확정될 예정/);
+});

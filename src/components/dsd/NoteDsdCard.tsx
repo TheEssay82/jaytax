@@ -25,6 +25,7 @@ import { StepHead, Opt, type LoadedDsd, type NoteFrom } from './DsdShell';
 import type { Filled } from './NoteVerifyCard';
 import { safeName, download } from './dsdUi';
 import { docFilePrefix } from '../../lib/dsdParse';
+import { fsBookFrom, fillStatementCurrent, isFsSheet } from '../../lib/dsdFsFill';
 
 export default function NoteDsdCard(
   { eng, notes, dsd, xl, setXl, from, spare, layout, book, onBook, readOnly, roll, half, borrow, keep: keepThis }:
@@ -126,9 +127,21 @@ export default function NoteDsdCard(
       // 처분·처리계산서 머리(당기 예정 · 전기 확정)와 「…총회에서 확정될 예정」 날짜를 새 해로.
       if (roll && !keepThis) {
         // 자본변동표는 주석을 다 쓴 뒤에 민다(줄이 늘어 칸 번호가 밀리므로). 반기·다른 회사 틀은 그쪽 규칙대로.
-        if (!borrow && half == null) r.xml = rollSceTables(r.xml, false).xml;
+        // 「재무제표·표지」를 끈 때는 자본변동표도 그대로 — 다른 재무제표와 해가 어긋난다(넵튠 13번, 2026-12-26).
+        if (!borrow && half == null && rollFs) r.xml = rollSceTables(r.xml, false).xml;
         r.xml = fixMeetingDates(r.xml, true, r.keepHeads).xml;
       }
+      // 재무제표 본문 당기 금액 — 엑셀에 재무제표 시트(BS·IS·CF·CE)가 있으면 그 당기 금액을 넣는다(넵튠 13번 (b)).
+      if (deferAmounts && rolled) {
+        const book = fsBookFrom(readWorkbook(xl.bytes, isFsSheet));
+        if (book) {
+          const f = fillStatementCurrent(r.xml, book);
+          r.xml = f.xml;
+          fsTold += ` 재무제표 당기 금액 ${f.filled}줄을 엑셀 ${book.sheets.join('·')} 시트에서 넣었습니다.`
+            + (f.leftovers.length ? ` 다만 ${f.leftovers.map((l) => `${l.why}: ${l.text}`).join(' / ')} — 편집기에서 보십시오.` : '');
+        }
+      }
+      if (roll && !rollFs && !keepThis) fsTold += ' ⚠ 재무제표·표지는 이월하지 않았습니다(「재무제표·표지」 체크가 꺼져 있음) — 기수·연도·금액이 작년 그대로입니다.';
       download(buildDsd(dsd.bytes, borrow ? markPlaceholders(alignUnitHeads(r.xml)) : r.xml),
         `${docFilePrefix(xml)}_${safeName(eng.entityName)}_FY${eng.fy}.DSD`, 'application/octet-stream');
       // **행을 짓거나 없앴으면 반드시 말해 준다.** 사람이 첫 열을 잘못 지워 줄이 사라지는
@@ -193,8 +206,9 @@ export default function NoteDsdCard(
       <Opt label="재무제표·표지" hint="「제 18(당) 기 2025년 12월 31일」 → 「제 19(당) 기 2026년 12월 31일」. 본문 서술 속의 연도는 건드리지 않습니다. 자본변동표는 작년 당기 묶음을 전기로 내리고 새 당기 묶음(당기초 = 전기말)을 붙입니다. 감사보고서 본문은 손대지 않고 몇 곳인지 알려 드립니다.">
         <label style={{ opacity: roll ? 1 : 0.5 }}>
           <input type="checkbox" checked={rollFs} disabled={!roll} onChange={(e) => setRollFs(e.target.checked)} />{' '}
-          {borrow ? '다른 회사 틀 → 이 회사(이름·기수·연도 바꿈, 금액 비움, 전기는 회사 제시 전기 재무제표가 있으면 채움)' : half != null ? '같은 해 반기 → 기말로 바꿉니다(기수 그대로 · 6월 30일 → 12월 31일 · 당기·전반기 금액 비움, 전기말 그대로)' : '기수·연도를 올리고 재무제표 금액을 전기로 내립니다'}
+          {borrow ? '다른 회사 틀 → 이 회사(이름·기수·연도 바꿈, 금액 비움, 전기는 회사 제시 전기 재무제표가 있으면 채움)' : half != null ? '같은 해 반기 → 기말로 바꿉니다(기수 그대로 · 6월 30일 → 12월 31일 · 당기·전반기 금액 비움, 전기말 그대로)' : '기수·연도를 올리고 재무제표 금액을 전기로 내립니다 — 엑셀에 BS·IS·CF·CE 시트가 있으면 당기 금액을 거기서 넣습니다'}
         </label>
+        {roll && !rollFs && <div style={{ color: 'var(--warn)', fontSize: 'var(--fs-1)', marginTop: 4 }}>꺼 두면 표지·재무제표·감사보고서 날짜가 작년 그대로 나갑니다(주석만 새 해).</div>}
       </Opt>
 
       {say && (
