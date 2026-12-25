@@ -7,7 +7,7 @@ import { listEntityIndex, type EntityIndexRow } from '../../lib/bizRegistryApi';
 import EntityPicker from '../advisory/EntityPicker';
 import { PA_PERIODS, PA_SCOPES, PA_KEY_RE, paSuggestKey, parseNotifyEmails, type PaPeriod, type PaScope } from '../../lib/paRequest';
 import {
-  listPaRooms, createPaRoom, updatePaRoom, listClientUsers, listPaAccess, grantPaAccess, revokePaAccess, listPaCpas,
+  listPaRooms, createPaRoom, updatePaRoom, listClientUsers, listPaAccess, grantPaAccess, revokePaAccess, listPaCpas, resetPaClientMfa, listPaMfaResets, type PaMfaReset,
   type PaRoom, type PaClientUser,
 } from '../../lib/paApi';
 import PaRoomViews from './PaRoomViews';
@@ -121,8 +121,12 @@ function RoomHead({ room, onChanged }: { room: PaRoom; onChanged: () => void }) 
   const [linked, setLinked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [resets, setResets] = useState<PaMfaReset[]>([]);
+  const [askReset, setAskReset] = useState<PaClientUser | null>(null);   // 카드 안 확인(창 띄우지 않음)
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
   const loadAccess = () => listPaAccess(room.key).then(setLinked).catch(() => setLinked([]));
-  useEffect(() => { listClientUsers().then(setUsers).catch(() => setUsers([])); void loadAccess(); }, [room.key]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const loadResets = () => listPaMfaResets(room.key).then(setResets).catch(() => setResets([]));
+  useEffect(() => { listClientUsers().then(setUsers).catch(() => setUsers([])); void loadAccess(); void loadResets(); }, [room.key]);  // eslint-disable-line react-hooks/exhaustive-deps
   const url = `${window.location.origin}/pa_${room.key}`;
 
   const act = async (f: () => Promise<void>) => {
@@ -167,6 +171,42 @@ function RoomHead({ room, onChanged }: { room: PaRoom; onChanged: () => void }) 
         })}
         <span style={{ color: 'var(--ink-3)' }}>— 연결된 계정은 2단계 인증을 거친 뒤 이 방만 봅니다.</span>
       </div>
+      {linked.length > 0 && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 700 }}>2단계 인증</span>
+          {users.filter((u) => linked.includes(u.id)).map((u) => {
+            const last = resets.find((r) => r.userId === u.id);
+            return (
+              <span key={u.id} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                {u.name || u.email}
+                {!readonly && <button className="btn-sm" disabled={busy} onClick={() => { setResetMsg(null); setAskReset(u); }}>🔐 인증 초기화</button>}
+                {last && <span style={{ color: 'var(--ink-3)' }}>(마지막 초기화 {new Date(last.at).toLocaleDateString('ko-KR')} · {last.byName ?? ''})</span>}
+              </span>
+            );
+          })}
+          <span style={{ color: 'var(--ink-3)' }}>— 계정을 쓸 사람이 늘거나 바뀌면 초기화한 뒤 모두 함께 새 QR 을 찍습니다.</span>
+        </div>
+      )}
+      {askReset && (
+        <div style={{ background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 6, padding: 8 }}>
+          <div>
+            <b>「{askReset.name || askReset.email}」 계정의 2단계 인증을 초기화할까요?</b>
+          </div>
+          <div style={{ color: 'var(--ink-2)', marginTop: 2 }}>
+            휴대폰 인증 앱 등록과 지금 로그인돼 있는 곳(휴대폰 · PC)이 모두 지워집니다. 비밀번호는 그대로입니다.
+            다음 로그인 때 이 계정을 쓰실 분들이 <b>한자리에서 함께</b> 새 QR 을 찍어야 하니, 회사에 먼저 알려 주세요. 초기화 기록(누가 · 언제)이 남습니다.
+          </div>
+          <div style={{ marginTop: 6, display: 'flex', gap: 6 }}>
+            <button className="btn-p" disabled={busy} onClick={() => void act(async () => {
+              const u = askReset; const r = await resetPaClientMfa(room.key, u.id);
+              setAskReset(null); await loadResets();
+              setResetMsg(`「${u.name || u.email}」 초기화했습니다 — 인증 앱 등록 ${r.factors}개 · 로그인 ${r.sessions}곳을 지웠습니다.`);
+            })}>초기화</button>
+            <button className="btn-sm" disabled={busy} onClick={() => setAskReset(null)}>취소</button>
+          </div>
+        </div>
+      )}
+      {resetMsg && <div style={{ color: '#15803D' }}>{resetMsg}</div>}
       <MailRow room={room} readonly={readonly} onChanged={onChanged} />
       {err && <div style={{ color: '#DC2626' }}>{err}</div>}
     </div>

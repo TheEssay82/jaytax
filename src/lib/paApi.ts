@@ -265,6 +265,21 @@ export async function listPaAccess(roomKey: string): Promise<string[]> {
   return (data ?? []).map((r: any) => r.user_id);
 }
 
+/** 회사 계정 2단계 인증 초기화 — 인증 앱 등록과 로그인 세션을 지운다(비밀번호는 그대로). 인덕 쓰기 권한만(0252). */
+export async function resetPaClientMfa(roomKey: string, userId: string): Promise<{ factors: number; sessions: number }> {
+  const { data, error } = await supabase.rpc('pa_reset_client_mfa', { p_room: roomKey, p_user: userId });
+  if (error) throw error;
+  return data as { factors: number; sessions: number };
+}
+
+export interface PaMfaReset { userId: string; byName: string | null; at: string }
+/** 이 방에서 한 초기화 기록 — 최신순. */
+export async function listPaMfaResets(roomKey: string): Promise<PaMfaReset[]> {
+  const { data, error } = await supabase.from('pa_mfa_reset_log').select('user_id, by_name, at').eq('room_key', roomKey).order('at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map((x) => ({ userId: x.user_id, byName: x.by_name, at: x.at }));
+}
+
 export async function grantPaAccess(roomKey: string, userId: string): Promise<void> {
   const { error } = await supabase.from('pa_access').insert({ room_key: roomKey, user_id: userId });
   if (error && error.code !== '23505') throw error;
