@@ -336,7 +336,7 @@ function History({ snaps, staff, canWrite, busy, run, roomKey }: { snaps: PaSnap
               <div><b>{pick.file.name}</b> — {summary(pick)}</div>
               {pick.kind === 'wtb' && (pick.parsed as PaWtbResult).uncached && <div style={{ color: '#B45309' }}>⚠ 계산값이 비어 있습니다 — 엑셀에서 한 번 열어 저장한 뒤 올리면 숫자 · 검증이 보입니다. 이대로 올려도 주석 목록은 보입니다.</div>}
               <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="한 줄 메모(선택)" />
-              <label><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> 회사 공개 — 회사 담당자도 이 판을 보고 내려받습니다</label>
+              <label><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> 회사 공개 — 회사 담당자도 이 판의 요약(숫자 · 검증 · 주석 진행)을 봅니다. 파일은 내려받지 못합니다</label>
               <div>
                 <button className="btn-p" disabled={busy} onClick={() => void run(async () => { await uploadPaSnapshot(roomKey, pick.kind, pick.file, pick.parsed, memo, pub); setPick(null); setMemo(''); setPub(false); }, '판을 올렸습니다.')}>올리기</button>{' '}
                 <button className="btn-sm" onClick={() => setPick(null)}>취소</button>
@@ -354,7 +354,9 @@ function History({ snaps, staff, canWrite, busy, run, roomKey }: { snaps: PaSnap
               <tr key={s.id}>
                 <td style={{ ...td, whiteSpace: 'nowrap' }}>{when(s.at)}<div style={{ color: 'var(--ink-3)' }}>{s.byName ?? ''}</div></td>
                 <td style={td}>{s.kind === 'wtb' ? '정산표' : 'DSD'}</td>
-                <td style={td}><a href="#" onClick={(e) => { e.preventDefault(); void run(() => downloadPaSnapshot(s)); }}>{s.name}</a></td>
+                <td style={td}>{staff
+                  ? <a href="#" onClick={(e) => { e.preventDefault(); void run(() => downloadPaSnapshot(s)); }}>{s.name}</a>
+                  : s.name /* 회사는 판 파일을 내려받지 못한다 — 화면 요약만(0250) */}</td>
                 <td style={{ ...td, color: 'var(--ink-2)' }}>{summary(s)}</td>
                 <td style={td}>{s.memo}</td>
                 {staff && (
