@@ -353,7 +353,11 @@ export function indexRowResolver(cat: Catalog): (code: string) => number | null 
     const base = code.replace(/\(.*$/, '');
     const four = base.slice(0, 4);
     // 번호 그대로 먼저 — 「2700A-2(감사계획단계)」는 조서목록에 제 줄이 있다(꼬리를 떼면 2700 줄로 갔다, 태양빛 2026-12-02).
-    for (const c of [code, base, four, `${four.slice(0, 3)}0`, `${four.slice(0, 3)}1`, `${four.slice(0, 2)}00`]) {
+    for (const c of [code, base]) { const r = indexRowOf.get(c); if (r) return r; }
+    // 꼬리만 붙은 제 줄 — 「2700A-2」로 찾을 때 조서목록의 「2700A-2(감사계획단계)」(윗번호 2700 줄로 가던 것, 라이언로켓 2026-12-26).
+    const tails = cat.index.filter((r) => r.code && r.code.replace(/\(.*$/, '') === base);
+    if (tails.length === 1) return tails[0].row;
+    for (const c of [four, `${four.slice(0, 3)}0`, `${four.slice(0, 3)}1`, `${four.slice(0, 2)}00`]) {
       const r = indexRowOf.get(c);
       if (r) return r;
     }

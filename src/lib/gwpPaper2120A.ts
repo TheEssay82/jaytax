@@ -427,11 +427,20 @@ export const PAPER_2120A: WebPaperDef<Paper2120A> = {
         for (const [c, f] of fcols) e.push({ ref: `${c}${r}`, formula: moveFormula(f.formula, r - f.row) });
       });
     }
+    // 새 줄은 처음 반영 때 위에서 썼다(끼운 빈 줄이라 이름이 없다) — 재확정 때는 이름·분류로 찾아 금액·절차를 고친다.
+    // 같은 분류에 같은 이름 새 줄이 여럿이면(국고보조금 — 기계장치·비품 차감, 라이언로켓 2026-12-26) 차례대로 짝짓는다.
+    // 전에는 마지막 줄 하나로 몰려 서로 덮어써, 재확정 때마다 금액이 엇갈렸다. 원래 줄(키로 찾은 줄)은 빼고 센다.
+    const claimed = new Set(d.rows.filter((r) => !r.added).map((r) => find(r.key)?.row).filter((x): x is number => x != null));
+    const addedSeen = new Map<string, number>();
+    const addedRow = (r: Row2120) => {
+      const k = `${normLabel(r.label)}|${normLabel(r.group ?? '')}`;
+      const i = addedSeen.get(k) ?? 0;
+      addedSeen.set(k, i + 1);
+      const cands = L.rows.filter((x) => !claimed.has(x.row) && normLabel(x.label) === normLabel(r.label) && sameGroup(x.group, r.group));
+      return (cands[i] ?? cands[cands.length - 1])?.row;
+    };
     for (const r of d.rows) {
-      // 새 줄은 처음 반영 때 위에서 썼다(끼운 빈 줄이라 이름이 없다) — 재확정 때는 이름·분류로 찾아 금액·절차를 고친다.
-      const row = r.added
-        ? L.rows.filter((x) => normLabel(x.label) === normLabel(r.label) && sameGroup(x.group, r.group)).pop()?.row
-        : find(r.key)?.row;
+      const row = r.added ? addedRow(r) : find(r.key)?.row;
       if (!row) continue;
       const ref = `${L.pc.curCol}${row}`;
       e.push(r.cur == null ? { ref, clear: true } : { ref, num: r.cur });

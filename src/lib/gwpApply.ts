@@ -50,17 +50,33 @@ export function changes(cur: CellValue | undefined, e: CellEdit): boolean {
 
 const baseOf = (name: string) => (codeOf(name) ?? '').replace(/\(.*$/, '');
 
+/** 웹 조서가 그 시트에 쓸 칸 — 모양이 달라 write 가 못 쓰면(옛 모양) 빈 집합. */
+function writesOf(items: ApplyItem[]): Map<string, (s: SheetData) => Set<string>> {
+  const m = new Map<string, (s: SheetData) => Set<string>>();
+  for (const { def, data } of items) {
+    if (!def.useTemplate || def.writeBook) continue;
+    m.set(def.sheetCode, (s) => { try { return new Set(def.write(s, data).map((e) => e.ref)); } catch { return new Set(); } });
+  }
+  return m;
+}
+
 /** 시트가 올해 양식 모양인가 — 양식 문구가 거의 다 있다. */
-export function isTemplateShape(tplData: SheetData, sheet: SheetData): boolean {
+export function isTemplateShape(tplData: SheetData, sheet: SheetData, ignore?: Set<string>): boolean {
   const c = compareSheets(tplData, sheet);
-  return c.total === 0 || c.missing.length / c.total <= MISSING_THRESHOLD;
+  // 웹 조서가 쓰는 칸(판단 근거 등)은 빼고 본다 — 양식 예시를 우리 글로 바꾼 칸 때문에 「옛 모양」으로 보여
+  // 확정할 때마다 양식으로 갈아끼우던 것(라이언로켓 2700A-1·2, 2026-12-26).
+  const miss = ignore ? c.missing.filter((r) => !ignore.has(r)) : c.missing;
+  return c.total === 0 || miss.length / c.total <= MISSING_THRESHOLD;
 }
 
 /**
  * 이 조서 코드들의 시트를 올해 양식 모양으로 맞춘다. files 를 제자리에서 고친다.
  * 회사 시트가 여럿이면(명진 2700A-1(적용지침)·2700A-1(소규모)) 양식에 가장 가까운 것을 쓰고 나머지는 숨긴다.
  */
-export function prepareTemplateSheets(files: Record<string, Uint8Array>, codes: string[], src: TemplateSource): Prepared {
+export function prepareTemplateSheets(
+  files: Record<string, Uint8Array>, codes: string[], src: TemplateSource,
+  /** 조서 코드 → 그 시트에서 웹 조서가 쓰는 칸(모양 비교에서 뺀다) */ writes?: Map<string, (s: SheetData) => Set<string>>,
+): Prepared {
   const out: Prepared = { replaced: [], added: [], hidden: [] };
   const tplBooks = new Map<string, { files: Record<string, Uint8Array>; sheets: SheetData[] }>();
   const tplBook = (file: string) => {
@@ -84,7 +100,7 @@ export function prepareTemplateSheets(files: Record<string, Uint8Array>, codes: 
     const best = scored[0]?.s;
     for (const o of scored.slice(1)) if (!o.s.hidden) { setSheetHidden(files, o.s.name, true); out.hidden.push(o.s.name); }
     // 이미 올해 양식 모양 — 갈아끼우지 않되, 가리키는 짝이 빠졌는지는 아래에서 본다(재확정 때도 #REF! 를 고치게, 주원 v4).
-    if (best && isTemplateShape(tplData, best)) { const e = sheetEntries(files).find((x) => x.name === best.name); if (e) shaped.push(e.part); continue; }
+    if (best && isTemplateShape(tplData, best, writes?.get(code)?.(best))) { const e = sheetEntries(files).find((x) => x.name === best.name); if (e) shaped.push(e.part); continue; }
     const r = best
       ? transplantSheet(files, tb.files, ts.name, { as: best.name, replace: true, hidden: false })
       : transplantSheet(files, tb.files, ts.name, { hidden: false });
@@ -151,7 +167,7 @@ export function applyWebPapers(
     .filter(({ def, data }) => !def.useTemplate && !def.borrowOf?.(data) && !pickSheet(def, before))
     .map(({ def }) => def.sheetCode);
   const prepared: Prepared = template
-    ? prepareTemplateSheets(files, [...new Set([...items.filter(({ def }) => def.useTemplate).flatMap(({ def }) => [def.sheetCode, ...(def.companions ?? [])]), ...absent])], template)
+    ? prepareTemplateSheets(files, [...new Set([...items.filter(({ def }) => def.useTemplate).flatMap(({ def }) => [def.sheetCode, ...(def.companions ?? [])]), ...absent])], template, writesOf(items))
     : { replaced: [], added: [], hidden: [] };
   // 올해 양식으로 맞춘 조서의 옛 짝(2302)은 숨긴다.
   if (template) {
@@ -221,15 +237,27 @@ export function applyWebPapers(
   for (const { def, data } of items) {
     const sheet = pickSheet(def, sheets);
     if (!sheet) { missing.push(def.code); continue; }
-    const plan = def.writeBook ? def.writeBook(sheets, data) : [{ sheet: sheet.name, edits: def.write(sheet, data) }];
-    // 양식 예시 문구가 그대로 남은 칸 — 지운다(쓰는 칸은 빼고).
+    // 양식 예시 문구가 그대로 남은 칸 — 지운다. 지운 뒤의 시트에 웹 조서 값을 쓴다: 사용자가 넣은 값이 예시와 글자가 같아도
+    // (「업무수행이사 및 핵심 업무팀원 등 감사팀을 구성하였음.」·「N/A」·「10부」) 다시 써져 남는다. 전에는 「바뀐 칸만 쓰기」 때문에
+    // 같은 값은 쓰지 않고 예시 지우기에만 걸려 사라졌다 — 확정·재확정마다 결과가 달랐다(라이언로켓 v4·v5, 2026-12-26).
+    let scrubbed: CellEdit[] = [];
+    let target = sheet;
     if (def.scrub && template && !def.writeBook) {
       const ts = findTemplateSheet(template.catalog, def.sheetCode);
       const tplData = ts ? readWorkbook(template.files[ts.file]).find((x) => x.name === ts.name) : undefined;
       if (tplData) {
-        const mine = new Set(plan[0].edits.map((e) => e.ref));
-        plan[0].edits.push(...def.scrub(sheet, tplData).filter((e) => !mine.has(e.ref)));
+        scrubbed = def.scrub(sheet, tplData);
+        if (scrubbed.length) {
+          const cells = new Map(sheet.cells);
+          for (const e of scrubbed) cells.delete(e.ref);
+          target = { ...sheet, cells };
+        }
       }
+    }
+    const plan = def.writeBook ? def.writeBook(sheets, data) : [{ sheet: sheet.name, edits: def.write(target, data) }];
+    if (scrubbed.length) {
+      const mine = new Set(plan[0].edits.map((e) => e.ref));
+      plan[0].edits.push(...scrubbed.filter((e) => !mine.has(e.ref)));
     }
     let changed = 0;
     for (const p of plan) {

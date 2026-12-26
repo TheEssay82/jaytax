@@ -46,7 +46,10 @@ export function layout2301(sheet: SheetData): Layout | null {
   const ar = asrRow(heads[0].row);
   if (ar.length < 8) return null;
   const asrCol = Object.fromEntries(ar.map((h) => [h.text.toUpperCase(), h.col])) as Record<Asr, string>;
-  const inHead = (re: RegExp) => hits.find((h) => h.row === heads[0].row && re.test(normLabel(h.text)))?.col;
+  // 경영진주장 칸(C~L)과 겹치는 머리 글자는 옛 배치의 찌꺼기 — 건너뛴다(알엑스씨 D9 「유의적위험 판단근거(*2)」가 남아
+  // 근거 칸을 D 로 잡아, 확정할 때마다 D 칸이 「V」↔근거 문장으로 뒤바뀌던 것, 2026-12-26).
+  const asrCols = new Set(Object.values(asrCol));
+  const inHead = (re: RegExp) => hits.find((h) => h.row === heads[0].row && !asrCols.has(h.col) && re.test(normLabel(h.text)))?.col;
   const sigCol = inHead(/^유의적위험\(Y\/N\)/) ?? 'B';
   const basisCol = inHead(/판단근거/) ?? 'M';
   const procCol = inHead(/위험평가/) ?? 'P';
