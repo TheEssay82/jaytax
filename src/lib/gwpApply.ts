@@ -9,7 +9,7 @@
 import { strFromU8, strToU8 } from 'fflate';
 import { readWorkbook, type CellValue, type SheetData } from './xlsxRead';
 import { setCells, type CellEdit } from './xlsxCells';
-import { sheetEntries, dropCalcChain, forceRecalc, unzip, zip, transplantSheet, setSheetHidden } from './xlsxTransplant';
+import { sheetEntries, dropCalcChain, forceRecalc, unzip, zip, transplantSheet, setSheetHidden, keepSheetViews } from './xlsxTransplant';
 import { setTabColor, highlightCells, blackenSheet, tabColorOf, tabStateOf, unscaleThousands, TAB } from './xlsxMark';
 import { findPaperSheet, pickSheet, textOf, type WebPaperDef } from './gwpWeb';
 import { findTemplateSheet, type TemplateCatalog } from './gwpTemplate';
@@ -249,6 +249,7 @@ export function applyWebPapers(
     }
     done.push({ code: def.code, sheet: plan.map((p) => p.sheet).join(' · '), changed });
   }
+  fixSheetViews(files);
   dropCalcChain(files);
   forceRecalc(files);
   return { bytes: zip(files), done, missing, prepared };
@@ -283,4 +284,17 @@ export function hideLegacySheets(bytes: Uint8Array, tplCatalog: TemplateCatalog)
   const files = unzip(bytes);
   for (const name of hide) setSheetHidden(files, name, true);
   return { bytes: zip(files), hidden: hide };
+}
+
+/** 판의 모든 시트에서 파일에 없는 창의 보기(workbookViewId)를 뺀다 — 전에 옮겨 심어 남은 것(라이언로켓 v4 2120A)도 확정 때 고쳐진다. */
+export function fixSheetViews(files: Record<string, Uint8Array>): string[] {
+  const views = Math.max(1, (strFromU8(files['xl/workbook.xml']).match(/<workbookView\b/g) ?? []).length);
+  const fixed: string[] = [];
+  for (const e of sheetEntries(files)) {
+    if (!files[e.part]) continue;
+    const xml = strFromU8(files[e.part]);
+    const out = keepSheetViews(xml, views);
+    if (out !== xml) { files[e.part] = strToU8(out); fixed.push(e.name); }
+  }
+  return fixed;
 }

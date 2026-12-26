@@ -334,11 +334,25 @@ export function transplantSheet(
     `<Relationship Id="${rId}" Type="${R_NS}/worksheet" Target="${part.replace('xl/', '')}"/></Relationships>`);
   types = types.replace('</Types>', `<Override PartName="/${part}" ContentType="${WS_TYPE}"/></Types>`);
 
-  target[part] = strToU8(sheetXml);
+  // 원본 파일의 창이 여럿이면(더그림 2120A — workbookViewId="1") 대상 파일에 없는 창의 보기가 따라와
+  // 엑셀이 「내용에 문제가 있습니다」로 고쳐 연다(라이언로켓 v4, 2026-12-26). 대상 창 수를 넘는 보기는 뺀다.
+  target[part] = strToU8(keepSheetViews(sheetXml, Math.max(1, (workbook.match(/<workbookView\b/g) ?? []).length)));
   target['xl/workbook.xml'] = strToU8(ensureRelNs(workbook));
   target['xl/_rels/workbook.xml.rels'] = strToU8(rels);
   target['[Content_Types].xml'] = strToU8(types);
   return { files: target, part, name };
+}
+
+/** 시트 보기(sheetView) 가운데 대상 파일의 창 수(views) 안의 것만 남긴다 — 하나도 안 남으면 첫 보기를 0번 창으로. */
+export function keepSheetViews(xml: string, views: number): string {
+  return xml.replace(/<sheetViews>([\s\S]*?)<\/sheetViews>/, (whole, inner: string) => {
+    const all = [...inner.matchAll(/<sheetView\b(?:[^>]*\/>|[^>]*>[\s\S]*?<\/sheetView>)/g)].map((m) => m[0]);
+    const id = (v: string) => Number(/\bworkbookViewId="(\d+)"/.exec(v)?.[1] ?? 0);
+    const keep = all.filter((v) => id(v) < views);
+    if (keep.length === all.length) return whole;
+    const out = keep.length ? keep : all.slice(0, 1).map((v) => v.replace(/\bworkbookViewId="\d+"/, 'workbookViewId="0"'));
+    return `<sheetViews>${out.join('')}</sheetViews>`;
+  });
 }
 
 /** 계산 순서 캐시를 지운다 — 시트가 바뀌면 어긋난다. 엑셀이 열 때 다시 만든다. */
