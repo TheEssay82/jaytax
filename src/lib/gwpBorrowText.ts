@@ -55,6 +55,12 @@ export function borrowText(code: string, cur: unknown, other: unknown): BorrowTe
   if (code === '2301' && cur && typeof cur === 'object' && 'risks' in cur) {
     // 일반·K-IFRS 2301 — 재무제표 수준 위험. 위험 문구가 같은 줄, 없으면 같은 차례.
     const c = cur as Paper2301G, o = other as Paper2301G;
+    // 이 회사에 줄이 하나도 없으면(새 양식 판 — 라이언로켓 2026-12-26) 채울 자리가 없다 — 그 회사 줄을 통째로 들인다.
+    if (!(c.risks ?? []).length) {
+      const risks = (o.risks ?? []).filter((r) => r.risk.trim()).map((r) => ({ ...r }));
+      for (const r of risks) filled += [r.risk, r.sig, r.kind, r.affects, r.impact, r.control, r.response, r.note].filter((v) => v && v.trim()).length;
+      return { data: { ...c, risks }, filled };
+    }
     const find = pairer(o.risks ?? [], (r) => r.risk);
     const risks = c.risks.map((r, i): FsRisk => {
       const m = (r.risk.trim() ? find(r.risk) : undefined) ?? o.risks?.[i];
