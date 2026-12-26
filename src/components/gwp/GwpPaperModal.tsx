@@ -113,6 +113,16 @@ export default function GwpPaperModal({ entry, eng, saved, papers, files, tpl, l
             // 저장 뒤에 생긴 칸(부분 sec · 분류 group)은 시트에서 채운다.
             const by = new Map((def.read(s) as Paper2120A).rows.map((r) => [r.key, r]));
             setData((cur: unknown) => { const d = (cur ?? saved.data) as Paper2120A; return { ...d, rows: d.rows.map((r) => ({ ...r, sec: r.sec ?? by.get(r.key)?.sec, group: r.group ?? by.get(r.key)?.group })) }; });
+          } else if (s && !s.hidden && saved.data && typeof saved.data === 'object' && !Array.isArray(saved.data)) {
+            // 시트가 없을 때 저장해 목록 칸만 빈 것(라이언로켓 2110 감사팀 [] — 일정 칸은 채워져 「빈 저장값」이 아님, 2026-12-26) —
+            // 빈 목록 칸만 지금 판 시트에서 채운다. 적어 둔 다른 값은 그대로.
+            const fresh = (def.readBook ? def.readBook(sheets) : def.read(s)) as Record<string, unknown>;
+            const sv = saved.data as Record<string, unknown>;
+            const fill = Object.keys(fresh).filter((k) => Array.isArray(sv[k]) && (sv[k] as unknown[]).length === 0 && Array.isArray(fresh[k]) && (fresh[k] as unknown[]).length > 0);
+            if (fill.length) {
+              setData((cur: unknown) => (cur === saved.data || cur == null ? { ...sv, ...Object.fromEntries(fill.map((k) => [k, fresh[k]])) } : cur));
+              setNote('저장할 때 엑셀 시트가 없어 비어 있던 항목을 지금 판에서 불러왔습니다 — 채우고 [확인]을 다시 누르세요.');
+            }
           }
           return;
         }
