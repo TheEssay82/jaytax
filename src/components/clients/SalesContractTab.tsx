@@ -210,8 +210,8 @@ export default function SalesContractTab() {
   const [periodTo, setPeriodTo] = useState<string>('');     // 특정기간 종료월
   const [periodMonth, setPeriodMonth] = useState<string>(''); // 특정월
   const [capToday, setCapToday] = useState<boolean>(true);  // 경과분(오늘까지 상한)
-  /** 발행요청(취소 제외)이 이미 걸린 회차 id — 알람을 자동으로 닫는 근거. */
-  const [billedKeys, setBilledKeys] = useState<Set<string>>(new Set());
+  /** 발행요청(취소 제외)이 이미 걸린 회차 id → 그 요청 — 알람을 닫고, 「청구완료」 칸을 자동으로 채워 보이는 근거. */
+  const [billedKeys, setBilledKeys] = useState<Map<string, LinkedReq>>(new Map());
 
   async function load() {
     try {
@@ -221,7 +221,15 @@ export default function SalesContractTab() {
       ]);
       setEntities(ents); setStaff(stf); setContracts(cons);
       // 이미 발행요청이 걸린 회차 — 알람에서 뺀다(취소된 것은 걸린 것으로 치지 않는다).
-      setBilledKeys(new Set(reqs.filter((r) => r.status !== '취소' && r.installmentId).map((r) => r.installmentId!)));
+      // 한 회차에 요청이 여럿이면 발행일이 있는(늦은) 쪽을 남긴다.
+      const m = new Map<string, LinkedReq>();
+      for (const r of reqs) {
+        if (r.status === '취소' || !r.installmentId) continue;
+        const date = r.issuedDate || r.issueDate || (r.requestedAt ? r.requestedAt.slice(0, 10) : '');
+        const prev = m.get(r.installmentId);
+        if (!prev || date > prev.date) m.set(r.installmentId, { status: r.status, date });
+      }
+      setBilledKeys(m);
     } catch (e) { setError(e instanceof Error ? e.message : '불러오지 못했습니다.'); }
     finally { setLoading(false); }
   }
@@ -674,7 +682,7 @@ export default function SalesContractTab() {
       </div>
 
       {showAdd && canWrite && (
-        <ContractForm entities={entities} staff={staff} contracts={contracts} onSubmit={(f) => persist(f)} onCancel={() => setShowAdd(false)} />
+        <ContractForm entities={entities} staff={staff} contracts={contracts} linkedReqs={billedKeys} onSubmit={(f) => persist(f)} onCancel={() => setShowAdd(false)} />
       )}
 
       {taxOffer && (
@@ -763,7 +771,7 @@ export default function SalesContractTab() {
               </div>
               {editId === c.id && canWrite && (
                 <div style={{ marginTop: 8 }}>
-                  <ContractForm entities={entities} staff={staff} contracts={contracts} initial={c} onSubmit={(f) => persist(f, c.id)} onCancel={() => closeEdit(c.id)} />
+                  <ContractForm entities={entities} staff={staff} contracts={contracts} linkedReqs={billedKeys} initial={c} onSubmit={(f) => persist(f, c.id)} onCancel={() => closeEdit(c.id)} />
                 </div>
               )}
             </div>
@@ -1037,8 +1045,8 @@ function ContractImportPanel({ entities, contracts, onImported }: { entities: Bi
 }
 
 // ── 등록/수정 폼 ────────────────────────────────────────────
-function ContractForm({ entities, staff, contracts, initial, onSubmit, onCancel }: {
-  entities: BizEntityFull[]; staff: StaffProfileLite[]; contracts: SalesContract[];
+function ContractForm({ entities, staff, contracts, linkedReqs, initial, onSubmit, onCancel }: {
+  entities: BizEntityFull[]; staff: StaffProfileLite[]; contracts: SalesContract[]; linkedReqs: Map<string, LinkedReq>;
   initial?: SalesContract; onSubmit: (f: FormState) => void; onCancel: () => void;
 }) {
   const start = useMemo(() => (initial ? fromContract(initial) : emptyForm()), [initial]);
@@ -1250,7 +1258,7 @@ function ContractForm({ entities, staff, contracts, initial, onSubmit, onCancel 
           {' '}한 번 하고 끝나는 일이면 <b>「한 번에 청구」</b>, 회차가 정해져 있으면 <b>「나눠서 청구」</b>가 맞습니다.
         </div>
       )}
-      {f.isInstallment && <InstallmentsEditor rows={f.installments} onChange={(r) => set('installments', r)} sum={instSum} target={amountNum} />}
+      {f.isInstallment && <InstallmentsEditor rows={f.installments} onChange={(r) => set('installments', r)} sum={instSum} target={amountNum} linkedReqs={linkedReqs} />}
 
       {/* 담당 */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px', marginTop: 8 }}>
@@ -1419,7 +1427,16 @@ function TaxonomyPicker({ team, code, onPick }: { team: Team; code: string; onPi
 }
 
 // ── 분할 회차 편집 ─────────────────────────────────────────
-function InstallmentsEditor({ rows, onChange, sum, target }: { rows: Installment[]; onChange: (r: Installment[]) => void; sum: number; target: number }) {
+/** 회차에 걸린 발행요청(취소 제외) — 상태와 날짜(발행일 > 발행예정일 > 요청일). */
+type LinkedReq = { status: string; date: string };
+/**
+ * 「청구완료」 칸은 두 길로 채워진다(2026-12-28):
+ *   ① 그 회차에 발행요청이 걸렸다(취소 제외) — **자동**. 칸은 체크된 채 잠기고 옆에 요청 상태·날짜를 보인다.
+ *      DB 의 billed_at 은 건드리지 않는다 — 요청을 취소하면 저절로 풀려야 하므로.
+ *   ② 사람이 체크했다(billed_at) — ERP 에서 직접 발행한 경우.
+ * 예전엔 ②만 봐서, 발행완료된 착수금도 빈 칸으로 보였다((주)에이치앤아비즈).
+ */
+function InstallmentsEditor({ rows, onChange, sum, target, linkedReqs }: { rows: Installment[]; onChange: (r: Installment[]) => void; sum: number; target: number; linkedReqs: Map<string, LinkedReq> }) {
   const upd = (i: number, patch: Partial<Installment>) => onChange(rows.map((r, j) => j === i ? { ...r, ...patch } : r));
   return (
     <div style={{ background: '#fbf7ee', borderRadius: 5, padding: 8, marginTop: 6 }}>
@@ -1430,9 +1447,22 @@ function InstallmentsEditor({ rows, onChange, sum, target }: { rows: Installment
           <input value={r.amount ? won(r.amount) : ''} onChange={(e) => upd(i, { amount: Number(e.target.value.replace(/\D/g, '')) })} inputMode="numeric" placeholder="금액" style={{ width: 110, textAlign: 'right' }} />
           <DateParts value={r.dueDate ?? ''} onChange={(v) => upd(i, { dueDate: v || null })} />
           <input value={r.conditionNote} onChange={(e) => upd(i, { conditionNote: e.target.value })} placeholder="조건메모(착수 시 등)" style={{ width: 150 }} />
-          <label style={{ fontSize: 'var(--fs-0)', display: 'flex', gap: 3, alignItems: 'center', color: r.billedAt ? '#2a7' : '#999' }}>
-            <input type="checkbox" checked={!!r.billedAt} onChange={(e) => upd(i, { billedAt: e.target.checked ? new Date().toISOString() : null })} /> 청구완료
-          </label>
+          {(() => {
+            const lk = r.id ? linkedReqs.get(r.id) : undefined;
+            if (lk) return (
+              <label style={{ fontSize: 'var(--fs-0)', display: 'flex', gap: 3, alignItems: 'center', color: '#2a7' }}
+                title="이 회차에 발행요청이 걸려 있어 자동으로 청구완료입니다. 요청을 취소하면 풀립니다.">
+                <input type="checkbox" checked disabled /> 청구완료
+                <span style={{ color: 'var(--ink-3)' }}>· 발행요청 {lk.status}{lk.date ? ` ${lk.date}` : ''}</span>
+              </label>
+            );
+            return (
+              <label style={{ fontSize: 'var(--fs-0)', display: 'flex', gap: 3, alignItems: 'center', color: r.billedAt ? '#2a7' : '#999' }}
+                title="ERP 에서 직접 발행한 경우 체크하세요(발행요청이 걸리면 자동으로 채워집니다).">
+                <input type="checkbox" checked={!!r.billedAt} onChange={(e) => upd(i, { billedAt: e.target.checked ? new Date().toISOString() : null })} /> 청구완료
+              </label>
+            );
+          })()}
           <button type="button" className="btn-sm btn-sm-del" onClick={() => onChange(rows.filter((_, j) => j !== i))}>×</button>
         </div>
       ))}

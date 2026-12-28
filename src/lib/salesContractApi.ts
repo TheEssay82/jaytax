@@ -467,14 +467,35 @@ export async function deleteSalesContract(id: string): Promise<void> {
 }
 
 /** 분할 회차 교체(전체 삭제 후 재삽입). */
+/**
+ * 분할 회차 저장 — **있던 회차는 id 를 그대로 두고 고친다**.
+ *
+ * 예전엔 전부 지우고 다시 넣었는데, 발행요청의 installment_id 가 ON DELETE SET NULL 이라
+ * 계약을 한 번 저장할 때마다 발행요청↔회차 연결이 끊겼다(알람 재발·「청구완료」 빈 칸, 2026-12-28).
+ * 화면에서 지운 회차만 지우고, 새 회차만 넣는다.
+ */
 export async function saveInstallments(contractId: string, rows: Installment[]): Promise<void> {
-  const del = await supabase.from('biz_contract_installment').delete().eq('contract_id', contractId);
-  if (del.error) throw new Error(del.error.message);
-  if (!rows.length) return;
-  const ins = await supabase.from('biz_contract_installment').insert(
-    rows.map((x, i) => ({ contract_id: contractId, seq: x.seq || i + 1, label: x.label, amount: x.amount, due_date: x.dueDate || null, condition_note: x.conditionNote || null, billed_at: x.billedAt || null })),
-  );
-  if (ins.error) throw new Error(ins.error.message);
+  const cur = await supabase.from('biz_contract_installment').select('id').eq('contract_id', contractId);
+  if (cur.error) throw new Error(cur.error.message);
+  const have = new Set(((cur.data as { id: string }[]) ?? []).map((r) => r.id));
+  const keep = new Set(rows.map((x) => x.id).filter((id): id is string => !!id && have.has(id)));
+  const gone = [...have].filter((id) => !keep.has(id));
+  if (gone.length) {
+    const del = await supabase.from('biz_contract_installment').delete().in('id', gone);
+    if (del.error) throw new Error(del.error.message);
+  }
+  const body = (x: Installment, i: number) => ({ contract_id: contractId, seq: i + 1, label: x.label, amount: x.amount, due_date: x.dueDate || null, condition_note: x.conditionNote || null, billed_at: x.billedAt || null });
+  for (const [i, x] of rows.entries()) {
+    if (!x.id || !keep.has(x.id)) continue;
+    const up = await supabase.from('biz_contract_installment').update(body(x, i)).eq('id', x.id).select('id');
+    if (up.error) throw new Error(up.error.message);
+    assertWrote(up.data, '회차 저장');
+  }
+  const fresh = rows.map((x, i) => [x, i] as const).filter(([x]) => !x.id || !keep.has(x.id)).map(([x, i]) => body(x, i));
+  if (fresh.length) {
+    const ins = await supabase.from('biz_contract_installment').insert(fresh);
+    if (ins.error) throw new Error(ins.error.message);
+  }
 }
 
 /** 분할 회차 청구완료(확인) 토글 — 알람 CONFIRM. billed=true면 지금 시각 기록, false면 해제. */
