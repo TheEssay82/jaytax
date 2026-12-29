@@ -3,7 +3,7 @@
 // 사용자 원칙(2026-11-04 엑셀 「기말일정검토」 대화):
 //   배정(미확정)=노랑 · 확정=녹색 · 같은 날 필드가 팀 수보다 많으면 분홍(가장 먼저 보임).
 //   날짜 머리칸도 그날 일정 색 — 하나라도 미확정이면 노랑, 모두 확정이면 녹색(오른쪽으로 넘겨도 보이게).
-//   외감·상장은 3/23 이전 현장 종료 · PEF·SPC 는 주말 · 기말 착수는 1/25 · 설 전날·다음날은 감사 곤란.
+//   외감·상장은 3/23 이전 현장 종료 · PEF·SPC 는 주말·공휴일 · 기말 착수는 1/25 · 설 전날·다음날은 감사 곤란.
 //   재고실사는 다른 사람이 나가는 것으로 보고 하루 필드 건수(겹침)에서 뺀다.
 
 export const SCHEDULE_KINDS = ['상장', '외감', '임의', 'PEF', 'SPC', '용역'] as const;
@@ -168,8 +168,9 @@ export function checkItem(it: ScheduleItem, s: ScheduleSetting): ItemCheck {
   if (last && last > limit && !isInventory(it.task)) issues.push('기한초과');
   for (const d of days) {
     const c = parse(d), wd = c.getUTCDay();
-    const weekend = wd === 0 || wd === 6;
-    if (isFund(it.kind) && !weekend) { issues.push('평일배정'); break; }
+    // 공휴일(설 연휴·대체공휴일)도 쉬는 날 — 평일로 보지 않는다(사용자 2026-12-29).
+    const off = wd === 0 || wd === 6 || !!HOLIDAYS[d];
+    if (isFund(it.kind) && !off) { issues.push('평일배정'); break; }
   }
   // 재고실사는 연말·휴일에도 나간다(평안정공 1/1) — 휴일 점검에서 뺀다.
   for (const d of isInventory(it.task) ? [] : days) {

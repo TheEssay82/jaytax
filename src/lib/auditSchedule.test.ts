@@ -27,6 +27,9 @@ test('점검 — 일수 부족 · 외감 기한초과 · PEF 평일 · 설 전�
   assert.ok(checkItem(it({ kind: '임의', days: ['2027-03-23'] }), S).ok);
   assert.ok(checkItem(it({ kind: 'PEF', days: ['2027-02-15'] }), S).issues.includes('평일배정'));
   assert.ok(checkItem(it({ kind: 'PEF', days: ['2027-02-13'] }), S).ok);
+  assert.ok(checkItem(it({ kind: 'PEF', days: ['2027-02-08'] }), S).ok);   // 설 연휴(월)
+  assert.ok(checkItem(it({ kind: 'SPC', days: ['2027-02-09'] }), S).ok);   // 대체공휴일(화)
+  assert.ok(checkItem(it({ kind: 'PEF', days: ['2027-02-10'] }), S).issues.includes('평일배정'));
   assert.ok(checkItem(it({ days: ['2027-02-05'] }), S).issues[0].includes('설 연휴 전날'));
   assert.ok(checkItem(it({ daysNeeded: 2, daysUncertain: true, days: ['2027-03-02'] }), S).ok);
 });
