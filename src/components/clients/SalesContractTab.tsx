@@ -32,6 +32,7 @@ import {
   type OccurrenceUnit, type BillingUnit, type BillingCycle, type AdvisoryType, type StaffProfileLite,
 } from '../../lib/salesContractApi';
 import DateParts from '../common/DateParts';
+import { useRefreshOnReturn } from '../../lib/useRefreshOnReturn';
 import { teamLabel } from '../../lib/teams';
 
 const won = (n: number) => n.toLocaleString('ko-KR');
@@ -234,6 +235,8 @@ export default function SalesContractTab() {
     finally { setLoading(false); }
   }
   useEffect(() => { void load(); }, []);
+  // 돌아오면 조용히 다시 읽는다 — 등록·수정 양식이 열려 있으면 건드리지 않는다.
+  useRefreshOnReturn(() => { if (!showAdd && !editId) void load(); });
   function flash(t: string) { setMsg(t); setTimeout(() => setMsg(''), 2500); }
 
   const entMap = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);

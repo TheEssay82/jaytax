@@ -43,6 +43,7 @@ import {
   issueDateOf, pastIssueDay, CHECKERS, FINAL_APPROVER, type MonthState,
 } from '../../lib/invoiceMonthApi';
 import DateParts from '../common/DateParts';
+import { useRefreshOnReturn } from '../../lib/useRefreshOnReturn';
 
 const won = (n: number) => n.toLocaleString('ko-KR');
 /** 입력 중인 금액을 세 자리 쉼표로 다시 적는다(음수 부호는 살린다). */
@@ -277,6 +278,19 @@ export default function InvoiceRequestTab() {
     } finally { setLoading(false); }
   }, [ym, entities, staffOpts.length]);
   useEffect(() => { void load(); }, [load]);
+  // 돌아오면 발행요청·실적 배분·마감 상태만 조용히 다시 읽는다(초안은 손보던 중일 수 있어 그대로 둔다).
+  useRefreshOnReturn(async () => {
+    if (busy || !entities.length) return;
+    try {
+      const [r, p, mst] = await Promise.all([
+        listInvoiceRequests(ym, 'taxteam'), listInvoiceRequests(prevMonthOf(ym), 'taxteam'), getMonthState(ym),
+      ]);
+      setReqs(r); setPrev(p); setMonth(mst);
+      setShares(await listInvoiceStaff(r.map((x) => x.id)));
+      const rIds = new Set(r.map((x) => x.id));
+      setPickReq((s) => new Set([...s].filter((id) => rIds.has(id))));
+    } catch { /* 조용한 새로 읽기 — 실패하면 다음에 다시 */ }
+  });
 
   /** 이 사람이 담당인가 — 담당직원은 쉼표로 여럿일 수 있다. */
   const isMine = useCallback(

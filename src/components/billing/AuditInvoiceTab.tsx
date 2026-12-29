@@ -42,6 +42,7 @@ import { savePlaceTaxEmails, recordEmailUse, joinEmails, splitEmails } from '../
 import { listSalesContracts, type SalesContract } from '../../lib/salesContractApi';
 import { VIEW_KEYS } from '../../lib/tableViewApi';
 import DateParts from '../common/DateParts';
+import { useRefreshOnReturn } from '../../lib/useRefreshOnReturn';
 
 const won = (n: number) => n.toLocaleString('ko-KR');
 const dash = <span style={{ color: 'var(--ink-4)' }}>—</span>;
@@ -146,6 +147,20 @@ export default function AuditInvoiceTab() {
     finally { setLoading(false); }
   }, [entities, contacts, contracts, soon]);
   useEffect(() => { void load(); }, [load]);
+  // 돌아오면 요청·제안만 조용히 다시 읽는다 — 고르던 칸은 아직 있는 것만 남긴다.
+  useRefreshOnReturn(async () => {
+    if (busy || !entities.length) return;
+    try {
+      const [r, pr] = await Promise.all([
+        listInvoiceRequests(undefined, TEAM),
+        listAuditProposals(entities, todayYmd(), soon ? 30 : 0),
+      ]);
+      setReqs(r); setProps(pr);
+      const rIds = new Set(r.map((x) => x.id)); const pKeys = new Set(pr.map((x) => x.key));
+      setPickR((s) => new Set([...s].filter((id) => rIds.has(id))));
+      setPickP((s) => new Set([...s].filter((k) => pKeys.has(k))));
+    } catch { /* 조용한 새로 읽기 — 실패하면 다음에 다시 */ }
+  });
 
   const run = async (fn: () => Promise<void>, ok: string) => {
     setBusy(true);
